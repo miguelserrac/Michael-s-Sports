@@ -187,17 +187,7 @@ fn avatars(s: &mut Studio) {
             .map(|(i, p)| kit.avatar(&AvatarSpec { height: 2, ..p.clone() }, Transform::from_xyz((i as f32 - 2.0) * 0.5, 0.0, 0.0).with_rotation(Quat::from_rotation_y((i as f32 - 2.0) * 0.25))))
             .collect()
     });
-    // Los gestos más forzados, con pantalón y con falda.
-    s.stage("poses", eye + Vec3::Y * 0.6, Vec3::Y * 1.3, 0.62, |kit| {
-        use crate::avatar::Anim::*;
-        let mut v = vec![floor(kit, Tex::Sand)];
-        for (i, a) in [Run, Run, Jump, Sit, Wave, Cheer, Climb, Sit, Think, Carry, Slam, Run].into_iter().enumerate() {
-            let q = Quat::from_rotation_y(if [0, 1, 2, 3, 6, 7, 10].contains(&i) { 1.0 } else { 0.0 });
-            let at = Transform::from_xyz((i % 6) as f32 * 1.15 - 2.9, 0.0, if i < 6 { 0.0 } else { -2.5 }).with_rotation(q);
-            v.push(kit.avatar_playing(&spec::presets()[[0, 3, 5, 1, 2, 7, 11, 6, 9, 4, 13, 15][i]], at, a, 0.33));
-        }
-        v
-    });
+    crate::avatar::sheet::sheets(s);
 }
 
 #[test]
