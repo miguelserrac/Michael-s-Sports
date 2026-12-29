@@ -1,4 +1,4 @@
-//! Protocolo JSON por WebSocket entre móvil y PC. Documentado en `CLAUDE.md`.
+//! Protocolo JSON entre móvil y PC, el mismo por WebSocket que por `POST` y `EventSource`.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,9 @@ pub enum ClientMsg {
         /// a otra pestaña del mismo móvil.
         #[serde(default)]
         hidden: bool,
+        /// Sistema del móvil, para la «Prueba de mando».
+        #[serde(default)]
+        os: Os,
     },
     /// Guardar el avatar editado en el móvil y usarlo.
     Avatar { avatar: AvatarSpec },
@@ -35,7 +38,7 @@ pub enum ClientMsg {
     /// `[t, qx, qy, qz, qw, wx, wy, wz, ax, ay, az]` — segundos en el reloj del móvil,
     /// orientación (del móvil a la tierra), velocidad angular en rad/s y aceleración sin
     /// gravedad en m/s², en los ejes del W3C.
-    Motion { s: Vec<[f32; 11]> },
+    Motion { s: Vec<[f64; 11]> },
     /// Un dedo que se ha deslizado y levantado, en anchos de pantalla con arriba positivo.
     /// `v`: anchos por segundo al final. `c`: cuánto se ha curvado, de −1 a 1.
     Swipe {
@@ -64,6 +67,27 @@ pub enum ClientMsg {
     Hop,
     /// El móvil apunta ahora a la tele.
     Center,
+}
+
+/// Sistema de un móvil.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Os {
+    Ios,
+    Android,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+impl Os {
+    pub fn label(self) -> &'static str {
+        match self {
+            Os::Ios => "iPhone o iPad",
+            Os::Android => "Android",
+            Os::Other => "Otro",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -99,8 +123,9 @@ pub enum ServerMsg {
         #[serde(skip_serializing_if = "Vec::is_empty")]
         tools: Vec<Button>,
     },
-    /// Vibración, en milisegundos: vibra, para, vibra…
-    Buzz { pattern: &'static [u16] },
+    /// Vibración, en milisegundos: vibra, para, vibra… El iPhone no puede: con `kind` elige qué
+    /// sonido y qué color dar a cambio.
+    Buzz { kind: Haptic, pattern: &'static [u16] },
     /// No quedan asientos.
     Full,
 }
@@ -111,22 +136,26 @@ impl ServerMsg {
     }
 }
 
-/// Respuesta a un latido `{"type":"ping","t":…}`, o `None` si el mensaje es otra cosa. La da el
-/// servidor en su propio hilo, sin pasar por el juego: aunque la partida esté cargando, el
-/// móvil sabe que el PC sigue ahí. También entiende el latido de la web anterior, por si
-/// queda alguna pestaña abierta de entonces.
-pub fn pong(text: &str) -> Option<String> {
-    use serde_json::{Value, json};
-    if text.len() > 96 || !text.contains("\"ping\"") {
-        return None;
-    }
-    let v: Value = serde_json::from_str(text).ok()?;
-    if v["type"] == "ping" {
-        Some(json!({ "type": "pong", "t": v["t"] }).to_string())
-    } else if v["t"] == "ping" {
-        Some(json!({ "t": "pong", "ts": v["ts"] }).to_string())
-    } else {
-        None
+/// Un latido `{"type":"ping","t":…}`. Lo contesta el servidor en su propio hilo, sin pasar por el
+/// juego: aunque la partida esté cargando, el móvil sabe que el PC sigue ahí.
+pub struct Ping {
+    pub reply: String,
+    /// Lo que tardó en ir y volver el anterior, en segundos.
+    pub rtt: Option<f32>,
+}
+
+impl Ping {
+    /// `None` si el mensaje es otra cosa.
+    pub fn parse(text: &str) -> Option<Self> {
+        use serde_json::{Value, json};
+        if text.len() > 120 || !text.contains("\"ping\"") {
+            return None;
+        }
+        let v: Value = serde_json::from_str(text).ok()?;
+        (v["type"] == "ping" && (v["t"].is_number() || v["t"].is_null())).then(|| Self {
+            reply: json!({ "type": "pong", "t": v["t"] }).to_string(),
+            rtt: v["rtt"].as_f64().filter(|ms| (0.0..20_000.0).contains(ms)).map(|ms| ms as f32 / 1000.0),
+        })
     }
 }
 
@@ -134,7 +163,8 @@ pub fn pong(text: &str) -> Option<String> {
 pub const EMOTES: [&str; 4] = ["😂", "😱", "👏", "🔥"];
 
 /// Motivo por el que vibra un móvil.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Haptic {
     /// Te toca.
     Turn,
@@ -145,6 +175,10 @@ pub enum Haptic {
 }
 
 impl Haptic {
+    pub fn message(self) -> ServerMsg {
+        ServerMsg::Buzz { kind: self, pattern: self.pattern() }
+    }
+
     pub fn pattern(self) -> &'static [u16] {
         match self {
             Haptic::Turn => &[45, 60, 45],
@@ -437,8 +471,9 @@ mod tests {
 
     #[test]
     fn client_messages_parse() {
-        assert_eq!(parse(r#"{"t":"hello"}"#), ClientMsg::Hello { token: "".into(), hidden: false });
-        assert_eq!(parse(r#"{"t":"hello","token":"a","hidden":true}"#), ClientMsg::Hello { token: "a".into(), hidden: true });
+        assert_eq!(parse(r#"{"t":"hello"}"#), ClientMsg::Hello { token: "".into(), hidden: false, os: Os::Other });
+        assert_eq!(parse(r#"{"t":"hello","token":"a","hidden":true,"os":"ios"}"#), ClientMsg::Hello { token: "a".into(), hidden: true, os: Os::Ios });
+        assert_eq!(parse(r#"{"t":"hello","os":"nokia"}"#), ClientMsg::Hello { token: "".into(), hidden: false, os: Os::Other });
         assert_eq!(parse(r#"{"t":"nav","dir":"left"}"#), ClientMsg::Nav { dir: NavDir::Left });
         assert_eq!(parse(r#"{"t":"key","id":3}"#), ClientMsg::Key { id: 3 });
         assert_eq!(parse(r#"{"t":"motion","s":[[1.5,0,0,0,1,0.1,0.2,0.3,1,2,3]]}"#), ClientMsg::Motion { s: vec![[1.5, 0.0, 0.0, 0.0, 1.0, 0.1, 0.2, 0.3, 1.0, 2.0, 3.0]] });
@@ -463,10 +498,12 @@ mod tests {
 
     #[test]
     fn pings_are_echoed_and_nothing_else_is() {
-        assert_eq!(pong(r#"{ "type": "ping", "t": 1766900000123 }"#).unwrap(), r#"{"t":1766900000123,"type":"pong"}"#);
-        assert_eq!(pong(r#"{"t":"ping","ts":81.5}"#).unwrap(), r#"{"t":"pong","ts":81.5}"#, "la web anterior");
-        for s in ["", "[]", "\"ping\"", r#"{"t":"press"}"#, r#"{"type":"pong","t":1}"#, r#"{"t":"action","id":"ping"}"#] {
-            assert_eq!(pong(s), None, "{s}");
+        let ping = |s: &str| Ping::parse(s).map(|p| (p.reply, p.rtt));
+        assert_eq!(ping(r#"{ "type": "ping", "t": 1766900000123 }"#).unwrap(), (r#"{"t":1766900000123,"type":"pong"}"#.into(), None));
+        assert_eq!(ping(r#"{"type":"ping","t":1,"rtt":40}"#).unwrap().1, Some(0.04));
+        assert_eq!(ping(r#"{"type":"ping","t":1,"rtt":-3}"#).unwrap().1, None);
+        for s in ["", "[]", "\"ping\"", r#"{"t":"press"}"#, r#"{"type":"pong","t":1}"#, r#"{"t":"action","id":"ping"}"#, r#"{"type":"ping","t":[[[]]]}"#] {
+            assert!(ping(s).is_none(), "{s}");
         }
     }
 
@@ -491,7 +528,7 @@ mod tests {
         };
         let json = v(menu, vec![]);
         assert!(json.contains(r#""groups":[{"title":"Jugadores","buttons":[{"id":"n:2","label":"2","style":"","on":true}]}]"#), "{json}");
-        assert_eq!(ServerMsg::Buzz { pattern: Haptic::Turn.pattern() }.json(), r#"{"t":"buzz","pattern":[45,60,45]}"#);
+        assert_eq!(Haptic::Turn.message().json(), r#"{"t":"buzz","kind":"turn","pattern":[45,60,45]}"#);
         assert_eq!(ServerMsg::Full.json(), r#"{"t":"full"}"#);
     }
 

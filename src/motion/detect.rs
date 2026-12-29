@@ -1,52 +1,246 @@
 //! Detectores de gestos: funciones puras de una serie de muestras a `Act` y `Control`.
+//!
+//! Todo se mide en los ejes de la escena, con el giro horizontal que tenía el móvil al centrarlo
+//! como cero: da igual cómo se agarre o hacia dónde quede la pantalla. Los umbrales son
+//! velocidades, ángulos y segundos, nunca «tantas muestras»: valen igual a 30 Hz que a 120.
+//!
+//! - Golpes (`strike`): un máximo de velocidad. Uno flojo espera un instante por si era solo el
+//!   brazo cogiendo impulso; y la vuelta del brazo tras golpear no cuenta.
+//! - Golf (`golf`): el ángulo desde la bola, atrás y de vuelta.
+//! - Lanzamientos (`release`): lo más rápido de los últimos instantes antes de soltar el botón.
+//! - Empujones (puñetazo, tirón, tiro a canasta): la velocidad de la mano, sumando aceleración.
+//! - Paladas y pedaladas: la inclinación del móvil hacia un lado y hacia el otro.
 
 use std::collections::VecDeque;
+use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
 
-use super::{Act, Control, Gesture, Sample, Side, Signal, Source, Swing};
+use super::{Act, Control, Gesture, Pose, Sample, Side, Signal, Source, Swing};
 
 /// Segundos de movimiento que se recuerdan.
 const MEMORY: f32 = 1.2;
-/// Velocidad angular de un golpe pleno, en rad/s, con sensibilidad 1.
-const FULL: f32 = 14.0;
+/// Un hueco así de largo entre muestras corta el gesto que hubiera a medias.
+const GAP: f32 = 0.25;
 /// Fracción del gesto pleno a partir de la que empieza a ser un golpe.
-const START: f32 = 0.32;
-/// Descanso tras un golpe: el brazo vuelve y no debe contar.
-const REST: f32 = 0.45;
-/// Segundos antes de soltar en los que se busca el gesto de un lanzamiento.
-const RELEASE: f32 = 0.35;
+const START: f32 = 0.3;
+/// Con esta fuerza ya no puede ser el brazo cogiendo impulso.
+const FIRM: f32 = 0.6;
+/// Lo que espera un golpe flojo, parada ya la mano, por si detrás viene el bueno. Si empieza a
+/// volver con ganas se espera más, hasta `LONGEST` desde el golpe.
+const HOLD: f32 = 0.16;
+const LONGEST: f32 = 0.55;
+/// Nadie golpea dos veces en menos tiempo.
+const REST: f32 = 0.25;
+/// Durante este rato, lo que vaya en sentido contrario es el brazo que vuelve, salvo que sea
+/// casi tan fuerte como el golpe.
+const REBOUND: f32 = 1.1;
+/// Lo que tarda en olvidarse la velocidad de la mano, que se suma de la aceleración.
+const FADE: f32 = 0.35;
+/// Si se suelta el botón con el brazo aún acelerando, se espera esto a ver hasta dónde llega.
+const LATE: f32 = 0.1;
+
+/// Velocidad angular de un gesto pleno, en rad/s, con sensibilidad 1. Un balanceo de bolos es un
+/// péndulo lento; un swing de bate, casi el doble de rápido.
+fn full(g: Gesture) -> f32 {
+    match g {
+        Gesture::Bowl => 8.5,
+        Gesture::Hoop => 8.0,
+        Gesture::Paddle => 9.0,
+        Gesture::Golf | Gesture::Disc | Gesture::Blade => 11.0,
+        Gesture::Racket | Gesture::Pitch => 13.0,
+        _ => 14.0,
+    }
+}
+
+/// Una muestra con lo que se deduce de ella.
+#[derive(Clone, Copy)]
+struct Frame {
+    t: f32,
+    /// Orientación desde el centro.
+    blade: Quat,
+    /// Velocidad angular en los ejes del móvil y en los de la escena.
+    spin: Vec3,
+    turn: Vec3,
+    /// Velocidad de la mano, en m/s. Es una estimación: se va olvidando.
+    vel: Vec3,
+    aim: Vec2,
+}
+
+/// Lo más alto de un golpe.
+#[derive(Clone, Copy)]
+struct Peak {
+    top: f32,
+    at: f32,
+    dir: Vec3,
+    /// Ha sido un empujón recto, no un giro.
+    thrust: bool,
+}
+
+impl Peak {
+    fn against(&self, o: &Peak) -> bool {
+        self.thrust == o.thrust && self.dir.dot(o.dir) < -0.2
+    }
+
+    /// Podría ser el brazo que vuelve de `o`. De un tajo a una estocada no se sabe, así que sí.
+    fn returns(&self, o: &Peak) -> bool {
+        self.thrust != o.thrust || self.against(o)
+    }
+}
+
+/// Swing de golf: desde dónde se empezó, cuánto se ha echado atrás y lo rápido que baja.
+#[derive(Default)]
+struct Golf {
+    /// El palo quieto junto a la bola.
+    address: Option<Quat>,
+    still: f32,
+    axis: Vec3,
+    /// Lo más atrás que ha llegado, en radianes.
+    back: f32,
+    /// Velocidad máxima y cuándo, al echarlo atrás y al bajar.
+    rise: (f32, f32),
+    fall: Option<(f32, f32)>,
+}
+
+/// Qué cantos del móvil quedan a la derecha y al frente. Así la inclinación sale igual con el
+/// móvil plano, de pie o apaisado.
+#[derive(Clone, Copy)]
+struct Axes {
+    side: Vec3,
+    front: Vec3,
+    /// Altura del canto de delante que cuenta como «recto»: la postura cómoda de cada uno.
+    level: f32,
+    /// Segundos que lleva otro canto mejor puesto.
+    doubt: f32,
+}
+
+const EDGES: [Vec3; 6] = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];
+
+impl Axes {
+    fn new(blade: Quat) -> Self {
+        let most = |way: Vec3, but: Vec3| EDGES.into_iter().filter(|e| e.dot(but).abs() < 0.5).max_by(|a, b| (blade * *a).dot(way).total_cmp(&(blade * *b).dot(way))).unwrap_or(Vec3::X);
+        let side = most(Vec3::X, Vec3::ZERO);
+        let front = most(Vec3::NEG_Z, side);
+        Self { side, front, level: height(blade * front), doubt: 0.0 }
+    }
+
+    /// Cambia de cantos solo con otra postura clara y sostenida, no a mitad de una inclinación.
+    fn follow(&mut self, blade: Quat, speed: f32, dt: f32) {
+        let new = Self::new(blade);
+        let better = |a: Vec3, b: Vec3, way: Vec3| (blade * b).dot(way) - (blade * a).dot(way) > 0.25;
+        let moved = better(self.side, new.side, Vec3::X) && height(blade * new.side).abs() < 0.45 || better(self.front, new.front, Vec3::NEG_Z);
+        self.doubt = if moved && speed < 2.0 { self.doubt + dt } else { 0.0 };
+        if self.doubt > 0.3 {
+            let lean = self.level - height(blade * self.front);
+            *self = Self { level: (new.level + lean).clamp(-1.0, 1.0), ..new };
+        }
+    }
+
+    /// Inclinación a la derecha y hacia delante, en radianes.
+    fn tilt(&self, blade: Quat) -> Vec2 {
+        Vec2::new(-height(blade * self.side), self.level - height(blade * self.front))
+    }
+}
+
+/// Ángulo de una dirección sobre el horizonte.
+fn height(v: Vec3) -> f32 {
+    v.y.clamp(-1.0, 1.0).asin()
+}
 
 /// Sigue el móvil de un jugador.
 #[derive(Default)]
 pub struct Tracker {
-    samples: VecDeque<Sample>,
+    frames: VecDeque<Frame>,
+    last: Option<Sample>,
     /// Giro que lleva la dirección del móvil al centrarlo hacia la tele.
     zero: Option<Quat>,
-    /// Golpe en marcha: velocidad máxima vista y cuándo.
-    peak: Option<(f32, f32)>,
-    /// Hasta cuándo no se admite otro golpe.
+    /// Canto que señala y a qué altura estaba al centrar.
+    pointer: Option<(Vec3, f32)>,
+    axes: Option<Axes>,
+    vel: Vec3,
+    /// Gesto que se buscaba en la muestra anterior.
+    gesture: Option<Gesture>,
+
+    peak: Option<Peak>,
+    /// Golpe flojo a la espera, y hasta cuándo.
+    weak: Option<(Peak, f32)>,
+    /// Último golpe dado.
+    done: Option<Peak>,
+    /// La mano ha parado desde el último golpe.
+    armed: bool,
+    golf: Golf,
+    /// Hasta cuándo no se admite otro empujón.
     rest: f32,
-    /// Último lado de una palada o pedalada.
-    last_side: Option<Side>,
+    /// Paladas y pedaladas: último lado, inclinación media y extremo desde el que se cuenta.
+    side: Option<Side>,
+    mean: f32,
+    extreme: f32,
+
+    /// Cuándo se ha cogido y cuándo se ha soltado el botón, si aún no se sabe con qué fuerza.
+    grabbed: f32,
+    loose: Option<(Gesture, f32)>,
+    /// Segundos que manda el dedo sobre lo que diga la inclinación.
+    finger: f32,
+
+    /// Cero del reloj del móvil, para no perder precisión tras horas de partida.
+    epoch: Option<f64>,
+    /// Lo que va el reloj del PC por delante, viendo solo las muestras que menos han tardado.
+    offset: Option<f64>,
+    arrivals: (u32, f32),
     pub signal: Signal,
 }
 
 impl Tracker {
     /// Guarda la orientación actual como cero: el móvil apunta a la tele.
     pub fn center(&mut self) {
-        self.zero = self.samples.back().map(|s| yaw_of(s.q).inverse());
+        let Some(s) = self.last else { return };
+        // El propio toque mueve un poco el móvil: vale cómo estaba justo antes.
+        let old = self.zero.unwrap_or(Quat::IDENTITY);
+        let blade = self.frames.iter().rev().find(|f| s.t - f.t >= 0.1).or(self.frames.front()).map(|f| f.blade);
+        self.set_zero(blade.map_or(s.q, |b| old.inverse() * b));
         self.signal.centered = true;
+    }
+
+    fn set_zero(&mut self, q: Quat) {
+        let zero = yaw_of(q).inverse();
+        let blade = zero * q;
+        let edge = pointer(blade);
+        (self.zero, self.pointer, self.axes) = (Some(zero), Some((edge, height(blade * edge))), Some(Axes::new(blade)));
+        self.halt();
+    }
+
+    /// Olvida el gesto a medias.
+    fn halt(&mut self) {
+        self.frames.clear();
+        self.vel = Vec3::ZERO;
+        (self.peak, self.weak, self.done, self.armed, self.side) = (None, None, None, false, None);
+        (self.golf, self.rest, self.mean, self.extreme, self.loose) = (default(), f32::MIN, 0.0, 0.0, None);
     }
 
     /// Empieza de nuevo con otra actividad, sin olvidar el centro.
     pub fn reset(&mut self) {
-        self.peak = None;
-        self.rest = 0.0;
-        self.last_side = None;
+        self.halt();
+        self.gesture = None;
+    }
+
+    /// El móvil se ha ido: no queda ni centro ni señal.
+    pub fn forget(&mut self) {
+        *self = default();
+    }
+
+    /// El dedo está en una palanca de la pantalla: manda él. Al soltarla, vuelven los sensores.
+    pub fn finger(&mut self, down: bool) {
+        self.finger = if down { 0.5 } else { 0.0 };
     }
 
     pub fn tick(&mut self, dt: f32) {
+        self.finger = (self.finger - dt).max(0.0);
+        let (n, t) = &mut self.arrivals;
+        *t += dt;
+        if *t >= 1.0 {
+            self.signal.arrivals = *n as f32 / *t;
+            (*n, *t) = (0, 0.0);
+        }
         if let Some(q) = &mut self.signal.quiet {
             *q += dt;
             if *q > 1.0 {
@@ -55,246 +249,488 @@ impl Tracker {
         }
     }
 
+    /// Ha llegado un lote cuya última muestra es de `t` (reloj del móvil). `arrived` y `now`, en
+    /// el del PC: cuándo llegó y cuándo se lee.
+    pub fn arrive(&mut self, t: f64, arrived: f64, now: f64) {
+        let gap = arrived - t;
+        // Los relojes se separan muy poco a poco: el mínimo se deja ir con ellos.
+        let base = self.offset.filter(|o| (gap - o).abs() < 5.0).map_or(gap, |o| (o + 0.00002).min(gap));
+        self.offset = Some(base);
+        let half = self.signal.rtt.unwrap_or(0.03) as f64 / 2.0;
+        self.signal.delay = (half + (gap - base) + (now - arrived).max(0.0)).clamp(0.0, 1.0) as f32;
+    }
+
+    /// Hora del móvil como la guardan las muestras.
+    pub fn clock(&mut self, t: f64) -> f32 {
+        let epoch = *self.epoch.get_or_insert(t);
+        if (t - epoch).abs() < 600.0 {
+            return (t - epoch) as f32;
+        }
+        // Se corre el cero, y con él todo lo apuntado.
+        let shift = self.last.map_or(0.0, |l| l.t);
+        let moved = epoch + shift as f64;
+        let near = (t - moved).abs() < 600.0;
+        self.epoch = Some(if near { moved } else { t });
+        if near {
+            self.frames.iter_mut().for_each(|f| f.t -= shift);
+            self.last.iter_mut().for_each(|l| l.t -= shift);
+            [&mut self.peak, &mut self.done].into_iter().flatten().for_each(|p| p.at -= shift);
+            self.weak.iter_mut().for_each(|(p, until)| (p.at, *until) = (p.at - shift, *until - shift));
+            self.golf.rise.1 -= shift;
+            self.golf.fall.iter_mut().for_each(|f| f.1 -= shift);
+            self.loose.iter_mut().for_each(|l| l.1 -= shift);
+            (self.rest, self.grabbed) = (self.rest - shift, self.grabbed - shift);
+        } else {
+            self.last = None;
+            self.halt();
+        }
+        (t - self.epoch.unwrap_or(t)) as f32
+    }
+
     /// Orientación respecto al centro.
-    pub fn blade(&self, s: &Sample) -> Quat {
-        (self.zero.unwrap_or_else(|| yaw_of(s.q).inverse()) * s.q).normalize()
+    pub fn blade(&self) -> Quat {
+        self.frames.back().map_or(Quat::IDENTITY, |f| f.blade)
     }
 
     /// Añade una muestra y deja en `out` lo que haya ocurrido con ella. `sensitivity`: 1 lo
     /// normal, más para quien hace gestos pequeños.
     pub fn feed(&mut self, s: Sample, gesture: Option<Gesture>, sensitivity: f32, control: &mut Control, out: &mut Vec<Act>) {
-        if let Some(last) = self.samples.back() {
-            let dt = s.t - last.t;
-            if dt <= 0.0 {
+        let mut dt = 0.0;
+        if let Some(last) = self.last {
+            dt = s.t - last.t;
+            if dt < -0.5 {
                 // El reloj del móvil ha vuelto atrás: otra página u otra sesión.
-                if dt < -0.5 { self.samples.clear() } else { return }
+                self.halt();
+                dt = 0.0;
+            } else if dt <= 0.0 {
+                return;
             } else {
                 let rate = 1.0 / dt.max(1e-3);
-                self.signal.rate = if self.signal.rate == 0.0 { rate } else { self.signal.rate + (rate - self.signal.rate) * 0.08 };
+                self.signal.rate = if self.signal.rate == 0.0 { rate } else { 1.0 / (1.0 / self.signal.rate + (dt - 1.0 / self.signal.rate) * 0.08) };
+                if dt > GAP {
+                    self.halt();
+                    dt = 0.0;
+                }
             }
         }
-        (self.signal.quiet, self.signal.spin, self.signal.accel) = (Some(0.0), s.spin, s.accel);
-        self.samples.push_back(s);
-        while self.samples.front().is_some_and(|f| s.t - f.t > MEMORY) {
-            self.samples.pop_front();
+        self.last = Some(s);
+        self.arrivals.0 += 1;
+        if self.zero.is_none() {
+            // Aún sin centrar: se empieza a contar desde aquí.
+            self.set_zero(s.q);
         }
+        let blade = (self.zero.unwrap_or(Quat::IDENTITY) * s.q).normalize();
+        let axes = self.axes.get_or_insert_with(|| Axes::new(blade));
+        axes.follow(blade, s.spin.length(), dt);
+        if gesture != self.gesture {
+            // Acaba de encenderse el mando: lo que ya se movía no cuenta, y la postura de ahora
+            // es la cómoda.
+            axes.level = height(blade * axes.front).clamp(-1.0, 1.0);
+            self.gesture = gesture;
+            self.halt();
+        }
+        let tilt = self.axes.map_or(Vec2::ZERO, |a| a.tilt(blade));
+        self.vel = self.vel * (-dt / FADE).exp() + blade * s.accel * dt;
+        let aim = self.aim(blade, s.spin.length(), dt, sensitivity);
+        let f = Frame { t: s.t, blade, spin: s.spin, turn: blade * s.spin, vel: self.vel, aim };
+        self.frames.push_back(f);
+        while self.frames.front().is_some_and(|o| s.t - o.t > MEMORY) {
+            self.frames.pop_front();
+        }
+        (self.signal.quiet, self.signal.spin, self.signal.accel, self.signal.pose) = (Some(0.0), s.spin, s.accel, Pose::of(blade));
+
         control.source = Source::Sensors;
-        control.blade = self.blade(&s);
-        let up = control.blade * Vec3::Y;
-        let nose = control.blade * Vec3::NEG_Z;
-        control.lean = (Vec2::new(up.x, -up.z) * 1.6).clamp(-Vec2::ONE, Vec2::ONE);
-        control.aim = (Vec2::new(nose.x, nose.y) * 2.4 * sensitivity).clamp(-Vec2::ONE, Vec2::ONE);
-        control.wheel = wheel(s.q);
+        if self.finger == 0.0 {
+            control.blade = blade;
+            // 35° es ir a tope; los dos primeros grados son temblor.
+            control.lean = Vec2::from_array([tilt.x, tilt.y].map(|v| (v.abs() - 0.035).max(0.0).copysign(v) * 1.7 * sensitivity)).clamp(-Vec2::ONE, Vec2::ONE);
+            control.aim = aim;
+            control.wheel = if gesture == Some(Gesture::Pedal) { (self.mean * 2.3 * sensitivity).clamp(-1.0, 1.0) } else { wheel(s.q, self.axes.is_some_and(|a| a.side.z != 0.0), tilt.x) };
+        }
         let Some(g) = gesture else { return };
-        let speed = s.spin.length() / FULL * sensitivity;
-        if g.strikes() {
-            self.strike(s, speed, sensitivity, out);
-        } else if g.alternates() {
-            self.alternate(&s, sensitivity, out);
-        } else if g == Gesture::Board && s.accel.length() > 9.0 / sensitivity && s.t > self.rest && (s.q * s.accel).y > 0.0 {
-            self.rest = s.t + 0.6;
-            out.push(Act::Hop((s.accel.length() * sensitivity / 22.0).clamp(0.2, 1.0)));
+        if self.finger > 0.0 {
+            return;
+        }
+        let from = out.len();
+        match g {
+            Gesture::Golf => self.golf(&f, dt, sensitivity, control, out),
+            // Con la guardia puesta no se golpea.
+            Gesture::Punch | Gesture::Blade if control.grip => (self.peak, self.weak) = (None, None),
+            Gesture::Punch | Gesture::Racket | Gesture::Paddle | Gesture::Bat | Gesture::Blade => self.strike(g, &f, sensitivity, out),
+            Gesture::Canoe | Gesture::Pedal => self.alternate(g, &f, tilt.x, dt, sensitivity, out),
+            Gesture::Board => self.shove(g, &f, blade * s.accel, sensitivity, out),
+            Gesture::Hoop if !control.grip && self.loose.is_none() => self.shove(g, &f, blade * s.accel, sensitivity, out),
+            _ => {}
+        }
+        if let Some((g, at)) = self.loose {
+            let m = self.vigor(g, &f) * sensitivity;
+            let before = self.frames.iter().rev().nth(1).map_or(0.0, |o| self.vigor(g, o) * sensitivity);
+            if m < before || f.t - at > LATE {
+                self.loose = None;
+                out.push(self.throw(g, sensitivity));
+            }
+        }
+        // El instante bueno, sin contar lo que ha tardado en llegar.
+        for a in &mut out[from..] {
+            if let Act::Swing(s) | Act::Throw(s) = a {
+                s.ago += self.signal.delay;
+            }
+        }
+    }
+
+    /// Punto que se señala, con un filtro que quita temblor sin que se note el retraso.
+    fn aim(&self, blade: Quat, speed: f32, dt: f32, sensitivity: f32) -> Vec2 {
+        let (edge, level) = self.pointer.unwrap_or((Vec3::NEG_Z, 0.0));
+        let d = blade * edge;
+        let raw = Vec2::new(f32::atan2(d.x, -d.z) / 25f32.to_radians(), (height(d) - level) / 18f32.to_radians());
+        let raw = (raw * sensitivity).clamp(-Vec2::ONE, Vec2::ONE);
+        match self.frames.back() {
+            Some(f) if dt > 0.0 => f.aim.lerp(raw, 1.0 - (-dt * (14.0 + 40.0 * speed)).exp()),
+            _ => raw,
+        }
+    }
+
+    /// Lo fuerte que va un gesto ahora mismo, con 1 como gesto pleno.
+    fn vigor(&self, g: Gesture, f: &Frame) -> f32 {
+        let turn = f.turn.length() / full(g);
+        match g {
+            // El giro de la muñeca es efecto, no fuerza: el brazo es un péndulo que cuelga.
+            Gesture::Bowl => f.turn.xz().length() / full(g),
+            // También valen los empujones sin apenas giro.
+            Gesture::Paddle => turn.max(f.vel.length() / 4.5),
+            Gesture::Blade => turn.max(-f.vel.z / 4.0),
+            Gesture::Hoop => if f.vel.y < -0.5 { 0.0 } else { turn.max(f.vel.y / 2.2) },
+            Gesture::Punch => {
+                let (v, ahead) = (f.vel.length(), -f.vel.z);
+                let jab = ahead > 0.35 * v;
+                let hook = f.turn.length() > 6.0 && ahead > -0.3 * v;
+                if jab || hook { v / 5.0 } else { 0.0 }
+            }
+            _ => turn,
         }
     }
 
     /// Un golpe se anuncia en cuanto su velocidad deja de crecer.
-    fn strike(&mut self, s: Sample, speed: f32, sensitivity: f32, out: &mut Vec<Act>) {
-        if s.t < self.rest {
+    fn strike(&mut self, g: Gesture, f: &Frame, sensitivity: f32, out: &mut Vec<Act>) {
+        let m = self.vigor(g, f) * sensitivity;
+        let thrust = g == Gesture::Punch || f.turn.length() / full(g) * sensitivity < m * 0.99;
+        let now = Peak { top: m, at: f.t, dir: if thrust { f.vel } else { f.turn }.normalize_or_zero(), thrust };
+        if m < START * 0.7 {
+            self.armed = true;
+        }
+        if let Some(p) = &mut self.peak {
+            if p.against(&now) || m < p.top * 0.82 {
+                let p = *p;
+                self.peak = None;
+                self.settle(g, p, f.t, sensitivity, out);
+            } else if m > p.top {
+                *p = now;
+            }
+        }
+        if self.peak.is_none() && m > START && self.fresh(&now) {
+            self.peak = Some(now);
+        }
+        if let Some((p, until)) = &mut self.weak
+            && self.peak.is_none()
+        {
+            // Aún frenando, o arrancando hacia el otro lado: no ha dicho la última palabra.
+            if m > if p.returns(&now) { 0.11 } else { 0.06 } {
+                *until = f.t + HOLD;
+            }
+            if f.t >= *until || f.t - p.at > LONGEST {
+                let p = *p;
+                self.hit(p, f.t, sensitivity, out);
+            }
+        }
+    }
+
+    /// ¿Es otro golpe, y no el final del anterior ni el brazo que vuelve?
+    fn fresh(&self, now: &Peak) -> bool {
+        let last = self.weak.map(|(p, _)| p).or(self.done);
+        let Some(last) = last else { return self.armed };
+        let since = now.at - last.at;
+        if self.weak.is_some() {
+            return now.returns(&last) || self.armed;
+        }
+        let back = now.returns(&last) && since < REBOUND;
+        since > REST && if back { now.top > last.top * FIRM } else { self.armed }
+    }
+
+    /// Ha acabado un movimiento: ¿golpe, impulso o vuelta?
+    fn settle(&mut self, g: Gesture, p: Peak, t: f32, sensitivity: f32, out: &mut Vec<Act>) {
+        self.armed = false;
+        let before = self.weak.take().map(|(p, _)| p);
+        match before {
+            // Más flojo que el anterior: era el brazo volviendo.
+            Some(b) if p.top < b.top * 0.7 => self.hit(b, t, sensitivity, out),
+            // El puñetazo no se mide por el giro: su impulso va hacia atrás y ya no cuenta.
+            _ if p.top >= FIRM || g == Gesture::Punch => self.hit(p, t, sensitivity, out),
+            _ => self.weak = Some((p, t + HOLD)),
+        }
+    }
+
+    fn hit(&mut self, p: Peak, t: f32, sensitivity: f32, out: &mut Vec<Act>) {
+        self.weak = None;
+        self.done = Some(p);
+        let way = if p.thrust {
+            p.dir
+        } else {
+            // Hacia dónde barre el gesto visto desde el jugador: ω × «hacia la tele». Con la
+            // punta del móvil no valdría: a mitad de un golpe amplio ya apunta a otro lado.
+            self.turn_at(p.at).cross(Vec3::NEG_Z).normalize_or_zero()
+        };
+        // Con el móvil de pie, girar el cuerpo ya lo hace rodar sobre sí mismo: eso no es muñeca.
+        let nose = self.frames.iter().rfind(|f| f.t <= p.at).map_or(Vec3::NEG_Z, |f| f.blade * Vec3::NEG_Z);
+        let free = if p.thrust { 1.0 } else { 1.0 - p.dir.dot(nose).powi(2) };
+        let spin = self.wrist(p.at - 0.25, p.at + 0.05, sensitivity * free);
+        out.push(Act::Swing(Swing { power: p.top.clamp(0.0, 1.3), side: way.x, lift: way.y, spin, ago: t - p.at }));
+    }
+
+    /// Velocidad angular alrededor de un instante, promediada para quitarle ruido.
+    fn turn_at(&self, at: f32) -> Vec3 {
+        self.frames.iter().filter(|f| (f.t - at).abs() < 0.045).map(|f| f.turn).sum()
+    }
+
+    /// Giro de la muñeca, alrededor del eje largo del móvil, entre dos instantes.
+    fn wrist(&self, from: f32, to: f32, sensitivity: f32) -> f32 {
+        let turned: f32 = self.frames.iter().zip(self.frames.iter().skip(1)).filter(|(a, _)| (from..=to).contains(&a.t)).map(|(a, b)| -a.spin.z * (b.t - a.t)).sum();
+        (turned * 1.1 * sensitivity).clamp(-1.0, 1.0)
+    }
+
+    fn golf(&mut self, f: &Frame, dt: f32, sensitivity: f32, control: &mut Control, out: &mut Vec<Act>) {
+        let speed = f.turn.length() * sensitivity;
+        let g = &mut self.golf;
+        g.still = if speed < 0.7 { g.still + dt } else { 0.0 };
+        let turned = |from: Quat| {
+            let q = f.blade * from.inverse();
+            (if q.w < 0.0 { -q } else { q }).to_scaled_axis()
+        };
+        let angle = g.address.map_or(0.0, |a| turned(a).length());
+        // Quieto junto a la bola, o quieto un buen rato donde sea: se empieza desde aquí.
+        if g.still > 0.2 && (g.address.is_none() || angle < 0.2) || g.still > 1.6 {
+            *g = Golf { address: Some(f.blade), still: g.still, ..default() };
+            control.draw = 0.0;
             return;
         }
-        match self.peak {
-            None if speed > START => self.peak = Some((speed, s.t)),
-            Some((top, _)) if speed >= top => self.peak = Some((speed, s.t)),
-            Some((top, at)) if speed < top * 0.85 => {
-                self.peak = None;
-                self.rest = s.t + REST;
-                out.push(Act::Swing(Swing { ago: s.t - at, ..self.shape(at, sensitivity) }));
+        let Some(address) = g.address else {
+            control.draw = 0.0;
+            return;
+        };
+        let r = turned(address);
+        control.draw = (angle / 1.75).clamp(0.0, 1.0);
+        if angle > g.back {
+            (g.back, g.axis) = (angle, r / angle.max(1e-3));
+            if speed > g.rise.0 {
+                g.rise = (speed, f.t);
             }
-            _ => {}
+        }
+        let down = f.turn.dot(g.axis) < 0.0;
+        if down && speed > 1.0 && g.back > 0.12 && g.fall.is_none_or(|(top, _)| speed > top) {
+            g.fall = Some((speed, f.t));
+        }
+        let peak = match g.fall {
+            // De vuelta en la bola, o pasada ya la velocidad máxima: impacto.
+            Some((top, at)) if r.dot(g.axis) < 0.12 * g.back || speed < top * 0.6 => {
+                // Bajar el palo con calma es dejarlo, no golpear.
+                (top > 1.9 * g.back.min(2.0) && top > 1.1).then_some((top, at)).or_else(|| {
+                    *g = default();
+                    None
+                })
+            }
+            // Un golpe sin haber echado el palo atrás.
+            None if g.rise.0 / full(Gesture::Golf) > FIRM && f.t - g.rise.1 > 0.35 && angle > g.back * 0.8 => Some(g.rise),
+            _ => None,
+        };
+        let Some((top, at)) = peak else { return };
+        // Cuenta lo rápido que baja y también lo atrás que ha ido, que es lo que enseña la tele.
+        let power = (0.5 * top / full(Gesture::Golf) + 0.5 * (g.back / 1.75).min(1.1)).clamp(0.05, 1.3);
+        *g = default();
+        control.draw = 0.0;
+        // De frente a la tele o de lado, como en el campo: solo de lado se sabe hacia dónde va.
+        let side = heading(self.turn_at(at));
+        let side = if side.abs() < 0.64 { (side.abs() - 0.14).max(0.0).copysign(side) } else { 0.0 };
+        out.push(Act::Swing(Swing { power, side, lift: 0.0, spin: self.wrist(at - 0.25, f.t, sensitivity), ago: f.t - at }));
+    }
+
+    /// Paladas y pedaladas, por la inclinación a cada lado.
+    fn alternate(&mut self, g: Gesture, f: &Frame, tilt: f32, dt: f32, sensitivity: f32, out: &mut Vec<Act>) {
+        let pedal = g == Gesture::Pedal;
+        // Al pedalear, la media de la inclinación es hacia dónde se gira. Al remar solo corrige a
+        // quien lleva el móvil un poco torcido.
+        self.mean += (tilt - self.mean) * (1.0 - (-dt / if pedal { 1.0 } else { 5.0 }).exp());
+        let v = if pedal { tilt - self.mean } else { tilt - self.mean.clamp(-0.12, 0.12) };
+        let side = if pedal {
+            // Cada cambio de sentido que recorre bastante.
+            let reach = 0.17 / sensitivity;
+            match self.side {
+                Some(last) => {
+                    let far = if last == Side::Right { v > self.extreme } else { v < self.extreme };
+                    if far {
+                        self.extreme = v;
+                    }
+                    ((self.extreme - v) * last.sign() > reach).then_some(last.other())
+                }
+                None => [Side::Left, Side::Right].into_iter().find(|s| v * s.sign() > reach),
+            }
+        } else {
+            // Hundir la pala por un lado; para repetir ese lado hay que levantarla antes.
+            let deep = 0.19 / sensitivity;
+            if self.side.is_some_and(|s| v * s.sign() < 0.07) {
+                self.side = None;
+            }
+            if self.side.is_none() { [Side::Left, Side::Right].into_iter().find(|s| v * s.sign() > deep) } else { None }
+        };
+        if let Some(s) = side.filter(|_| f.t > self.rest) {
+            (self.side, self.extreme, self.rest) = (Some(s), v, f.t + 0.14);
+            let fast = self.frames.iter().filter(|o| f.t - o.t < 0.3).map(|o| o.turn.length()).fold(0.0, f32::max);
+            out.push(Act::Stroke(s, (fast * sensitivity / 5.5).clamp(0.2, 1.0)));
         }
     }
 
-    fn alternate(&mut self, s: &Sample, sensitivity: f32, out: &mut Vec<Act>) {
-        // Balanceo alrededor del eje que apunta a la tele.
-        let roll = (self.blade(s) * s.spin).z * sensitivity;
-        let side = if roll > 0.0 { Side::Left } else { Side::Right };
-        if roll.abs() > 2.4 && self.last_side != Some(side) && s.t > self.rest {
-            self.last_side = Some(side);
-            self.rest = s.t + 0.14;
-            out.push(Act::Stroke(side, (roll.abs() / 9.0).clamp(0.2, 1.0)));
+    /// Tirones hacia arriba (y, sin balón, también hacia abajo), por la velocidad de la mano.
+    fn shove(&mut self, g: Gesture, f: &Frame, accel: Vec3, sensitivity: f32, out: &mut Vec<Act>) {
+        let up = f.vel.y * sensitivity;
+        // Frenar una sacudida hacia abajo también empuja hacia arriba.
+        if g == Gesture::Board && up < -0.8 {
+            self.rest = f.t + 0.4;
         }
+        let way = if up > 0.8 { 1.0 } else if up < -0.8 && g == Gesture::Hoop { -1.0 } else { return };
+        if f.t < self.rest || accel.y * way > 1.0 {
+            return;
+        }
+        // Ha dejado de acelerar: lo que lleva es lo que vale.
+        self.rest = f.t + 0.55;
+        let power = (up.abs() / 2.2).clamp(0.2, 1.0);
+        out.push(if g == Gesture::Board { Act::Hop(power) } else { Act::Swing(Swing::new(power).lift(way)) });
     }
 
-    /// Se ha soltado el botón: ¿era un lanzamiento?
-    pub fn release(&mut self, sensitivity: f32) -> Act {
-        let Some(now) = self.samples.back().map(|s| s.t) else { return Act::Drop };
-        let best = self.samples.iter().filter(|s| now - s.t <= RELEASE).max_by(|a, b| a.spin.length().total_cmp(&b.spin.length()));
-        match best {
-            Some(s) if s.spin.length() / FULL * sensitivity > START * 0.7 => Act::Throw(Swing { ago: 0.0, ..self.shape(s.t, sensitivity) }),
-            _ => Act::Drop,
-        }
+    /// Se ha pulsado el botón de agarrar.
+    pub fn grab(&mut self) {
+        self.grabbed = self.last.map_or(f32::MIN, |s| s.t);
+        self.loose = None;
     }
 
-    /// Fuerza, dirección y efecto del gesto que tuvo su máximo en `at`.
-    fn shape(&self, at: f32, sensitivity: f32) -> Swing {
-        let Some(s) = self.samples.iter().min_by(|a, b| (a.t - at).abs().total_cmp(&(b.t - at).abs())) else { return Swing::SOFT };
-        let blade = self.blade(s);
-        let turn = blade * s.spin;
-        // Hacia dónde barre el gesto visto desde el jugador: ω × «hacia la tele». Con la punta
-        // del móvil no valdría: a mitad de un golpe amplio ya apunta a otro lado.
-        let tip = turn.cross(Vec3::NEG_Z);
-        let way = tip.normalize_or_zero();
-        // Muñeca: giro alrededor del eje largo del móvil, sumado durante el gesto.
-        let wrist: f32 = self
-            .samples
-            .iter()
-            .zip(self.samples.iter().skip(1))
-            .filter(|(a, _)| (at - 0.25..=at + 0.05).contains(&a.t))
-            .map(|(a, b)| -a.spin.z * (b.t - a.t))
-            .sum();
-        Swing {
-            power: (s.spin.length() / FULL * sensitivity).clamp(0.0, 1.3),
-            side: way.x.clamp(-1.0, 1.0),
-            lift: way.y.clamp(-1.0, 1.0),
-            spin: (wrist * 1.1 * sensitivity).clamp(-1.0, 1.0),
-            ago: 0.0,
+    /// Se ha soltado. `None`: el brazo aún acelera; el lanzamiento saldrá de `feed` o de
+    /// `overdue` en un instante.
+    pub fn release(&mut self, g: Gesture, control: &Control, sensitivity: f32) -> Option<Act> {
+        if g == Gesture::Bow {
+            return Some(self.shoot(control));
         }
+        let Some(f) = self.frames.back() else { return Some(Act::Drop) };
+        // El final del tiro no es otro salto.
+        self.rest = f.t + 0.6;
+        let m = self.vigor(g, f) * sensitivity;
+        let before = self.frames.iter().rev().nth(1).map_or(0.0, |o| self.vigor(g, o) * sensitivity);
+        if m > before && m > START {
+            self.loose = Some((g, f.t));
+            return None;
+        }
+        Some(self.late(self.throw(g, sensitivity)))
+    }
+
+    fn late(&self, mut a: Act) -> Act {
+        if let Act::Throw(s) = &mut a {
+            s.ago += self.signal.delay;
+        }
+        a
+    }
+
+    /// El lanzamiento que esperaba más muestras, si no han llegado.
+    pub fn overdue(&mut self, sensitivity: f32) -> Option<Act> {
+        let (g, _) = self.loose.filter(|_| self.signal.quiet.is_none_or(|q| q > LATE))?;
+        self.loose = None;
+        Some(self.late(self.throw(g, sensitivity)))
+    }
+
+    /// Fuerza, dirección y efecto de lo último que ha hecho el brazo con el botón pulsado.
+    fn throw(&self, g: Gesture, sensitivity: f32) -> Act {
+        let Some(now) = self.frames.back().map(|f| f.t) else { return Act::Drop };
+        // Hay quien suelta tarde, con el brazo ya arriba.
+        let window = match g {
+            Gesture::Bowl => 0.55,
+            Gesture::Hoop => 0.5,
+            _ => 0.42,
+        };
+        let ahead = |f: &&Frame| match g {
+            // Hacia atrás se coge impulso, no se lanza.
+            Gesture::Bowl => f.turn.x > 0.35 * f.turn.xz().length(),
+            _ => true,
+        };
+        let best = self.frames.iter().filter(|f| now - f.t <= window && f.t >= self.grabbed - 0.05).filter(ahead).max_by(|a, b| self.vigor(g, a).total_cmp(&self.vigor(g, b)));
+        let Some(f) = best else { return Act::Drop };
+        let power = self.vigor(g, f) * sensitivity;
+        if power < START * 0.8 {
+            return Act::Drop;
+        }
+        let turn = self.turn_at(f.t);
+        let nose = f.blade * Vec3::NEG_Z;
+        let wrist = self.wrist(f.t - 0.2, now, sensitivity);
+        let (side, lift, spin) = match g {
+            Gesture::Bowl => (heading(turn), 0.0, wrist),
+            Gesture::Disc => {
+                // Vuela hacia donde apunta el brazo, y se ladea como esté el móvil.
+                let face = f.blade * Vec3::Y;
+                (nose.x * 0.8, height(nose), face.x * face.y.signum() / 0.6)
+            }
+            Gesture::Hoop => (turn.cross(Vec3::NEG_Z).normalize_or_zero().x * 0.35, (f.vel.y / 2.0).clamp(0.3, 1.0), wrist),
+            _ => (heading(turn), nose.y * 0.6, wrist),
+        };
+        let clamp = |v: f32| v.clamp(-1.0, 1.0);
+        Act::Throw(Swing { power: power.min(1.3), side: clamp(side), lift: clamp(lift), spin: clamp(spin), ago: now - f.t })
+    }
+
+    /// Soltar la cuerda del arco: cuenta cuánto se ha tensado. El dedo, al levantarse, mueve el
+    /// móvil: vale a dónde apuntaba justo antes.
+    fn shoot(&self, c: &Control) -> Act {
+        let draw = c.draw.max((c.held / 0.9).min(1.0));
+        let now = self.frames.back().map_or(0.0, |f| f.t);
+        let steady = self.frames.iter().rev().find(|f| now - f.t >= 0.09).filter(|_| c.source == Source::Sensors && self.finger == 0.0);
+        let aim = steady.map_or(c.aim, |f| f.aim);
+        if draw < 0.25 { Act::Drop } else { Act::Throw(Swing::new(draw).side(aim.x).lift(aim.y)) }
     }
 }
 
-/// Parte horizontal de la orientación: hacia dónde apunta el borde superior del móvil.
+/// Hacia dónde va una mano que gira alrededor del hombro, por debajo o por encima: 0 es recto a
+/// la tele y 1, del todo a la derecha.
+fn heading(turn: Vec3) -> f32 {
+    let flat = turn.xz().length();
+    if flat < turn.length() * 0.4 { 0.0 } else { turn.z * turn.x.signum() / flat.max(1e-3) }
+}
+
+/// Canto del móvil que señala a la tele: el de arriba o, si se sujeta de pie o apaisado como para
+/// hacer una foto, su espalda.
+fn pointer(q: Quat) -> Vec3 {
+    let (nose, side) = (q * Vec3::NEG_Z, q * Vec3::X);
+    if nose.y.abs() > 0.8 {
+        Vec3::NEG_Y * nose.y.signum()
+    } else if side.y.abs() > 0.8 {
+        Vec3::NEG_Y
+    } else {
+        Vec3::NEG_Z
+    }
+}
+
+/// Parte horizontal de la orientación: hacia dónde señala el móvil.
 fn yaw_of(q: Quat) -> Quat {
-    let nose = q * Vec3::NEG_Z;
-    // Con el móvil de pie, lo que apunta a la tele es su espalda.
-    let way = if nose.y.abs() > 0.9 { q * Vec3::NEG_Y * nose.y.signum() } else { nose };
+    let way = q * pointer(q);
     Quat::from_rotation_y(f32::atan2(-way.x, -way.z))
 }
 
 /// Móvil apaisado y sujeto por los bordes, como un manillar: cuánto se ha girado, de −1 a 1. Vale
-/// con cualquiera de los dos lados arriba. Tumbado sobre la mesa, cuenta hacia dónde se inclina.
-fn wheel(q: Quat) -> f32 {
+/// con cualquiera de los dos lados arriba. Tumbado o sin apaisar, cuenta hacia dónde se inclina.
+fn wheel(q: Quat, across: bool, tilt: f32) -> f32 {
     // Dónde está el cielo visto desde el móvil. Su borde superior es −Z y su derecha, +X.
     let up = q.inverse() * Vec3::Y;
     let face = Vec2::new(up.x, -up.z);
-    if face.length() < 0.3 {
-        return (-up.x * 2.0).clamp(-1.0, 1.0);
+    let full = 50f32.to_radians();
+    if !across || face.length() < 0.3 {
+        return (tilt / full).clamp(-1.0, 1.0);
     }
     let turn = f32::atan2(face.x, face.y);
-    let off = turn - std::f32::consts::FRAC_PI_2 * turn.signum();
-    (-off / 50f32.to_radians()).clamp(-1.0, 1.0)
+    let off = turn - FRAC_PI_2 * turn.signum();
+    (-off / full).clamp(-1.0, 1.0)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Gesto sintético: 60 muestras por segundo girando alrededor de `axis` (ejes de la escena)
-    /// con un pico de `top` rad/s.
-    fn trace(axis: Vec3, top: f32, roll: f32) -> Vec<Sample> {
-        let mut q = Quat::IDENTITY;
-        (0..60)
-            .map(|k| {
-                let t = k as f32 / 60.0;
-                let v = top * (-((t - 0.5) / 0.12).powi(2)).exp();
-                // La velocidad angular llega en los ejes del móvil.
-                let spin = q.inverse() * (axis * v) + Vec3::NEG_Z * roll * (v / top);
-                q = (q * Quat::from_scaled_axis(spin / 60.0)).normalize();
-                Sample { t, q, spin, accel: Vec3::ZERO }
-            })
-            .collect()
-    }
-
-    fn run(g: Gesture, samples: &[Sample]) -> Vec<Act> {
-        let (mut t, mut c, mut out) = (Tracker::default(), Control::default(), vec![]);
-        for (k, s) in samples.iter().enumerate() {
-            t.feed(*s, Some(g), 1.0, &mut c, &mut out);
-            if k == 0 {
-                t.center();
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn one_swing_is_one_hit_with_its_direction() {
-        // Giro alrededor de la vertical hacia la izquierda: la punta va a la izquierda.
-        let out = run(Gesture::Racket, &trace(Vec3::Y, 14.0, 0.0));
-        let [Act::Swing(s)] = out[..] else { panic!("{out:?}") };
-        assert!(s.side < -0.8 && (0.8..1.2).contains(&s.power) && s.ago < 0.15, "{s:?}");
-        let out = run(Gesture::Racket, &trace(Vec3::NEG_Y, 9.0, 0.0));
-        let [Act::Swing(s)] = out[..] else { panic!("{out:?}") };
-        assert!(s.side > 0.8 && s.power < 0.8, "{s:?}");
-    }
-
-    #[test]
-    fn a_still_hand_does_nothing() {
-        assert!(run(Gesture::Racket, &trace(Vec3::Y, 2.0, 0.0)).is_empty());
-    }
-
-    #[test]
-    fn releasing_mid_gesture_throws_and_standing_still_drops() {
-        let feed = |samples: &[Sample]| {
-            let (mut t, mut c, mut out) = (Tracker::default(), Control::default(), vec![]);
-            samples.iter().for_each(|s| t.feed(*s, Some(Gesture::Bowl), 1.0, &mut c, &mut out));
-            t.release(1.0)
-        };
-        let throw = trace(Vec3::X, 12.0, 0.0);
-        assert!(matches!(feed(&throw[..34]), Act::Throw(s) if s.power > 0.6 && s.lift > 0.5));
-        assert_eq!(feed(&trace(Vec3::X, 1.0, 0.0)[..34]), Act::Drop);
-        assert_eq!(Tracker::default().release(1.0), Act::Drop);
-    }
-
-    #[test]
-    fn the_wrist_gives_spin_to_its_side() {
-        let spin = |roll| match run(Gesture::Racket, &trace(Vec3::X, 12.0, roll))[..] {
-            [Act::Swing(s)] => s.spin,
-            ref o => panic!("{o:?}"),
-        };
-        assert!(spin(6.0) > 0.3 && spin(-6.0) < -0.3 && spin(0.0).abs() < 0.1);
-    }
-
-    #[test]
-    fn strokes_alternate_sides() {
-        let samples: Vec<_> = (0..180)
-            .map(|k| {
-                let t = k as f32 / 60.0;
-                Sample { t, q: Quat::IDENTITY, spin: Vec3::Z * 6.0 * (t * std::f32::consts::TAU).sin(), accel: Vec3::ZERO }
-            })
-            .collect();
-        let sides: Vec<_> = run(Gesture::Canoe, &samples).iter().map(|a| match a { Act::Stroke(s, _) => *s, o => panic!("{o:?}") }).collect();
-        assert_eq!(sides.len(), 6);
-        assert!(sides.windows(2).all(|w| w[0] != w[1]));
-    }
-
-    #[test]
-    fn the_wheel_turns_with_either_side_up() {
-        // De pie frente a la cara, apaisado con cada lado arriba, y girado 25° a la derecha.
-        for side in [-1.0, 1.0] {
-            let stand = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2);
-            assert!(wheel(stand).abs() < 0.02, "{}", wheel(stand));
-            let right = Quat::from_rotation_z(-25f32.to_radians()) * stand;
-            assert!((wheel(right) - 0.5).abs() < 0.05, "{}", wheel(right));
-        }
-    }
-
-    #[test]
-    fn centring_removes_the_compass_heading() {
-        let q = Quat::from_rotation_y(1.3);
-        let s = Sample { t: 0.0, q, spin: Vec3::ZERO, accel: Vec3::ZERO };
-        let (mut t, mut c, mut out) = (Tracker::default(), Control::default(), vec![]);
-        t.feed(s, None, 1.0, &mut c, &mut out);
-        t.center();
-        let right = Sample { t: 0.02, q: q * Quat::from_rotation_y(-0.2), ..s };
-        t.feed(right, None, 1.0, &mut c, &mut out);
-        assert!(c.aim.x > 0.3 && c.aim.y.abs() < 0.01, "{:?}", c.aim);
-    }
-
-    #[test]
-    fn a_clock_that_goes_back_starts_again() {
-        let (mut t, mut c, mut out) = (Tracker::default(), Control::default(), vec![]);
-        for s in trace(Vec3::Y, 14.0, 0.0).into_iter().chain(trace(Vec3::Y, 14.0, 0.0)) {
-            t.feed(Sample { t: s.t + 50.0 * (out.is_empty() as u8 as f32), ..s }, Some(Gesture::Racket), 1.0, &mut c, &mut out);
-        }
-        assert!(!out.is_empty());
-    }
-}
+#[path = "trials.rs"]
+mod trials;

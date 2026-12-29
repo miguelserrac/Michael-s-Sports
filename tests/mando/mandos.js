@@ -1,0 +1,175 @@
+// Lo que manda la web con cada mando táctil, con dedos de verdad (toques, no ratón), lo que sale
+// de los sensores y la grabadora. Uso: node tests/mando/mandos.js [carpeta de capturas]
+const fs = require("fs");
+const path = require("path");
+const { juego, navegador, exige, TELEFONO } = require("./comun");
+
+const CAPTURAS = process.argv[2];
+let ultimo = [];
+const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
+
+(async () => {
+  const j = await juego(), n = await navegador();
+  if (CAPTURAS) fs.mkdirSync(CAPTURAS, { recursive: true });
+  const c = await n.newContext({ ...TELEFONO, viewport: { width: 360, height: 640 }, acceptDownloads: true }), p = await c.newPage(), errores = [];
+  p.on("pageerror", e => errores.push(e.message));
+  let movil, dicho = [];
+  await p.routeWebSocket(/\/ws$/, ws => {
+    movil = ws; const pc = ws.connectToServer();
+    pc.onMessage(m => { if (!/^\{"t":"(view|buzz)"/.test(m)) ws.send(m) });
+    ws.onMessage(m => { const o = JSON.parse(m); if (!o.type && o.t !== "hello") { dicho.push(o); ultimo = dicho } else pc.send(m) });
+  });
+  await p.goto(j.https + "/?via=ws");
+  await p.waitForFunction(() => document.querySelector("#pildora").textContent.includes("Conectado"));
+  const cdp = await c.newCDPSession(p), foto = async f => { if (CAPTURAS) await p.screenshot({ path: path.join(CAPTURAS, f + ".png") }) };
+  const dedo = (type, ...l) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: l.map(([x, y, id = 0]) => ({ x, y, id })) });
+  const vista = async (view, tools = []) => { movil.send(JSON.stringify({ t: "view", view, tools })); await p.waitForTimeout(380); dicho = [] };
+  const mando = (gesture, mas = {}, enabled = true) => vista({ screen: "pad", title: "¡Te toca!", text: "", enabled, pad: { gesture, ...mas } });
+  const caja = async s => { const b = await p.locator(s).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2, b.width, b.height] };
+  const arrastra = async (a, b, pasos = 8, curva = 0) => { for (let i = 1; i <= pasos; i++) { const k = i / pasos; await dedo("touchMove", [a[0] + (b[0] - a[0]) * k + Math.sin(k * Math.PI / 2) * curva * k, a[1] + (b[1] - a[1]) * k]); await p.waitForTimeout(12) } };
+  const de = t => dicho.filter(o => o.t === t), tipos = () => dicho.map(o => o.t).join();
+
+  for (const g of ["bowl", "disc", "hoop", "pitch"]) {
+    await mando(g, { grip: "Coger" });
+    const [x, y] = await caja(".zona");
+    await dedo("touchStart", [x, y + 80]); await foto(g + "-cogida"); await arrastra([x, y + 80], [x, y - 70]); await dedo("touchEnd"); await p.waitForTimeout(60);
+    const s = de("swipe")[0];
+    exige(tipos() === "grip,grip,swipe" && dicho[0].on && !dicho[1].on && dicho[1].touch && s.y > .3 && cerca(s.x, 0, .03) && s.v > 1, `${g}: coger, soltar y lanzar`);
+  }
+  await mando("bowl", { grip: "Coger" });
+  { // Curva a la derecha, dejar la bola, dedo que se sale de la pantalla y corte del sistema.
+    const [x, y] = await caja(".zona");
+    await dedo("touchStart", [x, y + 90]);
+    for (let i = 1; i <= 12; i++) { const a = i / 12 * 1.1; await dedo("touchMove", [x + 130 * (1 - Math.cos(a)), y + 90 - 130 * Math.sin(a)]); await p.waitForTimeout(12) }
+    await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(de("swipe")[0].c > .3, "bowl: curvar el trazo da efecto a la derecha");
+    dicho = []; await dedo("touchStart", [x, y]); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(tipos() === "grip,grip" && !dicho[1].on && !dicho[1].touch, "bowl: soltar sin mover la deja en el sitio");
+    dicho = []; await dedo("touchStart", [x, y]); await dedo("touchMove", [x, y - 40]); await dedo("touchCancel"); await p.waitForTimeout(60);
+    exige(tipos() === "grip,grip" && !dicho[1].on, "bowl: si el sistema corta el toque, se suelta");
+    dicho = []; await dedo("touchStart", [x, y]); await arrastra([x, y], [x, 4], 6); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(tipos() === "grip,grip,swipe", "bowl: soltar fuera del dibujo también cuenta");
+    await dedo("touchStart", [x, y]); dicho = [];
+    await vista({ screen: "watch", title: "Turno de Ana", text: "" }); dicho.length || await p.waitForTimeout(50);
+    await dedo("touchEnd"); await mando("bowl", { grip: "Coger" });
+    exige(await p.evaluate(() => !agarrado && !dedos.size), "bowl: si cambia la pantalla, no queda nada agarrado");
+    // Con el dedo puesto antes de que valga: se agarra al empezar.
+    await mando("bowl", { grip: "Coger" }, false); await dedo("touchStart", [x, y]); await p.waitForTimeout(60);
+    exige(!de("grip").length, "bowl: antes de tiempo no manda nada");
+    await mandoYa(); async function mandoYa() { movil.send(JSON.stringify({ t: "view", view: { screen: "pad", title: "¡Ya!", text: "", enabled: true, pad: { gesture: "bowl", grip: "Coger" } } })); await p.waitForTimeout(120) }
+    exige(de("grip").length === 1 && de("grip")[0].on, "bowl: y en cuanto vale, ya la tiene cogida"); await dedo("touchEnd");
+  }
+  for (const g of ["racket", "paddle", "bat", "blade"]) {
+    await mando(g); const [x, y] = await caja(".zona");
+    await dedo("touchStart", [x + 70, y]); await arrastra([x + 70, y], [x - 80, y - 30], 7); await foto(g + "-golpe"); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(de("swipe").length === 1 && de("swipe")[0].x < -.2, `${g}: un trazo es un golpe hacia su lado`);
+    dicho = []; await dedo("touchStart", [x + 90, y]); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(de("swipe").length === 1 && de("swipe")[0].x > .1, `${g}: un toque a la derecha manda a la derecha`);
+  }
+  { // Dos dedos: guardia con la línea que forman. Y el botón.
+    await mando("blade", { grip: "Bloquear" }); const [x, y] = await caja(".zona");
+    await dedo("touchStart", [x - 60, y, 0]); await dedo("touchStart", [x - 60, y, 0], [x + 60, y, 1]); await dedo("touchMove", [x - 62, y, 0], [x + 62, y + 1, 1]); await p.waitForTimeout(60); await foto("blade-guardia");
+    exige(de("grip").length === 1 && de("grip")[0].on && Math.abs(de("drag").pop().x) > .5, "blade: con dos dedos bloquea en horizontal");
+    await dedo("touchEnd"); await p.waitForTimeout(60); exige(!de("grip").pop().on, "blade: al levantarlos baja la guardia");
+    dicho = []; const [bx, by] = await caja(".agarre"); await dedo("touchStart", [bx, by]); await dedo("touchMove", [bx, by - 200]); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(tipos() === "grip,grip" && !dicho[1].on, "blade: el botón se suelta aunque el dedo acabe lejos");
+  }
+  {
+    await mando("bow", { grip: "Tensar" }); const [x, y] = await caja(".zona");
+    await dedo("touchStart", [x, y - 20]); await arrastra([x, y - 20], [x - 40, y + 125], 10); await p.waitForTimeout(60); await foto("bow-tensado");
+    const d = de("drag").pop(); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(cerca(d.x, -40 / 360) && cerca(d.y, -145 / 360) && /drag,grip,swipe$/.test(tipos()) && dicho[0].t === "grip", "bow: coger, tensar arrastrando y soltar");
+  }
+  {
+    await mando("golf"); const [x, y] = await caja(".zona");
+    await dedo("touchStart", [x, y - 60]); await arrastra([x, y - 60], [x, y + 120], 8); await p.waitForTimeout(40); await foto("golf-cargado"); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(de("drag").length > 2 && de("swipe").length === 1 && de("swipe")[0].y < -.35, "golf: arrastrar carga y soltar golpea");
+  }
+  {
+    await mando("punch", { grip: "Cubrirse" }); const [ix, iy] = await caja(".izq"), [dx, dy] = await caja(".der"), [gx, gy] = await caja(".guardia");
+    await dedo("touchStart", [ix, iy]); await dedo("touchEnd"); await dedo("touchStart", [dx, dy]); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(JSON.stringify(dicho) === '[{"t":"stroke","right":false},{"t":"stroke","right":true}]', "punch: un puño a cada lado");
+    dicho = []; await dedo("touchStart", [gx, gy]); await p.waitForTimeout(60); await arrastra([gx, gy], [gx + 80, gy], 6); await p.waitForTimeout(260); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(dicho[0].t === "grip" && dicho[0].on && !de("grip")[1].on && de("stick").some(s => s.x === 1) && de("stick").length > 3 && de("stick").pop().x === 0, "punch: cubrirse, esquivar y volver al centro");
+  }
+  for (const g of ["canoe", "pedal"]) {
+    await mando(g); const [ix, iy] = await caja(".izq"), [dx, dy] = await caja(".der");
+    // Con los dos pulgares: el segundo toque llega antes de levantar el primero.
+    await dedo("touchStart", [ix, iy, 0]); await dedo("touchStart", [ix, iy, 0], [dx, dy, 1]); await dedo("touchEnd", [dx, dy, 1]); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(de("stroke").map(s => s.right).join() === "false,true", `${g}: un lado y el otro, aunque se pisen`);
+  }
+  for (const g of ["board", "pedal"]) {
+    await mando(g); const [x, y, w] = await caja(".surco");
+    await dedo("touchStart", [x, y]); await dedo("touchMove", [x + w, y]); await p.waitForTimeout(300); const s = de("stick"); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(s.length >= 2 && s.pop().x === 1 && de("stick").pop().x === 0, `${g}: el deslizador se mantiene y vuelve al centro`);
+  }
+  { await mando("board"); const [x, y] = await caja(".salto"); await dedo("touchStart", [x, y]); await dedo("touchEnd"); await p.waitForTimeout(60); exige(tipos() === "hop", "board: saltar"); }
+  {
+    await mando("handlebar", { grip: "Gas" }); const [x, y] = await caja(".volante"), [bx, by] = await caja(".agarre");
+    await dedo("touchStart", [bx, by, 0]); await dedo("touchStart", [bx, by, 0], [x + 90, y, 1]);
+    for (let i = 1; i <= 6; i++) { const a = i * .1; await dedo("touchMove", [bx, by, 0], [x + 90 * Math.cos(a), y + 90 * Math.sin(a), 1]); await p.waitForTimeout(30) }
+    await foto("handlebar-girado");
+    exige(de("grip")[0].on && cerca(de("stick").pop().x, .6 / 1.05, .05), "handlebar: gas con un dedo y giro con otro");
+    await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(!de("grip").pop().on && de("stick").pop().x === 0, "handlebar: soltar endereza y corta el gas");
+  }
+  for (const g of ["fly_body", "fly_plane"]) {
+    await mando(g); const [x, y, w] = await caja(".palo");
+    await dedo("touchStart", [x, y]); await dedo("touchMove", [x + w, y]); await p.waitForTimeout(60); const a = de("stick").pop(); await dedo("touchMove", [x, y - w]); await p.waitForTimeout(60); await foto(g + "-arriba");
+    const b = de("stick").pop(); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(cerca(a.x, 1) && cerca(b.y, 1) && de("stick").pop().y === 0, `${g}: la palanca llega a tope y vuelve`);
+  }
+  await mando("golf", { keys: [{ label: "Madera", on: true }, { label: "Putt" }, { label: "Wedge", off: true }] });
+  await p.locator(".teclas button").nth(1).tap(); await p.waitForTimeout(60);
+  exige(JSON.stringify(de("key")) === '[{"t":"key","id":1}]', "teclas del mando");
+
+  // ---------------------------------------------------------------- sensores
+  const mide = async (o, r, a, g, veces = 40) => {
+    dicho = [];
+    await p.evaluate(async ([o, r, a, g, veces]) => {
+      for (let i = 0; i < veces; i++) {
+        if (o) dispatchEvent(new DeviceOrientationEvent("deviceorientation", o));
+        dispatchEvent(new DeviceMotionEvent("devicemotion", { rotationRate: r || {}, acceleration: a || {}, accelerationIncludingGravity: g, interval: 16 }));
+        await new Promise(f => setTimeout(f, 16));
+      }
+    }, [o, r, a, g, veces]);
+    return de("motion").pop().s.pop();
+  };
+  const xyz = (x, y, z) => ({ x, y, z }), giro = (alpha, beta, gamma) => ({ alpha, beta, gamma }), H = Math.SQRT1_2;
+  await vista({ screen: "test", title: "Prueba de mando", text: "Muévelo", buttons: [] });
+  let m = await mide(giro(0, 90, 0), giro(0, 0, 0), xyz(1, 2, 3), xyz(1, 11.81, 3));
+  exige([H, 0, 0, H].every((v, i) => cerca(m[i + 1], v)) && [1, 2, 3].every((v, i) => cerca(m[i + 8], v)), "de pie: cuaternión y aceleración de Android");
+  m = await mide(giro(0, 90, 0), giro(0, 0, 0), xyz(-1, -2, -3), xyz(-1, -11.81, -3), 60);
+  exige([1, 2, 3].every((v, i) => cerca(m[i + 8], v)), "de pie: la aceleración del iPhone sale con el mismo signo");
+  m = await mide(giro(90, 0, 0), giro(57.2958, 114.5916, 171.8873), null, xyz(0, 0, -9.81));
+  exige([1, 2, 3].every((v, i) => cerca(m[i + 5], v)) && [8, 9, 10].every(i => cerca(m[i], 0, .4)) && cerca(m[3], H, .06), "alpha, beta y gamma del giro son x, y, z en rad/s; sin aceleración propia, se resta la gravedad");
+  const horas = de("motion").flatMap(o => o.s.map(s => s[0]));
+  exige(horas.every((t, i) => !i || t > horas[i - 1]) && de("motion").length < horas.length, "muestras en orden y en lotes");
+  await foto("prueba-con-sensores");
+  await vista({ screen: "wait", title: "Espera", text: "", edit: false });
+  await mide(giro(0, 0, 0), giro(0, 0, 0), xyz(0, 0, 0), xyz(0, 0, -9.81), 60);
+  const pocas = de("motion").flatMap(o => o.s).length; exige(pocas >= 1 && pocas <= 5, `fuera del mando, solo un pulso (${pocas} muestras en un segundo)`);
+
+  // El dedo que se escurre mientras el brazo lanza no es un trazo.
+  const quieto = (r = 0) => p.evaluate(r => { clearInterval(window.r0); window.r0 = setInterval(() => { dispatchEvent(new DeviceOrientationEvent("deviceorientation", { alpha: 0, beta: 0, gamma: 0 })); dispatchEvent(new DeviceMotionEvent("devicemotion", { rotationRate: { alpha: r, beta: 0, gamma: 0 }, acceleration: { x: 0, y: 0, z: 0 }, accelerationIncludingGravity: { x: 0, y: 0, z: -9.81 }, interval: 16 })) }, 16) }, r);
+  await quieto(); await mando("bowl", { grip: "Coger la bola" });
+  { const [x, y] = await caja(".zona"); await dedo("touchStart", [x, y]); await quieto(500); await arrastra([x, y], [x, y - 90], 8); await foto("bowl-con-sensores"); await dedo("touchEnd"); await p.waitForTimeout(60);
+    exige(!de("swipe").length && !de("grip").pop().on && !de("grip").pop().touch, "si se mueve el brazo, manda el brazo"); }
+  await quieto();
+  await vista({ screen: "lesson", title: "Bolos", steps: [["Mantén pulsado el botón: tienes la bola agarrada.", "Pon el dedo."], ["Balancea el brazo atrás y luego hacia delante, como en la bolera.", "Desliza."], ["Suelta el botón (¡no el móvil!) y gira la muñeca para dar efecto.", "Curva."]], gesture: "bowl", strap: true, buttons: [{ id: "begin", label: "¡A jugar!", style: "grande" }] });
+  await foto("tutorial-con-sensores");
+  exige(await p.evaluate(() => document.querySelector(".correa") && document.querySelector(".pasos").textContent.includes("Balancea") && document.querySelector(".practica").clientHeight > 110), "con sensores: aviso de la correa y pasos con el móvil");
+
+  // ---------------------------------------------------------------- grabadora
+  const [px, py] = await caja("#pildora");
+  await dedo("touchStart", [px, py]); await p.waitForTimeout(2200); await dedo("touchEnd"); await p.waitForTimeout(350); await foto("grabadora");
+  await p.selectOption("#ggesto", "bowl"); await p.fill("#gveces", "2"); await p.click("#gboton");
+  await p.waitForFunction(() => document.querySelector("#gboton").textContent === "Parar", null, { timeout: 6000 });
+  const [ax, ay] = await caja("#gagarra"); await dedo("touchStart", [ax, ay]); await p.waitForTimeout(400); await dedo("touchEnd"); await p.waitForTimeout(200);
+  await p.click("#gboton"); await p.waitForTimeout(100); await foto("grabadora-fin");
+  const [baja] = await Promise.all([p.waitForEvent("download"), p.click("[data-act=baja]")]);
+  const traza = JSON.parse(fs.readFileSync(await baja.path())), modelo = JSON.parse(fs.readFileSync(path.join(__dirname, "../traces/sintetica-bowl.json")));
+  exige(Object.keys(modelo).every(k => k in traza) && traza.formato === modelo.formato && traza.version === modelo.version && traza.gesture === "bowl" && traza.times === 2 && traza.samples.every(s => s.length === 11) && traza.events.map(e => e[1] + e[2]).join() === "center1,grip1,grip0", `la grabadora da una traza con el formato de las pruebas (${traza.samples.length} muestras)`);
+  exige(!errores.length, "sin errores en la página " + errores.join("; "));
+  await n.close(); j.parar(); console.log("\nTodo bien"); process.exit(0);
+})().catch(e => { console.error("\n✗ " + e.message, JSON.stringify(ultimo).slice(0, 700)); process.exit(1) });

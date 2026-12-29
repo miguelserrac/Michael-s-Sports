@@ -75,16 +75,16 @@ pub fn logo(p: &mut Ui, x: f32, y: f32, k: f32) {
 }
 
 fn title(p: &mut Ui, d: &mut Data) {
-    logo(p, 260.0, 60.0, 1.0);
-    // Los quince deportes, flotando en fila como boyas.
+    logo(p, 260.0, 56.0, 1.0);
+    // Los quince deportes, flotando en fila al pie: arriba, los lados son de los deportistas.
     for (k, s) in Sport::ALL.into_iter().enumerate() {
         let image = d.photos.icon(Icon::Sport(s));
-        p.spawn((at(133.0 + 69.0 * k as f32, 412.0, 54.0, 54.0), Bob { height: 6.0, phase: k as f32 * 0.7 })).with_children(|p| {
+        p.spawn((at(133.0 + 69.0 * k as f32, 592.0, 54.0, 54.0), Bob { height: 6.0, phase: k as f32 * 0.7 })).with_children(|p| {
             p.spawn((at(0.0, 0.0, 54.0, 54.0), Spring::default())).with_children(|p| medallion(p, 0.0, 0.0, 54.0, image, s.def().color));
         });
     }
     p.spawn((
-        Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::MAX, ..centered(at(290.0, 504.0, 700.0, 76.0)) },
+        Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::MAX, ..centered(at(290.0, 424.0, 700.0, 76.0)) },
         jelly(CORAL),
         BorderColor::all(Color::WHITE),
         bevel(false),
@@ -97,7 +97,7 @@ fn title(p: &mut Ui, d: &mut Data) {
         glint(p, 35.0);
     });
     let image = d.photos.icon(Icon::Phone);
-    btn(phones_label(d), LAGOON, UiAction::Open(Overlay::Qr), at(480.0, 598.0, 320.0, 56.0)).size(24.0).round().icon(image).spawn(p);
+    btn(phones_label(d), LAGOON, UiAction::Open(Overlay::Qr), at(480.0, 516.0, 320.0, 56.0)).size(24.0).round().icon(image).spawn(p);
     note(p, [370.0, 670.0, 540.0, 36.0], &format!("v{} · Software libre, licencia MIT", env!("CARGO_PKG_VERSION")), 20.0);
 }
 

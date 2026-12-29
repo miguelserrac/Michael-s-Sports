@@ -187,17 +187,7 @@ fn avatars(s: &mut Studio) {
             .map(|(i, p)| kit.avatar(&AvatarSpec { height: 2, ..p.clone() }, Transform::from_xyz((i as f32 - 2.0) * 0.5, 0.0, 0.0).with_rotation(Quat::from_rotation_y((i as f32 - 2.0) * 0.25))))
             .collect()
     });
-    // Los gestos más forzados, con pantalón y con falda.
-    s.stage("poses", eye + Vec3::Y * 0.6, Vec3::Y * 1.3, 0.62, |kit| {
-        use crate::avatar::Anim::*;
-        let mut v = vec![floor(kit, Tex::Sand)];
-        for (i, a) in [Run, Run, Jump, Sit, Wave, Cheer, Climb, Sit, Think, Carry, Slam, Run].into_iter().enumerate() {
-            let q = Quat::from_rotation_y(if [0, 1, 2, 3, 6, 7, 10].contains(&i) { 1.0 } else { 0.0 });
-            let at = Transform::from_xyz((i % 6) as f32 * 1.15 - 2.9, 0.0, if i < 6 { 0.0 } else { -2.5 }).with_rotation(q);
-            v.push(kit.avatar_playing(&spec::presets()[[0, 3, 5, 1, 2, 7, 11, 6, 9, 4, 13, 15][i]], at, a, 0.33));
-        }
-        v
-    });
+    crate::avatar::sheet::sheets(s);
 }
 
 #[test]
@@ -205,6 +195,7 @@ fn avatars(s: &mut Studio) {
 fn shots() {
     let mut s = Studio::new();
     s.run(0.5);
+    island(&mut s);
     avatars(&mut s);
     posters(&mut s);
     menus(&mut s);
@@ -272,6 +263,39 @@ fn views(s: &mut Studio) {
         s.snap(&name);
         s.act(UiAction::ExitToMenu);
         s.run(0.3);
+    }
+}
+
+/// Vistas de la isla, sin interfaz: `isla-<nombre>`, y con `TIME=1` o `TIME=2`, al atardecer o de
+/// noche (`isla-<nombre>-1`…).
+fn island(s: &mut Studio) {
+    use crate::island::{self, views::VIEWS};
+    let time = std::env::var("TIME").ok().and_then(|t| t.parse::<usize>().ok()).unwrap_or(0) % 3;
+    if !VIEWS.iter().any(|v| s.wants(&format!("isla-{}", v.name))) || s.only.is_none() {
+        return;
+    }
+    s.act(UiAction::Goto(Screen::Title));
+    s.run(0.2);
+    let world = s.app.world_mut();
+    let ui: Vec<Entity> = world.query_filtered::<Entity, (With<Node>, Without<ChildOf>)>().iter(world).collect();
+    ui.into_iter().for_each(|e| { world.despawn(e); });
+    let actors: Vec<Entity> = world.query_filtered::<Entity, With<crate::ui::scenery::SceneRoot>>().iter(world).collect();
+    actors.into_iter().for_each(|e| { world.despawn(e); });
+    world.resource_mut::<crate::ui::scenery::Backdrop>().off = true;
+    for v in VIEWS {
+        let name = format!("isla-{}", v.name);
+        if !s.wants(&name) {
+            continue;
+        }
+        let world = s.app.world_mut();
+        world.resource_mut::<crate::sky::Mood>().cut(Daytime::ALL[time].look());
+        match v.at {
+            Some(sport) => island::settle(world, Some(sport)),
+            None => island::settle(world, None),
+        }
+        world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(v.eye.into(), v.look.into(), v.fov);
+        s.run(0.3);
+        s.snap(&if time == 0 { name } else { format!("{name}-{time}") });
     }
 }
 

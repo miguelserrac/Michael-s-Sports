@@ -21,6 +21,8 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 - Fichas de los 15 deportes y las 24 actividades, con sus 120 insignias y 15 campeones; 15 retos de entrenamiento.
 - Habilidad, insignias y récords, con sus fórmulas en módulos puros con tests.
 - Menús nuevos en la tele y en el móvil 1.
+- Red y sensores: certificado persistente, WebSocket y POST + SSE con paso automático, 17 mandos táctiles a medida, grabadora de gestos y prueba con navegador en CI por cada transporte.
+- Pantalla dividida hasta cuatro personas (`play/views.rs`).
 - Una primera bolera sencilla, que valida el contrato de punta a punta. La ola 3 la rehace entera.
 
 ## Pendiente
@@ -36,6 +38,8 @@ Lo que diga la tabla. Mientras una actividad no esté terminada, sale como «Pr�
 5. **Habilidad**: rivales CPU de 300, 800 y 1300 puntos; el campeón, 1850, y aparece a partir de 1500. Las actividades en solitario puntúan por umbrales (500, 1000 y 2000). Los retos de entrenamiento dan medallas, no habilidad.
 6. **Puertos** 7878 (HTTP) y 7443 (HTTPS), como la base.
 7. **Actions arranca el `.exe`** en Windows y comprueba que sirve la página del mando: compilar no basta.
+8. **Sin CA local en la v0.1.0.** El certificado se conserva entre arranques y, si Safari rechaza el WebSocket, el mando pasa solo a POST + SSE por HTTPS. Instalar una CA añade riesgo y pasos; se hará solo si un iPhone real demuestra que hace falta.
+9. **Ejes de `rotationRate`**: alpha, beta y gamma giran sobre x, y, z (W3C, WebKit y Chromium). El iPhone da la aceleración con el signo contrario y la web lo iguala.
 
 ## Qué debe probar el autor en el salón
 
