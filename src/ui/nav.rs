@@ -55,20 +55,27 @@ pub struct Spring {
     velocity: f32,
     pub target: f32,
     delay: f32,
+    /// De dónde viene al aparecer, mientras crece.
+    from: Vec2,
     /// Segundos desde que recibió el foco, mientras dura el destello.
     flash: Option<f32>,
 }
 
 impl Default for Spring {
     fn default() -> Self {
-        Self { scale: 1.0, velocity: 0.0, target: 1.0, delay: 0.0, flash: None }
+        Self { scale: 1.0, velocity: 0.0, target: 1.0, delay: 0.0, from: Vec2::ZERO, flash: None }
     }
 }
 
 impl Spring {
     /// Aparece creciendo tras `delay` segundos.
     pub fn pop(delay: f32) -> Self {
-        Self { scale: 0.86, delay, ..default() }
+        Self::enter(delay, Vec2::ZERO)
+    }
+
+    /// Lo mismo, llegando además desde `from`, en puntos. Mientras espera no se ve.
+    pub fn enter(delay: f32, from: Vec2) -> Self {
+        Self { scale: SMALL, delay, from, ..default() }
     }
 
     pub fn from(scale: f32) -> Self {
@@ -80,6 +87,21 @@ impl Spring {
         self.velocity -= 2.2;
     }
 }
+
+/// Pieza que late cuando cambia lo que enseña: un marcador, un combo… Necesita su `Spring`.
+#[derive(Component, Clone, PartialEq)]
+pub struct Beat(pub String);
+
+pub fn beats(mut q: Query<(Ref<Beat>, &mut Spring), Changed<Beat>>) {
+    for (b, mut s) in &mut q {
+        if !b.is_added() {
+            s.velocity += 4.5;
+        }
+    }
+}
+
+/// Tan pequeño que no se ve. Cero no: la transformación tiene que poder invertirse.
+const SMALL: f32 = 0.001;
 
 /// Lo que tarda el destello en cruzar una pieza.
 const FLASH: f32 = 0.55;
@@ -114,13 +136,26 @@ pub fn springs(time: Res<Time<Real>>, mut q: Query<(&mut Spring, &mut UiTransfor
     for (mut s, mut t) in &mut q {
         if s.delay > 0.0 {
             s.delay -= dt;
+            if s.delay <= 0.0 && s.scale <= SMALL {
+                s.scale = 0.72;
+            }
         } else {
+            if s.scale <= SMALL {
+                s.scale = 0.72;
+            }
             let force = (s.target - s.scale) * 420.0 - s.velocity * 22.0;
             s.velocity += force * dt;
             s.scale += s.velocity * dt;
         }
         if t.scale.x != s.scale {
             t.scale = Vec2::splat(s.scale);
+        }
+        if s.from != Vec2::ZERO {
+            let k = ((1.0 - s.scale) / 0.28).clamp(-0.2, 1.0);
+            t.translation = Val2::px(s.from.x * k, s.from.y * k);
+            if (s.scale - 1.0).abs() < 0.004 && s.velocity.abs() < 0.02 {
+                (s.from, t.translation) = (Vec2::ZERO, Val2::ZERO);
+            }
         }
     }
 }
@@ -226,7 +261,7 @@ pub fn navigate(
     }
     for (e, _, _, _, mut spring, mut outline) in &mut buttons {
         let on = Some(e) == chosen;
-        let (target, color) = if on { (1.055, crate::geo::hex(0x1e9bff)) } else { (1.0, Color::NONE) };
+        let (target, color) = if on { (1.045, crate::geo::hex(0x1e9bff)) } else { (1.0, Color::NONE) };
         if spring.target != target {
             spring.target = target;
             spring.flash = on.then_some(0.0);

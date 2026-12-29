@@ -11,6 +11,11 @@
 //! +Y arriba y −Z hacia la tele. `Control::blade` es la orientación del móvil respecto a cómo
 //! estaba al centrarlo: la identidad es el móvil tumbado, con la pantalla hacia arriba y su
 //! borde superior apuntando a la tele.
+//!
+//! El navegador da la orientación en ángulos `alpha`, `beta` y `gamma` y lo demás en los ejes del
+//! móvil del W3C (x a la derecha de la pantalla, y hacia arriba, z hacia fuera). La web lo manda
+//! ya como cuaternión, rad/s y m/s², con los signos del iPhone y de Android igualados, y aquí
+//! `Sample::from_phone` lo pasa a los ejes de la escena: (x, z, −y).
 
 pub mod detect;
 pub mod touch;
@@ -18,6 +23,7 @@ pub mod touch;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::network::{Link, Os};
 use crate::state::MAX_PLAYERS;
 
 /// Familia de gestos de una actividad: decide qué se busca en los sensores, qué se dibuja en la
@@ -40,7 +46,8 @@ pub enum Gesture {
     Golf,
     /// Mantener, gesto plano y soltar. → `Throw`
     Disc,
-    /// Coger con el botón, tirar hacia arriba y soltar. → `Grab`, `Throw`
+    /// Coger con el botón, tirar hacia arriba y soltar. → `Grab`, `Throw`. Sin nada en la mano, un
+    /// tirón hacia arriba (saltar) o hacia abajo (robar, botar) es un `Swing` con ese `lift`.
     Hoop,
     /// Bate. → `Swing`
     Bat,
@@ -108,6 +115,34 @@ pub struct Sample {
     pub accel: Vec3,
 }
 
+impl Sample {
+    /// `[t, qx, qy, qz, qw, wx, wy, wz, ax, ay, az]` en los ejes del W3C: lo que en el móvil es
+    /// «arriba de la pantalla» (y) es aquí −Z, y lo que sale de la pantalla (z), +Y. `clock` pasa
+    /// la hora del móvil a la de las muestras. Descarta lo que no tenga sentido.
+    pub fn from_phone(m: &[f64; 11], clock: impl FnOnce(f64) -> f32) -> Option<Self> {
+        if !(m[0].abs() < 1e10 && m[1..].iter().all(|v| v.abs() < 1e6)) {
+            return None;
+        }
+        let v = m.map(|v| v as f32);
+        let turn = |x: f32, y: f32, z: f32| Vec3::new(x, z, -y);
+        let axis = turn(v[1], v[2], v[3]);
+        let q = Quat::from_xyzw(axis.x, axis.y, axis.z, v[4]);
+        (q.length_squared() > 0.25).then(|| Self {
+            t: clock(m[0]),
+            q: q.normalize(),
+            spin: turn(v[5], v[6], v[7]).clamp_length_max(60.0),
+            accel: turn(v[8], v[9], v[10]).clamp_length_max(200.0),
+        })
+    }
+
+    /// Lo contrario, para las trazas calculadas.
+    #[cfg(test)]
+    pub fn to_phone(self) -> [f64; 11] {
+        let Self { t, q, spin: w, accel: a } = self;
+        [t, q.x, -q.z, q.y, q.w, w.x, -w.z, w.y, a.x, -a.z, a.y].map(|v| v as f64)
+    }
+}
+
 /// Lado de una palada, una pedalada o un puño.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {
@@ -132,11 +167,12 @@ pub struct Swing {
     pub power: f32,
     /// Hacia dónde va, de −1 (izquierda) a 1 (derecha).
     pub side: f32,
-    /// De −1 (abajo) a 1 (arriba).
+    /// De −1 (abajo) a 1 (arriba). En un lanzamiento, altura respecto a uno normal: 0 en los bolos.
     pub lift: f32,
-    /// Giro de la muñeca, de −1 (a la izquierda) a 1 (a la derecha).
+    /// Giro de la muñeca, de −1 (a la izquierda) a 1 (a la derecha). En el disco, su inclinación.
     pub spin: f32,
-    /// Segundos que hace que ocurrió, para juzgar el momento sin culpar a la Wi-Fi.
+    /// Segundos que hace que ocurrió, contando lo que tardó en llegar: para juzgar el momento sin
+    /// culpar a la Wi-Fi.
     pub ago: f32,
 }
 
@@ -233,11 +269,53 @@ pub struct Controls(pub [Control; MAX_PLAYERS]);
 #[derive(Resource, Default)]
 pub struct Listening(pub [Option<Gesture>; MAX_PLAYERS]);
 
-/// Calidad de los datos que llegan de cada móvil, para la «Prueba de mando».
+/// Cómo está puesto un móvil.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pose {
+    #[default]
+    Flat,
+    FaceDown,
+    Upright,
+    UpsideDown,
+    Sideways,
+}
+
+impl Pose {
+    pub fn of(blade: Quat) -> Self {
+        let (face, nose, side) = (blade * Vec3::Y, blade * Vec3::NEG_Z, blade * Vec3::X);
+        if face.y.abs() > nose.y.abs().max(side.y.abs()) {
+            if face.y > 0.0 { Pose::Flat } else { Pose::FaceDown }
+        } else if side.y.abs() > nose.y.abs() {
+            Pose::Sideways
+        } else if nose.y > 0.0 {
+            Pose::Upright
+        } else {
+            Pose::UpsideDown
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Pose::Flat => "boca arriba",
+            Pose::FaceDown => "boca abajo",
+            Pose::Upright => "de pie",
+            Pose::UpsideDown => "del revés",
+            Pose::Sideways => "apaisado",
+        }
+    }
+}
+
+/// Todo lo que se sabe de la señal de un móvil, para la «Prueba de mando».
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Signal {
-    /// Muestras por segundo, promediadas.
+    /// Muestras por segundo que toma el móvil, según su reloj.
     pub rate: f32,
+    /// Muestras por segundo que llegan al PC, contadas en el último segundo.
+    pub arrivals: f32,
+    /// Segundos que tardan en llegar los datos, aproximadamente.
+    pub delay: f32,
+    /// Segundos de ida y vuelta del último latido. También lo hay sin sensores.
+    pub rtt: Option<f32>,
     /// Segundos desde la última muestra; `None` si nunca ha llegado ninguna.
     pub quiet: Option<f32>,
     /// Última velocidad angular y aceleración, para dibujarlas.
@@ -245,6 +323,10 @@ pub struct Signal {
     pub accel: Vec3,
     /// El jugador ha centrado el mando.
     pub centered: bool,
+    pub pose: Pose,
+    /// Cómo se ha conectado y con qué sistema.
+    pub link: Link,
+    pub os: Os,
 }
 
 /// Estado del detector y de la señal de cada asiento.

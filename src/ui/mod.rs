@@ -4,12 +4,16 @@
 //! Cuando cambia algo que se muestra se vuelve a dibujar, y `morph.rs` lleva las diferencias a lo
 //! que ya había: ni un panel se borra por un cambio de datos.
 
+pub mod anim;
 mod corner;
+pub mod icons;
 mod morph;
 pub mod nav;
 mod overlays;
+pub mod padtest;
+pub mod people;
 pub mod scenery;
-mod screens;
+pub mod screens;
 pub mod studio;
 pub mod widgets;
 pub mod world;
@@ -21,7 +25,7 @@ use crate::avatar::{AvatarLibrary, AvatarSpec, Field};
 use crate::booth::Photos;
 use crate::catalog::{ActivityId, Sport};
 use crate::motion::Trackers;
-use crate::music::{Music, Settings};
+use crate::music::{Music, Quality, Settings};
 use crate::network::NetInfo;
 use crate::play::Match;
 use crate::progress::{Progress, Records, skill};
@@ -57,6 +61,17 @@ pub enum UiAction {
     SetSecure(bool),
     /// Página siguiente o anterior de récords o perfiles; da la vuelta.
     Page(i8),
+    /// Pestaña de los perfiles: habilidad, insignias o forma.
+    Tab(u8),
+    /// Deporte que se mira en los perfiles.
+    ShowSport(Sport),
+    /// Actividad de ese deporte cuyas insignias se miran.
+    ShowActivity(usize),
+    SetQuality(Quality),
+    /// Gesto que se prueba en la prueba de mando.
+    TryGesture(u8),
+    /// Aceptar el reto del campeón, desde los resultados.
+    Challenge,
     /// Sensibilidad de los gestos de un asiento, un punto más o menos.
     Sensitivity(usize, i8),
     StudioPick(String),
@@ -97,6 +112,12 @@ pub struct UiPrefs {
     pub page: usize,
     /// Quiere medirse con el campeón del deporte.
     pub champion: bool,
+    /// Pestaña, deporte y actividad que se miran en los perfiles.
+    pub tab: u8,
+    pub sport: Option<Sport>,
+    pub activity: usize,
+    /// Gesto que se busca en la prueba de mando.
+    pub gesture: u8,
 }
 
 /// Todo lo que atiende a los botones y redibuja la interfaz.
@@ -115,7 +136,7 @@ impl Plugin for UiPlugin {
             .init_resource::<UiPrefs>()
             .init_resource::<nav::Focus>()
             .init_resource::<Studio>()
-            .add_plugins(scenery::SceneryPlugin)
+            .add_plugins((scenery::SceneryPlugin, padtest::plugin))
             .add_systems(
                 Update,
                 (
@@ -129,7 +150,9 @@ impl Plugin for UiPlugin {
                     draw_overlay,
                     corner::draw,
                     nav::glints,
+                    nav::beats,
                     nav::springs,
+                    (anim::tick, anim::leave, anim::float, anim::play, anim::moves).chain(),
                 )
                     .chain()
                     .in_set(UiFlow),
@@ -166,6 +189,8 @@ pub struct Data<'w> {
     pub studio: Res<'w, Studio>,
     pub settings: Res<'w, Settings>,
     pub music: Res<'w, Music>,
+    pub controls: Res<'w, crate::motion::Controls>,
+    pub bench: Res<'w, padtest::Bench>,
     pub photos: Photos<'w>,
 }
 
@@ -242,23 +267,36 @@ fn draw_screen(
 ) {
     let s = *screen.get();
     let same = *shown == Some(s);
-    // La prueba de mando enseña datos que no paran.
-    let live = s == Screen::PadTest && time.elapsed_secs() - *beat > 0.15;
+    // La prueba de mando enseña datos que no paran, y la sala, si llegan los sensores de cada uno.
+    let every = match s {
+        Screen::PadTest => 0.1,
+        Screen::Room => 0.5,
+        _ => f32::MAX,
+    };
+    let live = time.elapsed_secs() - *beat > every;
     if live {
         *beat = time.elapsed_secs();
     }
     if same && (s.in_game() || !(live || data.changed())) {
         return;
     }
+    // Lo que se va sale por un lado y lo nuevo llega por el otro.
+    let side = shown.map_or(0.0, |from| if anim::depth(s) >= anim::depth(from) { 1.0 } else { -1.0 });
     *shown = Some(s);
+    if !same {
+        old.iter().for_each(|e| anim::dismiss(&mut commands, e, -side));
+    }
     if s.in_game() {
-        old.iter().for_each(|e| commands.entity(e).despawn());
         return;
     }
     let qr = if s == Screen::Room { data.qr(&mut images) } else { None };
     let root = canvas(&mut commands, 0, |p| screens::draw(p, s, qr, &mut data));
     commands.entity(root).insert(ScreenRoot);
-    swap(&mut commands, old.iter(), root, same);
+    if same {
+        swap(&mut commands, old.iter(), root, true);
+    } else {
+        anim::entrance(&mut commands, root, side);
+    }
 }
 
 fn draw_overlay(
@@ -283,7 +321,7 @@ fn draw_overlay(
     }
     *shown = kind;
     let Some(o) = modal.0 else {
-        old.iter().for_each(|e| commands.entity(e).despawn());
+        old.iter().for_each(|e| anim::dismiss(&mut commands, e, 0.0));
         return;
     };
     let qr = data.qr(&mut images);
@@ -427,7 +465,10 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
                 *f.studio = Studio { draft: fresh(&f.seats.0[i].spec), seat: Some(i), ..default() };
                 f.go(Screen::Studio);
             }
-            UiAction::SetDifficulty(d) => f.lobby.difficulty = d,
+            UiAction::SetDifficulty(d) => {
+                f.lobby.difficulty = d;
+                f.prefs.champion = false;
+            }
             UiAction::SetDaytime(d) => f.lobby.daytime = d,
             UiAction::SetChampion(on) => f.prefs.champion = on,
             UiAction::Start => start(&mut f),
@@ -436,9 +477,22 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
             }
             UiAction::SetSecure(on) => f.net.secure = on,
             UiAction::Page(d) => {
-                let n = screens::pages(*f.screen.get(), &f.seats) as i32;
+                let n = if screen.in_game() { crate::play::results::pages(&f.game) } else { screens::pages(screen, &f.seats) } as i32;
                 f.prefs.page = (f.prefs.page as i32 + d as i32).rem_euclid(n) as usize;
             }
+            UiAction::Tab(k) => f.prefs.tab = k.min(people::TABS.len() as u8 - 1),
+            UiAction::ShowSport(s) => (f.prefs.sport, f.prefs.activity) = (Some(s), 0),
+            UiAction::ShowActivity(k) => f.prefs.activity = k,
+            UiAction::Challenge if screen.in_game() => {
+                f.prefs.champion = true;
+                // Hace falta un sitio para el campeón.
+                let (_, most) = f.lobby.range(&f.seats);
+                f.lobby.players = f.lobby.players.max(f.lobby.people(&f.seats) + 1).min(most);
+                start(&mut f);
+            }
+            UiAction::Challenge => {}
+            UiAction::TryGesture(k) => f.prefs.gesture = k,
+            UiAction::SetQuality(q) => f.settings.quality = q,
             UiAction::Sensitivity(i, by) => {
                 let id = f.seats.0[i].spec.id.clone();
                 f.settings.tune(&id, by);

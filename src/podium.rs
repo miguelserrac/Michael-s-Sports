@@ -6,7 +6,6 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use crate::avatar::Anim;
-use crate::booth::Photos;
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::decor::{balloon, beam, column, curtain, light_material, spotlight, stand, star, string_lights, trophy, xyz};
@@ -14,9 +13,7 @@ use crate::play::Ttl;
 use crate::sky;
 use crate::state::*;
 use crate::textures::Tex;
-use crate::ui::nav::Spring;
 use crate::ui::scenery::CameraRig;
-use crate::ui::widgets::*;
 
 #[derive(Component)]
 pub struct Confetti {
@@ -266,46 +263,4 @@ pub fn spawn(kit: &mut Kit, root: Entity, session: &Session, order: &[usize], wi
         3.6,
     );
     rig.drift(0.05, 0.06);
-}
-
-pub struct Row {
-    pub player: usize,
-    pub place: usize,
-    pub detail: String,
-    /// Lo ganado.
-    pub extra: String,
-}
-
-pub fn table(p: &mut Ui, title: &str, rows: &[Row], session: &Session, photos: &mut Photos) {
-    let h = if rows.len() > 5 { 57.0 } else { 78.0 };
-    let total = 92.0 + rows.len() as f32 * (h + 6.0);
-    window(p, 716.0, ((600.0 - total) / 2.0).max(14.0), 532.0, total, |p| {
-        p.spawn(centered(at(0.0, 8.0, 526.0, 68.0))).with_children(|p| stroked(p, title, Stroke::title(38.0, INK)));
-        for (k, r) in rows.iter().enumerate() {
-            let c = PLAYER_COLORS[r.player];
-            let y = 80.0 + k as f32 * (h + 6.0);
-            let face = photos.portrait(&session.players[r.player].spec);
-            p.spawn((
-                Node { align_items: AlignItems::Center, column_gap: px(12.0), padding: UiRect::horizontal(px(12.0)), border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::all(px(18.0)), ..at(14.0, y, 498.0, h) },
-                if r.place == 1 { vertical(hex(0xfff6d2), hex(0xffd873)) } else { vertical(Color::WHITE, hex(0xdde3f5)) },
-                BorderColor::all(Color::WHITE),
-                bevel(r.place == 1),
-                raised(if r.place == 1 { GOLD } else { VIOLET }, 0.55),
-                Spring::pop(0.12 * k as f32),
-            ))
-            .with_children(|p| {
-                reflect(p, BorderRadius::all(px(14.0)), percent(44.0), 0.8);
-                p.spawn(Node { width: px(54.0), justify_content: JustifyContent::Center, ..default() })
-                    .with_children(|p| stroked(p, &format!("{}º", r.place), Stroke { size: h * 0.48, fill: if r.place == 1 { hex(0xc47a00) } else { hex(0x77809c) }, outline: Color::WHITE, width: 0.0, shadow: None }));
-                portrait(p, h - 14.0, c, face);
-                p.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::FlexStart, flex_grow: 1.0, ..default() }).with_children(|p| {
-                    label(p, session.name(r.player), 24.0, darken(c, 0.12));
-                    label(p, r.detail.clone(), 18.0, INK);
-                });
-                if !r.extra.is_empty() {
-                    chip(p, r.extra.clone(), 16.0, GOLD, hex(0x6b4300));
-                }
-            });
-        }
-    });
 }

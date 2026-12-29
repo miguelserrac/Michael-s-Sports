@@ -172,7 +172,7 @@ fn palm(lean: f32, seed: f32) -> Geo {
     g.tex(Tex::Bark).surface(8, rows, true, |u, v| {
         let k = (v * rows as f32).round() as usize;
         let p = pts[k / 2].lerp(pts[(k / 2 + 1).min(9)], if k % 2 == 1 { 0.5 } else { 0.0 });
-        let r = (0.072 - 0.034 * v + 0.05 * (1.0 - v).powi(9)) * if k % 2 == 0 { 1.12 } else { 0.94 };
+        let r = (0.072 - 0.034 * v + 0.05 * (1.0 - v).powi(9)) * if k.is_multiple_of(2) { 1.12 } else { 0.94 };
         let a = u * TAU;
         p + Vec3::new(a.cos() * r, 0.0, -a.sin() * r)
     }, |p, _| mix(hex(0xb98a5c), hex(0xd9b184), (p.y / 1.9).clamp(0.0, 1.0)));

@@ -11,10 +11,10 @@ use bevy::camera::visibility::NoAutoAabb;
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 
-use super::anim::{AvatarAnim, AvatarParts, Face};
+use super::anim::{AvatarAnim, AvatarParts, Face, GRIP};
 pub use super::body::{OutfitLook, css, outfit_looks};
 use super::body::{bow, flared, frame, sew};
-use super::face;
+use super::face::{self, Expr};
 use super::hair::{hair, shell};
 use super::rig::*;
 use super::spec::*;
@@ -277,6 +277,12 @@ pub fn spawn(kit: &mut Kit, spec: &AvatarSpec, at: Transform, mirrored: bool) ->
     let skull = c.spawn((Mesh3d(skull_m), MeshMaterial3d(blink[0].clone()), Transform::IDENTITY)).id();
     let head = c.spawn((Mesh3d(head_m), MeshMaterial3d(mat.clone()), Transform::from_xyz(0.0, HEAD_UP, 0.0).with_scale(Vec3::splat(HEAD_SIZE)))).add_child(skull).id();
     c.entity(joints[NECK_BONE]).add_child(head);
+    // Sitios donde se pone el material: un puño por mano, y los pies.
+    let grips = [0, 1].map(|i| c.spawn((Transform::from_translation(GRIP * Vec3::new(if i == 0 { 1.0 } else { -1.0 }, 1.0, 1.0)).with_rotation(Quat::from_rotation_x(PI / 2.0)), Visibility::default())).id());
+    for (i, g) in grips.iter().enumerate() {
+        c.entity(joints[WRIST + i]).add_child(*g);
+    }
+    let deck = c.spawn((Transform::IDENTITY, Visibility::default())).id();
     // Una caja holgada: los brazos en alto y las volteretas se salen de la del patrón.
     let skin = c
         .spawn((
@@ -291,10 +297,10 @@ pub fn spawn(kit: &mut Kit, spec: &AvatarSpec, at: Transform, mirrored: bool) ->
     c.spawn((
         at,
         Visibility::default(),
-        AvatarParts { joints, skirt: flared(spec), face: Face { skull, blink, open: true }, scale: spec.scale() },
+        AvatarParts { joints, skirt: flared(spec), bones, face: Face { skull, blink, spec: spec.clone(), mirrored, wanted: (Expr::Calm, true), shown: (Expr::Calm, true) }, scale: spec.scale(), head, grips, deck },
         AvatarAnim::default(),
     ))
-    .add_children(&[joints[BODY], skin])
+    .add_children(&[joints[BODY], skin, deck])
     .id()
 }
 

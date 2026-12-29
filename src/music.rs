@@ -34,6 +34,8 @@ const FORMATS: [&str; 4] = ["mp3", "ogg", "wav", "flac"];
 /// Menor y mayor sensibilidad de los gestos.
 pub const SENSITIVITY: (f32, f32) = (0.4, 2.5);
 
+pub use crate::island::quality::Quality;
+
 /// Ajustes, en `settings.json`.
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -49,7 +51,7 @@ pub struct Settings {
     /// Sensibilidad de los gestos de cada avatar: 1 es lo normal.
     pub sensitivity: BTreeMap<String, f32>,
     /// Calidad de los gráficos.
-    pub quality: crate::island::quality::Quality,
+    pub quality: Quality,
 }
 
 impl Default for Settings {

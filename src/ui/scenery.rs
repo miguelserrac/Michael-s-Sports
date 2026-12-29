@@ -233,17 +233,27 @@ pub fn camera(
     mut cam: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
     window: Single<&Window>,
 ) {
+    let (at, fov) = pose(&mut rig, &time);
+    *cam.0 = at;
+    lens(&mut cam.1, fov, window.width() / window.height().max(1.0));
+}
+
+/// Avanza un encuadre: dónde está la cámara, con su sacudida, y su ángulo.
+pub fn pose(rig: &mut CameraRig, time: &Time) -> (Transform, f32) {
     let dt = time.delta_secs();
-    let rig = &mut *rig;
     let (eye, look, fov) = rig.step(dt);
     rig.shake *= (-5.0 * dt).exp();
     let t = time.elapsed_secs();
     let jolt = Vec3::new((t * 61.0).sin(), (t * 73.0).cos(), 0.0) * rig.shake;
-    *cam.0 = Transform::from_translation(eye + jolt).looking_at(look + jolt * 0.5, Vec3::Y);
-    if let Projection::Perspective(p) = &mut *cam.1 {
-        // En ventanas estrechas se abre el ángulo para que el lienzo 16:9 siga cabiendo.
-        let aspect = (window.width() / window.height().max(1.0)).max(0.2);
-        let fit = (16.0 / 9.0 / aspect).max(1.0);
+    (Transform::from_translation(eye + jolt).looking_at(look + jolt * 0.5, Vec3::Y), fov)
+}
+
+/// Ajusta el ángulo. En ventanas estrechas se abre para que lo que cabía en 16:9 siga cabiendo; en
+/// media pantalla, a medias: si no, todo se vería diminuto.
+pub fn lens(projection: &mut Projection, fov: f32, aspect: f32) {
+    if let Projection::Perspective(p) = projection {
+        let fit = (16.0 / 9.0 / aspect.max(0.2)).max(1.0);
+        let fit = if fit > 1.6 { fit.sqrt() * 1.05 } else { fit };
         p.fov = 2.0 * ((fov / 2.0).tan() * fit).atan();
     }
 }

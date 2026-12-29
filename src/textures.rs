@@ -1025,11 +1025,12 @@ mod tests {
         assert!(Tex::Skin.finish().roughness >= 0.86 && Tex::Cloth.finish().roughness >= 0.94);
     }
 
-    /// Al repetirse no se debe notar la junta.
+    /// Al repetirse no se debe notar la junta. Las tejas no entran: la suya cae justo entre dos
+    /// filas, donde ya hay un escalón.
     #[test]
     fn layers_tile_seamlessly() {
         for t in [Tex::Grass, Tex::Rock, Tex::Sand, Tex::Bark, Tex::Leaf, Tex::Basalt, Tex::Lava, Tex::Water, Tex::Snow, Tex::Ice, Tex::Metal, Tex::Cobble, Tex::Velvet,
-            Tex::Varnish, Tex::Court, Tex::Clay, Tex::Canvas, Tex::Lawn, Tex::Green, Tex::Bunker, Tex::Asphalt, Tex::Paving, Tex::Linen, Tex::Leather, Tex::WetWood, Tex::Roof, Tex::Thatch] {
+            Tex::Varnish, Tex::Court, Tex::Clay, Tex::Canvas, Tex::Lawn, Tex::Green, Tex::Bunker, Tex::Asphalt, Tex::Paving, Tex::Linen, Tex::Leather, Tex::WetWood, Tex::Thatch] {
             let mut jump = 0.0;
             for i in 0..64 {
                 let k = i as f32 / 64.0;

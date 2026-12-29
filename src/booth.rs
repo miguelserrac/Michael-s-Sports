@@ -17,6 +17,7 @@ use crate::catalog::ActivityId;
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::props;
+use crate::ui::icons::{self, Icon};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Key {
@@ -33,6 +34,8 @@ struct Job {
 #[derive(Resource, Default)]
 struct Shots {
     ready: HashMap<Key, Handle<Image>>,
+    icons: HashMap<Icon, Handle<Image>>,
+    tracks: HashMap<u64, Handle<Image>>,
     queue: VecDeque<Job>,
     /// Fotogramas que faltan y entidades de cada foto en marcha.
     active: Vec<(u32, Vec<Entity>)>,
@@ -58,6 +61,24 @@ impl Photos<'_> {
 
     pub fn activity(&mut self, id: ActivityId) -> Handle<Image> {
         self.get(Key::Activity(id), None, CARD)
+    }
+
+    /// Icono blanco: el color lo pone quien lo usa (`widgets::glyph`).
+    pub fn icon(&mut self, icon: Icon) -> Handle<Image> {
+        self.shots.icons.entry(icon).or_insert_with(|| self.assets.add(icons::image(icon))).clone()
+    }
+
+    /// Trazado de un minimapa, dibujado una sola vez.
+    pub fn track(&mut self, id: u64, pts: &[(f32, f32)]) -> Handle<Image> {
+        self.shots.tracks.entry(id).or_insert_with(|| self.assets.add(icons::track(pts))).clone()
+    }
+
+    /// Triángulo de forma con tres notas de 0 a 100.
+    pub fn radar(&mut self, v: [f32; 3]) -> Handle<Image> {
+        let v = v.map(|x| x.clamp(0.0, 100.0).round());
+        // Fuera de los números de los minimapas, que son enormes.
+        let id = v.iter().fold(7, |k, x| k * 101 + *x as u64);
+        self.shots.tracks.entry(id).or_insert_with(|| self.assets.add(icons::radar(v.map(|x| x / 100.0)))).clone()
     }
 
     fn get(&mut self, key: Key, spec: Option<&AvatarSpec>, size: UVec2) -> Handle<Image> {

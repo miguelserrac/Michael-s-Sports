@@ -60,9 +60,19 @@ pub fn row(n: usize, gap: f32) -> Vec<f32> {
 
 /// Nombre sobre la cabeza de un avatar.
 pub fn name_over(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32) {
+    name_in(kit, e, i, session, height, None);
+}
+
+/// Lo mismo con la pantalla dividida: un rótulo por vista, para que se lea en todas.
+pub fn name_in_views(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, views: usize) {
+    (0..views).for_each(|k| name_in(kit, e, i, session, height, Some(k)));
+}
+
+fn name_in(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, view: Option<usize>) {
     // Con mucha gente, los nombres largos encogen para no pisarse.
     let size = if session.len() > 5 { (150.0 / session.name(i).chars().count().max(1) as f32).clamp(14.0, 20.0) } else { 20.0 };
-    let t = tag(&mut kit.commands, WorldLabel::over(e, height), session.name(i), size, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
+    let label = WorldLabel { view, ..WorldLabel::over(e, height) };
+    let t = tag(&mut kit.commands, label, session.name(i), size, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
     kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
 }
 

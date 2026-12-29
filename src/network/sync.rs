@@ -8,12 +8,12 @@ use bevy::prelude::*;
 use super::outbox::{End, Outbox};
 use super::protocol::*;
 use super::server::NetEvent;
-use super::{Inbox, NetInfo};
+use super::{Inbox, Link, NetInfo};
 use super::protocol::Button;
 use super::menu::{Menu, screen_name};
 use crate::avatar::{AvatarLibrary, AvatarSpec};
 use crate::input::Nav;
-use crate::motion::{Act, Control, Controls, Gesture, Listening, Move, Sample, Side, Source, Trackers, touch};
+use crate::motion::{Act, Control, Controls, Gesture, Listening, Move, Sample, Side, Signal, Source, Trackers, touch};
 use crate::music::{Music, Settings};
 use crate::play::court::Centered;
 use crate::play::{Match, Phase};
@@ -33,6 +33,8 @@ const FLOW_GAP: f32 = 0.08;
 
 struct Conn {
     out: Outbox,
+    link: Link,
+    os: Os,
     /// Lo último que se le ha mandado, para no repetir.
     view: Option<(PhoneView, Vec<Button>)>,
     view_at: f32,
@@ -113,9 +115,15 @@ fn receive(
 ) {
     let now = time.elapsed_secs();
     while let Ok(event) = inbox.0.try_recv() {
-        let (conn, msg) = match event {
-            NetEvent::Open { conn, out } => {
-                conns.0.insert(conn, Conn { out, view: None, view_at: 0.0, seat: None });
+        let (conn, msg, at) = match event {
+            NetEvent::Open { conn, out, link } => {
+                conns.0.insert(conn, Conn { out, link, os: Os::Other, view: None, view_at: 0.0, seat: None });
+                continue;
+            }
+            NetEvent::Echo { conn, rtt } => {
+                if let Some(i) = seats.by_conn(conn) {
+                    trackers.0[i].signal.rtt = Some(rtt);
+                }
                 continue;
             }
             NetEvent::Closed { conn } => {
@@ -126,15 +134,19 @@ fn receive(
                     info!("Jugador {}: se ha cortado su conexión (conn_id={conn}); se le guarda el sitio", i + 1);
                     // Sin móvil no queda nada pulsado ni inclinado.
                     controls.0[i] = Control::default();
+                    trackers.0[i].forget();
                 }
                 continue;
             }
-            NetEvent::Msg { conn, msg } => (conn, msg),
+            NetEvent::Msg { conn, msg, at } => (conn, msg, at),
         };
-        if let ClientMsg::Hello { token, hidden } = msg {
+        if let ClientMsg::Hello { token, hidden, os } = msg {
             // Se saluda una vez por conexión, y las ya sustituidas no tienen nada que decir.
             if !conns.0.contains_key(&conn) || seats.by_conn(conn).is_some() {
                 continue;
+            }
+            if let Some(c) = conns.0.get_mut(&conn) {
+                c.os = os;
             }
             let valid = token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit());
             let token = if valid { token } else { new_token() };
@@ -225,9 +237,16 @@ fn receive(
             ClientMsg::Motion { s } => {
                 let sensitivity = settings.sensitivity(&seats.0[i].spec.id);
                 let gesture = listening.0[i].filter(|_| modal.is_none());
+                let t = &mut trackers.0[i];
+                if let Some(last) = s.iter().take(MAX_BATCH).map(|m| m[0]).rfind(|t| t.is_finite()) {
+                    let clock = time.elapsed_secs_f64();
+                    t.arrive(last, clock - at.elapsed().as_secs_f64(), clock);
+                }
                 let mut did = vec![];
-                for m in s.iter().take(MAX_BATCH).filter_map(sample) {
-                    trackers.0[i].feed(m, gesture, sensitivity, &mut controls.0[i], &mut did);
+                for m in s.iter().take(MAX_BATCH) {
+                    if let Some(m) = Sample::from_phone(m, |s| t.clock(s)) {
+                        t.feed(m, gesture, sensitivity, &mut controls.0[i], &mut did);
+                    }
                 }
                 moves.write_batch(did.into_iter().map(|act| Move { seat: i, act }));
             }
@@ -236,17 +255,22 @@ fn receive(
                 let c = &mut controls.0[i];
                 let was = std::mem::take(&mut c.grip);
                 if was && !touch && let Some(g) = listening.0[i].filter(|g| g.releases()) {
-                    let act = if g == Gesture::Bow { bow(c) } else { trackers.0[i].release(settings.sensitivity(&seats.0[i].spec.id)) };
-                    moves.write(Move { seat: i, act });
+                    let act = trackers.0[i].release(g, c, settings.sensitivity(&seats.0[i].spec.id));
+                    moves.write_batch(act.map(|act| Move { seat: i, act }));
                 }
-                controls.0[i].draw = 0.0;
+                // Con el dedo, lo tensado lo cuenta el trazo que viene detrás.
+                if !touch {
+                    controls.0[i].draw = 0.0;
+                }
             }
             other => {
                 let Some(g) = listening.0[i].filter(|_| modal.is_none()) else { continue };
-                let c = &mut controls.0[i];
+                let (c, t) = (&mut controls.0[i], &mut trackers.0[i]);
                 let act = match other {
                     ClientMsg::Grip { touch, .. } => {
+                        t.grab();
                         c.grip = true;
+                        c.held = 0.0;
                         if touch {
                             c.source = Source::Touch;
                         }
@@ -254,15 +278,19 @@ fn receive(
                     }
                     ClientMsg::Swipe { x, y, v, c: curve } => {
                         c.source = Source::Touch;
-                        let act = if g == Gesture::Bow { Some(bow(c)) } else { touch::swipe(g, touch::Swipe { way: Vec2::new(x, y), speed: v, curve }) };
+                        t.finger(true);
+                        let act = if g == Gesture::Bow { t.release(g, c, 1.0) } else { touch::swipe(g, touch::Swipe { way: Vec2::new(x, y), speed: v, curve }) };
                         c.draw = 0.0;
                         act
                     }
                     ClientMsg::Drag { x, y } => {
+                        t.finger(true);
                         touch::drag(g, Vec2::new(x, y), c);
                         None
                     }
                     ClientMsg::Stick { x, y } => {
+                        // Al soltar la palanca, la web la manda al centro.
+                        t.finger(x != 0.0 || y != 0.0);
                         touch::stick(Vec2::new(x, y), c);
                         None
                     }
@@ -281,6 +309,12 @@ fn receive(
             }
         }
     }
+    // Quien soltó con el brazo aún acelerando y dejó de mandar datos.
+    for (i, t) in trackers.0.iter_mut().enumerate() {
+        if let Some(act) = t.overdue(settings.sensitivity(&seats.0[i].spec.id)) {
+            moves.write(Move { seat: i, act });
+        }
+    }
     let grace = if screen.get().in_game() { GRACE_PLAYING } else { GRACE_MENU };
     for i in seats.bypass_change_detection().release(now, grace) {
         info!("Jugador {} desconectado: no ha vuelto en {grace} s", i + 1);
@@ -291,29 +325,6 @@ fn receive(
 /// Muestras que se admiten en un mensaje.
 const MAX_BATCH: usize = 32;
 
-/// De los ejes del W3C a los de la escena: lo que en el móvil es «arriba de la pantalla» (y) es
-/// aquí −Z, y lo que sale de la pantalla (z), +Y. Descarta lo que no sean números.
-fn sample(m: &[f32; 11]) -> Option<Sample> {
-    if !m.iter().all(|v| v.is_finite()) {
-        return None;
-    }
-    let turn = |x: f32, y: f32, z: f32| Vec3::new(x, z, -y);
-    let v = turn(m[1], m[2], m[3]);
-    let q = Quat::from_xyzw(v.x, v.y, v.z, m[4]);
-    (q.length_squared() > 0.25).then(|| Sample {
-        t: m[0],
-        q: q.normalize(),
-        spin: turn(m[5], m[6], m[7]).clamp_length_max(60.0),
-        accel: turn(m[8], m[9], m[10]).clamp_length_max(200.0),
-    })
-}
-
-/// Soltar la cuerda del arco: cuenta cuánto se ha tensado.
-fn bow(c: &Control) -> Act {
-    let draw = c.draw.max((c.held / 0.9).min(1.0));
-    if draw < 0.25 { Act::Drop } else { Act::Throw(crate::motion::Swing::new(draw)) }
-}
-
 fn drop_conn(conns: &mut Conns, conn: u64, end: End) {
     if let Some(c) = conns.0.remove(&conn) {
         c.out.close(end);
@@ -321,12 +332,14 @@ fn drop_conn(conns: &mut Conns, conn: u64, end: End) {
 }
 
 /// Da a cada móvil su asiento al llegar y cada vez que cambia de sitio.
-fn welcome(net: Res<NetInfo>, seats: Res<Seats>, library: Res<AvatarLibrary>, mut conns: ResMut<Conns>) {
+fn welcome(net: Res<NetInfo>, seats: Res<Seats>, library: Res<AvatarLibrary>, mut trackers: ResMut<Trackers>, mut conns: ResMut<Conns>) {
     for (i, seat) in seats.0.iter().enumerate() {
         let Some(phone) = &seat.phone else { continue };
         let Some(c) = phone.conn.and_then(|id| conns.bypass_change_detection().0.get_mut(&id)) else { continue };
         if c.seat != Some(i) {
             c.seat = Some(i);
+            trackers.0[i].forget();
+            trackers.0[i].signal = Signal { link: c.link, os: c.os, ..default() };
             // Con otro número cambian el color y puede que el papel: se le manda todo.
             c.view = None;
             c.send(ServerMsg::Welcome { seat: i, color: PLAYER_HEX[i], token: phone.token.clone(), fields: field_infos(), look: look_info(), secure: net.secure_port });
@@ -374,7 +387,7 @@ fn menu_views(
             Screen::PadTest if modal.is_none() => PhoneView::Test {
                 title: "Prueba de mando".into(),
                 text: if trackers.live(i) { "La tele copia tu móvil. Muévelo y mira.".into() } else { "No llegan datos de los sensores.".into() },
-                buttons: if is_host { vec![Button::new("back", "Volver", UiAction::Back).style("gris")] } else { vec![] },
+                buttons: if is_host { super::menu::tries(&prefs) } else { vec![] },
             },
             _ if is_host => menu(),
             Screen::Room | Screen::Avatars | Screen::Setup => PhoneView::Lobby {
@@ -388,8 +401,11 @@ fn menu_views(
 }
 
 /// Atajos del anfitrión durante la partida.
-fn tools(game: &Match) -> Vec<Button> {
+fn tools(game: &Match, replay: bool) -> Vec<Button> {
     let mut v = vec![Button::new("pause", "Pausa", UiAction::Open(Overlay::Pause)).style("gris")];
+    if replay || game.intro && game.phase == Phase::Center {
+        v.insert(0, Button::new("skip", "Saltar", UiAction::Begin).style("verde"));
+    }
     if !matches!(game.phase, Phase::Tutorial | Phase::Results) {
         v.push(Button::new("again", "Repetir", UiAction::Again).style("azul"));
         v.push(Button::new("menu", "Menú", UiAction::ExitToMenu).style("gris"));
@@ -397,13 +413,13 @@ fn tools(game: &Match) -> Vec<Button> {
     v
 }
 
-fn send_views(screen: Res<State<Screen>>, game: Res<Match>, modal: Res<Modal>, seats: Res<Seats>, views: Res<PhoneViews>, time: Res<Time<Real>>, mut conns: ResMut<Conns>) {
+fn send_views(screen: Res<State<Screen>>, game: Res<Match>, replay: Option<Res<crate::play::replay::Replay>>, modal: Res<Modal>, seats: Res<Seats>, views: Res<PhoneViews>, time: Res<Time<Real>>, mut conns: ResMut<Conns>) {
     let clock = time.elapsed_secs();
     let host = host(&seats);
     for (i, (seat, view)) in seats.0.iter().zip(&views.0).enumerate() {
         let conn = seat.phone.as_ref().and_then(|p| p.conn).and_then(|id| conns.0.get_mut(&id));
         let (Some(c), Some(v)) = (conn, view) else { continue };
-        let tools = if host == Some(i) && modal.is_none() && screen.get().in_game() { tools(&game) } else { vec![] };
+        let tools = if host == Some(i) && modal.is_none() && screen.get().in_game() { tools(&game, replay.as_ref().is_some_and(|r| r.active())) } else { vec![] };
         let now = (v.clone(), tools);
         if c.view.as_ref() == Some(&now) {
             continue;
@@ -421,7 +437,7 @@ fn send_views(screen: Res<State<Screen>>, game: Res<Match>, modal: Res<Modal>, s
 fn send_buzz(mut events: MessageReader<Buzz>, seats: Res<Seats>, conns: Res<Conns>) {
     for Buzz(i, kind) in events.read() {
         if let Some(c) = seats.0.get(*i).and_then(|s| s.phone.as_ref()).and_then(|p| p.conn).and_then(|id| conns.0.get(&id)) {
-            c.send(ServerMsg::Buzz { pattern: kind.pattern() });
+            c.send(kind.message());
         }
     }
 }
@@ -446,7 +462,7 @@ mod tests {
     use crossbeam_channel::Sender;
     use crate::network::outbox::{Mail, outbox};
     use bevy::time::TimeUpdateStrategy;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     fn app() -> (App, Sender<NetEvent>) {
         let (tx, rx) = crossbeam_channel::unbounded();
@@ -474,8 +490,8 @@ mod tests {
 
     fn connect(tx: &Sender<NetEvent>, conn: u64, token: &str) -> Mail {
         let (out, rx) = outbox();
-        tx.send(NetEvent::Open { conn, out }).unwrap();
-        tx.send(NetEvent::Msg { conn, msg: ClientMsg::Hello { token: token.into(), hidden: false } }).unwrap();
+        tx.send(NetEvent::Open { conn, out, link: Link::default() }).unwrap();
+        msg(tx, conn, ClientMsg::Hello { token: token.into(), hidden: false, os: Os::Android });
         rx
     }
 
@@ -525,7 +541,7 @@ mod tests {
         let token = "0123456789abcdef0123456789abcdef";
         let _a = connect(&tx, 1, token);
         let avatar = AvatarSpec { name: "Begoña".into(), hair: 77, id: "pre-1".into(), ..default() };
-        tx.send(NetEvent::Msg { conn: 1, msg: ClientMsg::Avatar { avatar } }).unwrap();
+        msg(&tx, 1, ClientMsg::Avatar { avatar });
         app.update();
         let lib = app.world().resource::<AvatarLibrary>();
         assert_eq!(lib.avatars.len(), 17, "no pisa los predefinidos");
@@ -544,7 +560,7 @@ mod tests {
     }
 
     fn msg(tx: &Sender<NetEvent>, conn: u64, msg: ClientMsg) {
-        tx.send(NetEvent::Msg { conn, msg }).unwrap();
+        tx.send(NetEvent::Msg { conn, msg, at: Instant::now() }).unwrap();
     }
 
     fn last_view(v: &[serde_json::Value]) -> serde_json::Value {
@@ -669,7 +685,7 @@ mod tests {
         assert_eq!(last, Some(Err(End::Replaced)), "la vieja se cierra con su motivo");
 
         // Un saludo rezagado, una pulsación y, por fin, su muerte.
-        msg(&tx, 1, ClientMsg::Hello { token: token.into(), hidden: false });
+        msg(&tx, 1, ClientMsg::Hello { token: token.into(), hidden: false, os: Os::Other });
         msg(&tx, 1, ClientMsg::Center);
         tx.send(NetEvent::Closed { conn: 1 }).unwrap();
         app.update();
@@ -706,8 +722,8 @@ mod tests {
         let _in_hand = connect(&tx, 1, token);
         let hidden = |conn| {
             let (out, mail) = outbox();
-            tx.send(NetEvent::Open { conn, out }).unwrap();
-            msg(&tx, conn, ClientMsg::Hello { token: token.into(), hidden: true });
+            tx.send(NetEvent::Open { conn, out, link: Link::default() }).unwrap();
+            msg(&tx, conn, ClientMsg::Hello { token: token.into(), hidden: true, os: Os::Other });
             mail
         };
         let forgotten = hidden(2);
@@ -785,7 +801,7 @@ mod tests {
         let (mut app, tx) = app();
         let _a = connect(&tx, 1, "");
         let _b = connect(&tx, 2, "");
-        let nav = |conn| NetEvent::Msg { conn, msg: ClientMsg::Nav { dir: NavDir::Ok } };
+        let nav = |conn| NetEvent::Msg { conn, msg: ClientMsg::Nav { dir: NavDir::Ok }, at: Instant::now() };
         for conn in [1, 2, 99] {
             tx.send(nav(conn)).unwrap();
         }
@@ -859,12 +875,12 @@ mod tests {
             app.world_mut().resource_mut::<Listening>().0[i] = Some(Gesture::Racket);
         }
         // Un golpe hacia la izquierda: el móvil gira sobre su vertical (z del W3C).
-        let s: Vec<[f32; 11]> = (0..30).map(|k| {
-            let t = k as f32 / 60.0;
+        let s: Vec<[f64; 11]> = (0..36).map(|k| {
+            let t = k as f64 / 60.0;
             [t, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 14.0 * (-((t - 0.25) / 0.08).powi(2)).exp(), 0.0, 0.0, 0.0]
         }).collect();
         msg(&tx, 1, ClientMsg::Motion { s });
-        msg(&tx, 1, ClientMsg::Motion { s: vec![[f32::NAN; 11], [9.0; 11]] });
+        msg(&tx, 1, ClientMsg::Motion { s: vec![[f64::NAN; 11], [9.0; 11]] });
         msg(&tx, 2, ClientMsg::Swipe { x: -0.5, y: 0.1, v: 3.0, c: 0.0 });
         app.update();
         let got = moves(&mut app);
