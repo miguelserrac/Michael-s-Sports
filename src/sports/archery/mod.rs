@@ -1,5 +1,7 @@
 //! Tiro con arco.
 
+mod physics;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;
