@@ -476,7 +476,9 @@ mod tests {
                 let look = Look { color: hex(0xe8523f), skin };
                 let m = model(piece, 0, &look);
                 let n = m.matt.vertex_count() + m.coat.vertex_count();
-                assert!((60..13000).contains(&n), "{piece:?} {skin:?}: {n} vértices");
+                // De los vehículos hay como mucho uno por jugador: pueden pesar más.
+                let most = if matches!(piece, Piece::Bike | Piece::Scooter | Piece::Canoe | Piece::Plane | Piece::Canopy) { 26_000 } else { 13_000 };
+                assert!((60..most).contains(&n), "{piece:?} {skin:?}: {n} vértices");
                 assert_eq!(m.shine.vertex_count() > 0, piece.shines(skin) && rides::shines(piece, 0, skin), "{piece:?} {skin:?}");
                 assert_eq!(m.coat.vertex_count() > 0, skin != Skin::Standard && has_coat(piece, 0), "{piece:?} {skin:?}");
                 for g in [&m.matt, &m.shine, &m.coat] {

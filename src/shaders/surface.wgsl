@@ -1,35 +1,191 @@
 // Superficies del juego: extiende el material PBR de Bevy con las texturas por capas,
-// relieve, mezcla de terrenos, agua, lava y luz ambiente hemisférica.
+// relieve, el suelo de la isla, agua, cielo, bruma y luz ambiente hemisférica.
 
 #import bevy_pbr::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
-    forward_io::{VertexOutput, FragmentOutput},
+    pbr_types,
+    forward_io::{Vertex, VertexOutput, FragmentOutput},
+    mesh_functions,
+    skinning,
+    mesh_view_bindings as view_bindings,
     mesh_view_bindings::{globals, view, lights},
+    view_transformations::position_world_to_clip,
+}
+
+#ifdef VISIBILITY_RANGE_DITHER
+#import bevy_pbr::pbr_functions::visibility_range_dither;
+#endif
+
+struct Air {
+    // Origen de la isla visto desde la sede: x, z, coseno y seno.
+    frame: vec4<f32>,
+    // Altura de la sede, noche, nubes, y dónde se pierde el oleaje.
+    place: vec4<f32>,
+    zenith: vec4<f32>,
+    haze: vec4<f32>,
+    glow: vec4<f32>,
+    cloud: vec4<f32>,
 }
 
 struct Surface {
-    // x: tipo (0 objetos, 1 terreno, 2 agua, 3 cascada, 4 lava que fluye).
+    // x: tipo, en el orden de `Kind`.
     kind: vec4<f32>,
+    air: Air,
     // Por capa: rugosidad, reflectancia, relieve, luz propia.
-    finish: array<vec4<f32>, 32>,
+    finish: array<vec4<f32>, 48>,
 }
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> surface: Surface;
 @group(#{MATERIAL_BIND_GROUP}) @binding(101) var atlas: texture_2d_array<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(102) var atlas_sampler: sampler;
+@group(#{MATERIAL_BIND_GROUP}) @binding(103) var relief_map: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(104) var relief_sampler: sampler;
+@group(#{MATERIAL_BIND_GROUP}) @binding(105) var soil_map: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(106) var soil_sampler: sampler;
+
+const PROP: i32 = 0;
+const TERRAIN: i32 = 1;
+const SEA: i32 = 2;
+const RIVER: i32 = 3;
+const MOLTEN: i32 = 4;
+const SKY: i32 = 5;
+const NETTING: i32 = 6;
 
 const GRASS: i32 = 1;
 const ROCK: i32 = 2;
 const SAND: i32 = 3;
+const LEAF: i32 = 6;
 const HAIR: i32 = 9;
 const BASALT: i32 = 10;
 const LAVA: i32 = 11;
 const WATER: i32 = 13;
+const COBBLE: i32 = 20;
 const LAMP: i32 = 25;
+const BUNKER: i32 = 32;
+const PAVING: i32 = 34;
+const NET: i32 = 37;
+const WINDOW: i32 = 41;
+const DUSK: i32 = 42;
+
+// Semilado de la isla, metros entre alturas y alturas por lado (`island/relief.rs`).
+const HALF: f32 = 800.0;
+const STEP: f32 = 2.0;
+const CELLS: f32 = 801.0;
+
+// ---------------------------------------------------------------- Sitio en la isla
+
+// Del mundo (la sede activa) a coordenadas de la isla. Las miniaturas del menú se montan 900
+// unidades más abajo (`booth.rs`) y no están en ella.
+fn island(p: vec3<f32>) -> vec3<f32> {
+    let f = surface.air.frame;
+    return vec3(f.x + p.x * f.z + p.z * f.w, p.y + surface.air.place.x, f.y - p.x * f.w + p.z * f.z);
+}
+
+fn from_island(d: vec3<f32>) -> vec3<f32> {
+    let f = surface.air.frame;
+    return vec3(d.x * f.z - d.z * f.w, d.y, d.x * f.w + d.z * f.z);
+}
+
+fn relief_uv(q: vec2<f32>) -> vec2<f32> {
+    return ((q + HALF) / STEP + 0.5) / CELLS;
+}
+
+// Oleaje: altura y pendiente. La misma cuenta que `island::swell`.
+fn swell(q: vec2<f32>, t: f32) -> vec3<f32> {
+    let a = q.x * 0.129 + q.y * 0.346 + t * 1.90;
+    let b = q.x * -0.457 + q.y * 0.343 + t * 2.37;
+    let c = q.x * 0.872 + q.y * 0.417 + t * 3.08;
+    return vec3(
+        0.085 * sin(a) + 0.050 * sin(b) + 0.026 * sin(c),
+        0.085 * 0.129 * cos(a) - 0.050 * 0.457 * cos(b) + 0.026 * 0.872 * cos(c),
+        0.085 * 0.346 * cos(a) + 0.050 * 0.343 * cos(b) + 0.026 * 0.417 * cos(c),
+    );
+}
+
+// Cuánto se levanta el agua: nada en la orilla ni fuera de la bahía.
+fn chop(q: vec2<f32>, depth: f32) -> f32 {
+    return smoothstep(0.3, 2.4, depth) * smoothstep(272.0, 236.0, length(q - vec2(0.0, 190.0)));
+}
+
+// ---------------------------------------------------------------- Vértices
+
+@vertex
+fn vertex(v: Vertex) -> VertexOutput {
+    var out: VertexOutput;
+    let kind = i32(surface.kind.x);
+    let mesh_world = mesh_functions::get_world_from_local(v.instance_index);
+    var local = v.position;
+#ifdef SKINNED
+    var world_from_local = skinning::skin_model(v.joint_indices, v.joint_weights, v.instance_index);
+#else
+    var world_from_local = mesh_world;
+#endif
+
+#ifdef VERTEX_NORMALS
+#ifdef SKINNED
+    out.world_normal = skinning::skin_normals(world_from_local, v.normal);
+#else
+    out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, v.instance_index);
+#endif
+#endif
+
+    out.world_position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(local, 1.0));
+#ifdef VERTEX_UVS_B
+    // La brisa mueve las hojas, más cuanto más altas.
+    if kind == PROP && i32(round(v.uv_b.y)) == LEAF {
+        let root = mesh_world[3].xyz;
+        let lift = clamp(local.y, 0.0, 9.0);
+        let t = globals.time;
+        let gust = 0.6 + 0.4 * sin(t * 0.4 + root.x * 0.02 + root.z * 0.03);
+        let sway = vec2(sin(t * 1.3 + root.x * 0.7 + local.z * 0.5), sin(t * 1.1 + root.z * 0.8 + local.x * 0.6));
+        out.world_position = vec4(out.world_position.xyz + vec3(sway.x, 0.25 * sway.y, sway.y) * lift * 0.018 * gust, out.world_position.w);
+    }
+#endif
+    if kind == SEA && view.world_position.y > -450.0 {
+        let q = island(out.world_position.xyz).xz;
+        let depth = -textureSampleLevel(relief_map, relief_sampler, relief_uv(q), 0.0).x;
+        out.world_position.y += swell(q, globals.time).x * chop(q, depth);
+    }
+    out.position = position_world_to_clip(out.world_position.xyz);
+    if kind == SKY {
+        // Siempre alrededor de cada cámara y detrás de todo. En las miniaturas no hay cielo.
+        out.world_position = vec4(view.world_position + local * 500.0, 1.0);
+        out.position = position_world_to_clip(out.world_position.xyz);
+        out.position.z = 0.0;
+        if view.world_position.y < -450.0 {
+            out.position = vec4(2.0, 2.0, 2.0, 1.0);
+        }
+    }
+
+#ifdef VERTEX_UVS_A
+    out.uv = v.uv;
+#endif
+#ifdef VERTEX_UVS_B
+    out.uv_b = v.uv_b;
+#endif
+#ifdef VERTEX_COLORS
+    out.color = v.color;
+#endif
+#ifdef VERTEX_OUTPUT_INSTANCE_INDEX
+    out.instance_index = v.instance_index;
+#endif
+#ifdef VISIBILITY_RANGE_DITHER
+    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(v.instance_index, mesh_world[3]);
+#endif
+    return out;
+}
+
+// ---------------------------------------------------------------- Ayudas
 
 fn tap(layer: i32, uv: vec2<f32>) -> vec4<f32> {
     return textureSample(atlas, atlas_sampler, uv, layer);
+}
+
+fn hash(p: vec3<f32>) -> f32 {
+    let q = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
 }
 
 // Inclina la normal según el relieve `h` (en unidades de mundo).
@@ -43,22 +199,111 @@ fn bumped(n: vec3<f32>, p: vec3<f32>, h: f32) -> vec3<f32> {
     return normalize(abs(det) * n - clamp(g, vec3(-abs(det)), vec3(abs(det))));
 }
 
+fn sun() -> vec3<f32> {
+    return lights.directional_lights[0].direction_to_light;
+}
+
+// Cielo sin nubes ni disco: el degradado y el resplandor. Es también el color de la bruma.
+fn sky_base(dir: vec3<f32>) -> vec3<f32> {
+    let air = surface.air;
+    let up = max(dir.y, 0.0);
+    var c = mix(air.haze.rgb, air.zenith.rgb, 1.0 - pow(1.0 - up, 3.2));
+    let s = max(dot(dir, sun()), 0.0);
+    // La franja encendida del horizonte, hacia el sol.
+    c = mix(c, air.glow.rgb, air.glow.a * exp(-up * 5.5) * pow(s * 0.5 + 0.5, 3.0) * 0.85);
+    c += air.glow.rgb * (0.10 * pow(s, 8.0) + 0.30 * pow(s, 90.0));
+    return c;
+}
+
+fn sky_color(dir: vec3<f32>, blur: f32) -> vec3<f32> {
+    let air = surface.air;
+    let t = globals.time;
+    var c = sky_base(dir);
+    let s = dot(dir, sun());
+    let night = air.place.y;
+    if night > 0.01 && blur < 0.5 {
+        // Estrellas, cada una con su brillo y su parpadeo, y una luna con manchas.
+        let q = dir * 95.0;
+        let cell = floor(q);
+        let id = hash(cell);
+        let off = q - cell - 0.5 - 0.6 * (vec3(hash(cell + 7.0), hash(cell + 13.0), hash(cell + 29.0)) - 0.5);
+        let twinkle = 0.7 + 0.3 * sin(t * (1.0 + 3.0 * id) + id * 90.0);
+        c += vec3(0.85, 0.92, 1.0) * step(0.93, id) * smoothstep(0.17, 0.02, length(off)) * smoothstep(0.02, 0.25, dir.y) * night * twinkle * (0.5 + 9.0 * (id - 0.93));
+    }
+    let edge = mix(0.99972, 0.9990, night);
+    let disc = smoothstep(edge, edge + mix(0.00012, 0.00014, night), s);
+    let marks = mix(1.0, 0.72 + 0.5 * textureSampleLevel(atlas, atlas_sampler, dir.xy * 9.0, 0, 2.0).a, night);
+    c = mix(c, air.glow.rgb * mix(3.2, 1.25, night) * marks, disc * (1.0 - blur));
+    // Nubes sobre un techo lejano, con el lado del sol más claro.
+    if dir.y > 0.01 {
+        let q = dir.xz / (dir.y + 0.16) * 0.115 + vec2(t * 0.0011, t * 0.0005);
+        let lit = q + normalize(sun().xz + 1e-4) * 0.012;
+        let a = textureSampleLevel(atlas, atlas_sampler, q, 0, blur * 4.0).a * 0.58 + textureSampleLevel(atlas, atlas_sampler, q * 2.7 + 0.3, 0, 1.0 + blur * 4.0).a * 0.28 + textureSampleLevel(atlas, atlas_sampler, q * 7.3, 0, 1.0 + blur * 4.0).a * 0.14;
+        let b = textureSampleLevel(atlas, atlas_sampler, lit, 0, blur * 4.0).a * 0.66 + textureSampleLevel(atlas, atlas_sampler, lit * 2.7 + 0.3, 0, 2.0 + blur * 4.0).a * 0.34;
+        let cover = smoothstep(0.60 - air.place.z * 0.22, 0.78 - air.place.z * 0.16, a) * smoothstep(0.02, 0.22, dir.y);
+        let shade = clamp(0.62 + (a - b) * 5.0, 0.0, 1.0);
+        let tone = mix(mix(air.haze.rgb, air.zenith.rgb, 0.35) * 0.95, air.cloud.rgb, shade) + air.glow.rgb * 0.35 * pow(max(s, 0.0), 14.0);
+        c = mix(c, tone, cover * 0.88);
+    }
+    return c;
+}
+
+// Color del agua según su hondura en metros, con el fondo que se adivina debajo.
+fn water_tint(depth: f32, q: vec2<f32>, sway: vec2<f32>) -> vec3<f32> {
+    let clump = tap(0, q * 0.031 + sway * 0.05).a;
+    let bits = tap(BASALT, q * 0.11 + sway * 0.08).a;
+    // Arena clara, y sobre ella manchas de alga y coral en cuanto cubre un poco.
+    let weed = mix(vec3(0.05, 0.25, 0.20), vec3(0.32, 0.36, 0.20), smoothstep(0.35, 0.8, bits));
+    let reef = smoothstep(0.52, 0.72, clump) * smoothstep(1.2, 2.6, depth) * 0.75;
+    let bed = mix(vec3(0.86, 0.76, 0.54), weed, reef);
+    let clear = exp(-max(depth, 0.0) * vec3(1.05, 0.30, 0.24));
+    let body = mix(vec3(0.02, 0.50, 0.55), vec3(0.006, 0.17, 0.38), smoothstep(1.5, 12.0, depth));
+    return bed * clear * 0.95 + body * (1.0 - clear);
+}
+
+// Tierra o pared a menos de un metro y pico: donde rompe la espuma.
+fn near_shore(q: vec2<f32>) -> f32 {
+    let r = 1.3;
+    let a = textureSample(relief_map, relief_sampler, relief_uv(q + vec2(r, 0.0))).x;
+    let b = textureSample(relief_map, relief_sampler, relief_uv(q - vec2(r, 0.0))).x;
+    let c = textureSample(relief_map, relief_sampler, relief_uv(q + vec2(0.0, r))).x;
+    let d = textureSample(relief_map, relief_sampler, relief_uv(q - vec2(0.0, r))).x;
+    return smoothstep(-0.5, 0.15, max(max(a, b), max(c, d)));
+}
+
+// ---------------------------------------------------------------- Píxeles
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+#ifdef VISIBILITY_RANGE_DITHER
+    visibility_range_dither(in.position, in.visibility_range_dither);
+#endif
+    var out: FragmentOutput;
     var pbr = pbr_input_from_standard_material(in, is_front);
     let kind = i32(surface.kind.x);
     let p = in.world_position.xyz;
     let t = globals.time;
-    // Las miniaturas del menú se montan 900 unidades más abajo (`booth.rs`).
     let booth = p.y < -450.0;
-    let level = select(p.y, p.y + 900.0, booth);
+    let isle = island(p);
+    let night = surface.air.place.y;
+    let ray = p - view.world_position;
+    let far = length(ray);
+
+    if kind == SKY {
+        pbr.material.flags &= ~pbr_types::STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
+        out.color = main_pass_post_lighting_processing(pbr, vec4(sky_color(ray / far, 0.0), 1.0));
+        return out;
+    }
+
     var albedo = pbr.material.base_color;
     var glow = vec3(0.0);
     var height = 0.0;
     var finish = vec4(pbr.material.perceptual_roughness, 0.18, 0.0, 0.0);
+    // Reflejo del cielo: solo en el agua.
+    var mirror = 0.0;
 
     // Las derivadas exigen muestrear fuera de ramas que dependan del píxel.
-    if kind == 0 {
+    if kind == PROP || kind == NETTING {
 #ifdef VERTEX_UVS_B
         // La capa y la posición de la textura viajan en las coordenadas; se proyecta por
         // los tres ejes para que ninguna forma necesite costuras.
@@ -69,136 +314,182 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         w /= w.x + w.y + w.z + 1e-6;
         let id = max(layer, 0);
         let c = tap(id, q.zy) * w.x + tap(id, q.xz) * w.y + tap(id, q.xy) * w.z;
+        if kind == NETTING && c.a < 0.5 {
+            discard;
+        }
         if layer >= 0 {
             finish = surface.finish[layer];
-            albedo = vec4(albedo.rgb * c.rgb, albedo.a);
-            height = c.a * 0.035 * finish.z;
             // Las luces brillan con el color de su vértice; la lava, con el de su textura.
             glow = select(c.rgb * c.rgb, albedo.rgb, layer == LAMP) * finish.w;
+            if layer == WINDOW || layer == DUSK {
+                glow = albedo.rgb * finish.w * smoothstep(0.15, 0.75, night);
+                albedo = vec4(select(albedo.rgb * 0.92, vec3(0.16, 0.30, 0.42), layer == WINDOW) * mix(1.0, 0.35, night), 1.0);
+            }
+            albedo = vec4(albedo.rgb * c.rgb, albedo.a);
+            height = c.a * 0.035 * finish.z;
         }
 #endif
-    } else if kind == 1 {
-        // Color de vértice: arena, piedra volcánica, sombra al pie de las paredes, verdor.
-        let w = in.color;
-#ifdef VERTEX_UVS_A
-        // Lo pisada que está la tierra y lo cerrada que es la espesura.
-        let trod = in.uv.x;
-        let shade = in.uv.y;
-#else
-        let trod = 0.0;
-        let shade = 0.0;
-#endif
-        let n = normalize(in.world_normal);
-        let big = tap(0, p.xz * 0.021).a;
-        let mid = tap(0, p.zx * 0.09 + 0.2).a;
-        let g1 = tap(GRASS, p.xz * 0.27);
-        let g2 = tap(GRASS, p.zx * 0.083 + 0.37);
-        // Pradera soleada en los claros y verde hondo bajo los árboles, con calvas secas.
-        let lush = clamp(w.a * 0.5 + big * 0.5 + 0.25 - 0.55 * shade, 0.0, 1.0);
-        var tone = mix(vec3(0.44, 0.70, 0.40), vec3(1.06, 1.05, 0.74), lush);
-        tone = mix(tone, vec3(1.35, 1.08, 0.72), smoothstep(0.58, 0.78, mid) * 0.45 * (1.0 - shade));
-        let grass = vec4(mix(g1.rgb, g2.rgb, 0.4) * tone, g1.a);
-        let sand = tap(SAND, p.xz * 0.31);
+    } else if kind == TERRAIN {
+        let q = isle.xz;
+        let map = textureSample(relief_map, relief_sampler, relief_uv(q));
+        let ground = textureSample(soil_map, soil_sampler, (q + HALF) / (HALF * 2.0));
+        let n = normalize(vec3(map.y, sqrt(max(1.0 - map.y * map.y - map.z * map.z, 0.0)), map.z));
+        pbr.N = from_island(n);
+        let shade = ground.a;
+        let near = smoothstep(260.0, 40.0, far);
+        let big = tap(0, q * 0.0047).a;
+        let mid = tap(0, q.yx * 0.021 + 0.2).a;
+        let fine = tap(0, q * 0.09).a;
+        let g1 = tap(GRASS, q * 0.27);
+        let g2 = tap(GRASS, q.yx * 0.071 + 0.37);
+
+        // Pradera soleada con manchas de otro verde, calvas secas y suelo hondo bajo los árboles.
+        let lush = clamp(big * 0.9 + mid * 0.5 - 0.25 - 0.5 * shade, 0.0, 1.0);
+        var tone = mix(vec3(0.50, 0.78, 0.42), vec3(1.10, 1.08, 0.72), lush);
+        tone = mix(tone, vec3(1.42, 1.14, 0.70), smoothstep(0.60, 0.80, fine * 0.5 + mid * 0.5) * 0.40 * (1.0 - shade));
+        var grass = vec4(mix(g1.rgb, g2.rgb, mix(0.75, 0.4, near)) * tone, g1.a);
+        grass = vec4(mix(grass.rgb, grass.rgb * vec3(0.52, 0.62, 0.55) + vec3(0.020, 0.012, 0.0), shade * 0.75), grass.a);
+
+        // Siega: calles a franjas y greens en damero fino. El borde lo mordisquea la hierba.
+        let cut = ground.g + (g1.a - 0.5) * 0.10 * near;
+        let fairway = smoothstep(0.20, 0.32, cut);
+        let green = smoothstep(0.70, 0.82, cut);
+        let s1 = smoothstep(-0.15, 0.15, sin(dot(q, vec2(0.86, 0.51)) * 0.98));
+        let s2 = smoothstep(-0.15, 0.15, sin(dot(q, vec2(-0.51, 0.86)) * 0.98));
+        let mowed = mix(vec3(0.150, 0.390, 0.070), vec3(0.255, 0.520, 0.110), s1) * (0.80 + 0.4 * g1.g);
+        let putting = mix(vec3(0.235, 0.560, 0.130), vec3(0.310, 0.640, 0.180), 0.5 * s1 + 0.5 * s2) * (0.93 + 0.14 * fine);
+        grass = vec4(mix(mix(grass.rgb, mowed, fairway), putting, green), mix(grass.a, grass.a * 0.25, fairway));
+
+        // Arena: ondas en la playa, rastrillada en los búnkeres, mojada junto al agua.
+        let dune = tap(SAND, q * 0.31);
+        let raked = tap(BUNKER, q * 0.5);
+        let inland = smoothstep(4.5, 6.0, isle.y);
+        let grains = mix(dune, raked, inland);
+        let swash = 0.34 + 0.10 * sin(t * 0.55 + q.x * 0.16 + q.y * 0.11) + 0.12 * (mid - 0.5);
+        let wet = smoothstep(swash + 0.14, swash - 0.08, isle.y);
+        let shore = vec4(grains.rgb * mix(vec3(1.03, 0.98, 0.90), vec3(0.58, 0.51, 0.43), wet), grains.a);
+        let beach = smoothstep(0.30, 0.62, ground.r + (grains.a - 0.5) * 0.26 * near + (fine - 0.5) * 0.25);
+
         // Las paredes se texturizan de lado, para que las vetas queden horizontales.
         let sx = abs(n.x) / (abs(n.x) + abs(n.z) + 0.001);
         let blend = smoothstep(0.35, 0.65, sx);
-        let side = vec4(p.zy, p.xy) * vec4(0.17, 0.2, 0.17, 0.2);
+        let side = vec4(q.y, isle.y, q.x, isle.y) * vec4(0.11, 0.13, 0.11, 0.13);
         let stone = mix(tap(ROCK, side.zw), tap(ROCK, side.xy), blend);
+        let broad = mix(tap(ROCK, side.zw * 0.23 + 0.4), tap(ROCK, side.xy * 0.23 + 0.4), blend);
         // Estratos anchos: vetas claras y rojizas que recorren todo el acantilado.
-        let layers = 0.5 + 0.5 * sin(p.y * 2.3 + 2.2 * mid + 0.5 * sin(p.y * 5.1));
-        let rock = vec4(stone.rgb * mix(vec3(1.0, 0.93, 0.84), vec3(1.42, 1.33, 1.18), layers), stone.a);
+        let layers = 0.5 + 0.5 * sin(isle.y * 1.1 + 2.6 * mid + 0.7 * sin(isle.y * 2.7 + big * 6.0));
+        let rock = vec4(mix(stone.rgb, broad.rgb, mix(0.65, 0.35, near)) * mix(vec3(0.92, 0.86, 0.80), vec3(1.40, 1.27, 1.08), layers), stone.a);
         let dark = mix(tap(BASALT, side.zw), tap(BASALT, side.xy), blend);
-        let floor_dark = tap(BASALT, p.xz * 0.2);
-        let steep = smoothstep(0.84, 0.62, n.y + (g1.a - 0.5) * 0.22 + (big - 0.5) * 0.15);
-        let beach = smoothstep(0.35, 0.65, w.r + (sand.a - 0.5) * 0.3);
-        // La arena mojada se oscurece junto al agua, con el borde que dejó la última ola.
-        let swash = 0.30 + 0.09 * sin(t * 0.55 + p.x * 0.16 + p.z * 0.11) + 0.1 * (mid - 0.5);
-        let wet = smoothstep(swash + 0.1, swash - 0.06, level);
-        let shore = vec4(sand.rgb * mix(vec3(1.04, 1.0, 0.94), vec3(0.60, 0.53, 0.45), wet), sand.a);
-        var top = mix(grass, shore, beach);
-        // Senda de tierra clara bajo las casillas, con el borde comido por la hierba.
-        let path = smoothstep(0.42, 0.62, trod + (g1.a - 0.5) * 0.5 + (mid - 0.5) * 0.3) * (1.0 - beach);
-        top = mix(top, vec4(sand.rgb * vec3(0.80, 0.66, 0.48), sand.a), path * 0.85);
-        // La arena solo se sostiene en cuestas suaves: lo vertical es roca.
-        var wall = mix(rock, shore, beach * smoothstep(0.5, 0.72, n.y));
-        // Musgo en las cornisas.
-        wall = mix(wall, vec4(grass.rgb * 0.8, grass.a), smoothstep(0.38, 0.6, n.y + (mid - 0.5) * 0.4) * 0.55 * (1.0 - beach));
-        let ashes = smoothstep(0.35, 0.65, w.g + (g1.a - 0.5) * 0.35);
-        top = mix(top, floor_dark, ashes);
-        wall = mix(wall, dark, ashes);
+        let cinder = tap(BASALT, q * 0.13);
+        let gravel = tap(ROCK, q * 0.19);
+        // El volcán: ceniza oscura con vetas de óxido.
+        let rust = mix(vec3(1.05, 0.95, 0.92), vec3(1.75, 1.05, 0.78), smoothstep(0.45, 0.75, mid * 0.6 + big * 0.5));
+        let ash = smoothstep(0.30, 0.70, map.a + (fine - 0.5) * 0.5);
+
+        let steep = smoothstep(0.82, 0.66, n.y + (g1.a - 0.5) * 0.12 * near + (mid - 0.5) * 0.16);
+        var top = mix(grass, vec4(mix(cinder.rgb * rust * 1.5, gravel.rgb * 0.55 * rust, 0.4), cinder.a), ash);
+        top = mix(top, shore, beach);
+        // Tierra pisada, con el borde comido por la hierba, y adoquín en paseos y plazas.
+        let trod = ground.b + (g1.a - 0.5) * 0.22 * near + (fine - 0.5) * 0.16;
+        let path = smoothstep(0.20, 0.36, trod);
+        top = mix(top, vec4(dune.rgb * mix(vec3(0.74, 0.58, 0.40), vec3(0.88, 0.72, 0.52), fine), dune.a), path * 0.92);
+        let pave = tap(PAVING, q * 0.16);
+        let paved = smoothstep(0.72, 0.80, ground.b);
+        top = mix(top, pave, paved);
+        // Musgo en las cornisas, y arena solo donde se sostiene.
+        var wall = mix(rock, vec4(dark.rgb * rust * 1.25, dark.a), ash);
+        wall = mix(wall, vec4(grass.rgb * 0.75, grass.a), smoothstep(0.42, 0.66, n.y + (fine - 0.5) * 0.5) * 0.6 * (1.0 - ash));
+        wall = mix(wall, shore, beach * smoothstep(0.55, 0.75, n.y));
+        // Al pie del acantilado, la roca queda oscura y húmeda.
+        wall = vec4(wall.rgb * mix(1.0, 0.55, smoothstep(1.6, 0.3, isle.y + fine)), wall.a);
         let c = mix(top, wall, steep);
-        albedo = vec4(c.rgb * (1.0 - 0.62 * w.b), 1.0);
-        // Por debajo del nivel del mar todo se vuelve azulado.
-        albedo = vec4(mix(albedo.rgb, vec3(0.1, 0.42, 0.5), smoothstep(0.02, -1.4, level)), 1.0);
+        // Cumbres más claras y hondonadas más oscuras: da volumen de lejos.
+        albedo = vec4(c.rgb * mix(1.0, 0.82, shade * 0.5) * (0.88 + 0.24 * mid), 1.0);
+        albedo = vec4(mix(albedo.rgb, vec3(0.08, 0.36, 0.42), smoothstep(0.0, -1.6, isle.y)), 1.0);
         finish = mix(surface.finish[GRASS], surface.finish[ROCK], steep);
         finish.x = mix(finish.x, 0.72, wet * beach);
-        height = c.a * mix(0.05, 0.22, steep);
-    } else if kind == 2 {
-        // Color de vértice: profundidad de 0 (orilla) a 1, arrecife, rompiente y tierra cercana.
-        // En mar abierto, el arrecife pasa de 1: lo que sobra es el temporal, y el azul, crestas.
-        let depth = in.color.r;
-        let calm = 1.0 - step(1.0001, in.color.g);
-        let reef = in.color.g * calm;
-        let storm = clamp(in.color.g - 1.0, 0.0, 1.0) * (1.0 - calm);
-        let a = tap(WATER, p.xz * 0.075 + vec2(t * 0.012, t * 0.009));
-        let b = tap(WATER, p.zx * 0.117 + vec2(-t * 0.014, t * 0.011));
-        let far = select(smoothstep(45.0, 120.0, length(p.xz)), 0.0, booth) * in.color.a;
-        // Arena clara en la orilla, turquesa en el bajío y azul hondo mar adentro.
-        var c = mix(vec3(0.24, 0.70, 0.62), vec3(0.025, 0.47, 0.54), smoothstep(0.02, 0.26, depth));
-        c = mix(c, vec3(0.006, 0.22, 0.42), smoothstep(0.3, 0.95, depth));
-        c = mix(c, vec3(0.006, 0.15, 0.36), far * 0.7);
-        // Corales y algas que se adivinan bajo la superficie, movidos por las ondas.
-        let sway = vec2(a.a - 0.5, b.a - 0.5) * 0.5;
-        let clump = tap(0, p.xz * 0.16 + sway * 0.12).a;
-        let bits = tap(BASALT, p.xz * 0.24 + sway * 0.16).a;
-        let coral = smoothstep(0.40, 0.72, reef * (0.45 + 0.9 * clump));
-        let weed = mix(vec3(0.03, 0.23, 0.22), vec3(0.34, 0.36, 0.20), smoothstep(0.35, 0.8, bits));
-        c = mix(c, weed, coral * 0.62 * smoothstep(1.0, 0.35, depth));
+        height = c.a * mix(mix(0.05, 0.03, max(fairway, paved)), 0.30, steep) * near;
+    } else if kind == SEA || kind == RIVER {
+        // El río lleva sus coordenadas a lo largo de la corriente; el mar, las de la isla.
+        var q = isle.xz;
+        var drift1 = vec2(t * 0.012, t * 0.009);
+        var drift2 = vec2(-t * 0.014, t * 0.011);
+        var flow = 0.0;
+        var drop = 0.0;
+        var brink = 0.0;
+#ifdef VERTEX_UVS_A
+#ifdef VERTEX_COLORS
+        if kind == RIVER {
+            flow = 1.0 - in.color.b;
+            drop = in.color.r;
+            brink = in.color.g;
+            q = mix(isle.xz, vec2(in.uv.x, in.uv.y), step(0.5, flow));
+            drift1 = mix(drift1, vec2(0.0, -t * 0.085), flow);
+            drift2 = mix(drift2, vec2(0.02 * sin(t * 0.3), -t * 0.130), flow);
+        }
+#endif
+#endif
+        let map = textureSample(relief_map, relief_sampler, relief_uv(isle.xz));
+        var depth = max(isle.y - map.x, 0.0);
+        var surf = near_shore(isle.xz) * step(isle.y, 0.4);
+        // Espuma pintada alrededor de lo que está plantado en el agua.
+        var stirred = map.a * step(map.x, 0.0);
+#ifdef VERTEX_COLORS
+        if booth && kind == SEA {
+            depth = in.color.r * 9.0;
+            surf = in.color.b;
+            stirred = 0.0;
+        }
+#endif
+        let a = tap(WATER, q * 0.075 + drift1);
+        let b = tap(WATER, q.yx * 0.117 + drift2.yx);
+        let lace = (a.a + b.a) * 0.5;
+        let sway = vec2(a.a - 0.5, b.a - 0.5);
+        var c = water_tint(depth, isle.xz, sway);
         // Luz que baila en el fondo.
         let web = a.r * b.r;
-        c += vec3(0.42, 0.62, 0.55) * web * mix(0.34, 0.12, smoothstep(0.1, 0.9, depth));
-        // Espuma: la línea de la orilla y olas que llegan hasta ella.
-        let lace = (a.a + b.a) * 0.5;
-        let roll = fract(depth * 5.5 + t * 0.16 + lace * 0.5);
-        let wave = smoothstep(0.74, 0.97, roll) * smoothstep(0.22, 0.05, depth) * 0.8;
-        let shore = smoothstep(0.085 + 0.02 * sin(t * 1.3 + p.x * 0.5), 0.02, depth - lace * 0.05);
-        // Donde rompe contra la roca, cresta blanca que va y viene, y restos de encaje.
-        let beat = 0.5 + 0.5 * sin(t * 0.9 + p.x * 0.35 + p.z * 0.27 + lace * 5.0);
-        let surf = in.color.b;
-        let crash = calm * smoothstep(0.62, 0.95, surf + (lace - 0.5) * 0.9 + 0.16 * beat);
-        let trail = calm * smoothstep(0.25, 0.75, surf) * smoothstep(0.6, 0.85, max(a.r, b.r) + 0.2 * beat) * 0.45;
-        var foam = clamp(max(max(shore, wave * smoothstep(0.3, 0.62, lace)), max(crash, trail)), 0.0, 1.0);
-        // Con temporal, el agua se vuelve de color plomo y las crestas rompen en espuma.
-        c = mix(c, c * vec3(0.55, 0.42, 0.36) + vec3(0.015, 0.03, 0.04), storm);
-        foam = max(foam, (1.0 - calm) * surf * smoothstep(0.25, 0.55, lace + surf * 0.22));
-        c = mix(c, vec3(0.93, 0.98, 1.0), foam);
-        albedo = vec4(c, 1.0);
-        finish = mix(surface.finish[WATER], vec4(0.95, 0.1, 0.0, 0.0), foam);
-        height = (a.a + b.a) * 0.16 * (1.0 - far);
-    } else if kind == 3 {
+        c += vec3(0.40, 0.58, 0.50) * web * (1.0 - night * 0.7) * exp(-depth * 0.35) * 0.55;
+
+        // Espuma: la línea de la orilla y olas que llegan hasta ella siguiendo la hondura.
+        let roll = fract(depth * 0.85 + t * 0.13 + lace * 0.35 + 0.2 * sin(isle.x * 0.05 + isle.z * 0.04));
+        let wave = smoothstep(0.80, 0.98, roll) * smoothstep(1.9, 0.35, depth) * smoothstep(0.30, 0.55, lace) * (1.0 - flow);
+        let edge = smoothstep(0.30 + 0.10 * sin(t * 1.1 + isle.x * 0.35 + isle.z * 0.2), 0.05, depth - (lace - 0.4) * 0.35);
+        let beat = 0.5 + 0.5 * sin(t * 1.0 + isle.x * 0.35 + isle.z * 0.27 + lace * 5.0);
+        let crash = smoothstep(0.55, 0.95, max(surf, stirred) + (lace - 0.5) * 0.9 + 0.14 * beat) * (1.0 - 0.6 * flow);
+        var foam = clamp(max(max(edge * mix(1.0, smoothstep(0.36, 0.62, lace), flow), wave * 0.85), crash), 0.0, 1.0);
+        // Borreguillos sueltos mar adentro.
+        let open = smoothstep(500.0, 760.0, length(isle.xz));
+        let crest = tap(0, isle.xz * 0.013 + vec2(t * 0.004, 0.0)).a;
+        foam = max(foam, open * smoothstep(0.62, 0.8, crest * 0.75 + b.a * 0.4 + 0.02) * smoothstep(0.55, 0.8, a.a) * 0.6);
 #ifdef VERTEX_UVS_A
-        // Agua que corre: remansos como los del mar y, donde cae, hebras blancas anchas.
-        let drop = smoothstep(0.2, 0.75, in.color.r);
-        let r1 = tap(WATER, vec2(in.uv.x * 0.17, in.uv.y * 0.085 + t * 0.11));
-        let r2 = tap(WATER, vec2(in.uv.x * 0.11 + 0.4, in.uv.y * 0.06 + t * 0.17));
-        let s1 = tap(HAIR, vec2(in.uv.x * 0.3, in.uv.y * 0.035 + t * 0.3));
-        let s2 = tap(HAIR, vec2(in.uv.x * 0.17 + 0.3, in.uv.y * 0.022 + t * 0.42));
-        let calm = clamp(r1.r * r2.r * 1.1 + smoothstep(0.55, 0.85, (r1.a + r2.a) * 0.5) * 0.5, 0.0, 1.0);
-        let fast = smoothstep(0.3, 0.8, s1.a * 0.55 + s2.a * 0.45 + 0.12);
-        let edge = smoothstep(0.62, 0.95, in.color.g);
-        // Azul: hondura. El río se oscurece y la espuma se deshace en encaje.
-        let deep = in.color.b;
-        let lace = smoothstep(0.34, 0.62, (r1.a + r2.a) * 0.5 + edge * 0.12);
-        let s = mix(calm, fast, drop) * (1.0 - 0.62 * deep);
-        let bed = mix(mix(vec3(0.07, 0.52, 0.74), vec3(0.2, 0.62, 0.82), drop), mix(vec3(0.05, 0.36, 0.40), vec3(0.008, 0.15, 0.26), deep), step(0.01, deep));
-        albedo = vec4(mix(bed, vec3(0.94, 0.98, 1.0), max(s, edge * mix(0.7, lace, step(0.01, deep)))), 1.0);
-        finish = vec4(0.5, 0.2, 0.0, 0.0);
-        height = s * 0.06;
+        if kind == RIVER {
+            // Rápidos: hebras blancas que corren, y la cascada entera.
+            let s1 = tap(HAIR, vec2(in.uv.x * 0.24, in.uv.y * 0.030 - t * mix(0.16, 0.62, drop)));
+            let s2 = tap(HAIR, vec2(in.uv.x * 0.13 + 0.3, in.uv.y * 0.018 - t * mix(0.22, 0.85, drop)));
+            let strands = smoothstep(0.42, 0.86, s1.a * 0.55 + s2.a * 0.45);
+            let rapid = flow * clamp(drop * 1.4 + 0.10, 0.0, 1.0);
+            foam = max(foam, strands * rapid * mix(0.55, 1.0, drop));
+            foam = max(foam, smoothstep(0.80, 0.97, brink + (lace - 0.5) * 0.25) * smoothstep(0.32, 0.6, lace) * 0.8);
+            c = mix(c, mix(vec3(0.10, 0.52, 0.62), vec3(0.42, 0.78, 0.88), s2.a), drop);
+        }
 #endif
+        c = mix(c, vec3(0.90, 0.96, 0.98), foam);
+        albedo = vec4(c, 1.0);
+        finish = mix(vec4(0.17, 0.5, 0.0, 0.0), vec4(0.95, 0.1, 0.0, 0.0), max(foam, drop));
+
+        // Las olas grandes inclinan la normal; las pequeñas la rizan. De lejos se calman.
+        let calm = smoothstep(surface.air.place.w, surface.air.place.w * 0.12, far);
+        let slope = swell(isle.xz, t).yz * mix(1.0, 1.6, open) * (1.0 - flow) * smoothstep(0.2, 2.4, depth);
+        if drop < 0.3 {
+            pbr.N = normalize(from_island(vec3(-slope.x, 1.0, -slope.y)));
+        }
+        height = (a.a + b.a) * mix(0.05, 0.15, calm) * smoothstep(900.0, 200.0, far) + foam * 0.03;
+        mirror = (1.0 - foam) * (1.0 - drop) * select(1.0, 0.0, booth);
     } else {
-        let a = tap(LAVA, p.xz * 0.16 + vec2(t * 0.010, t * 0.022));
-        let b = tap(LAVA, p.zx * 0.09 + vec2(-t * 0.008, t * 0.012));
-        let heat = 0.85 + 0.2 * sin(t * 1.4 + p.x * 0.6 + p.z * 0.4);
+        let q = isle.xz;
+        let a = tap(LAVA, q * 0.16 + vec2(t * 0.010, t * 0.022));
+        let b = tap(LAVA, q.yx * 0.09 + vec2(-t * 0.008, t * 0.012));
+        let heat = 0.85 + 0.2 * sin(t * 1.4 + q.x * 0.6 + q.y * 0.4);
         albedo = vec4(a.rgb * 0.5, 1.0);
         glow = max(a.rgb, b.rgb * 0.8) * max(a.rgb, b.rgb * 0.8) * 1.5 * heat;
         finish = surface.finish[LAVA];
@@ -213,11 +504,34 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Cielo celeste por arriba y rebote cálido por abajo.
     let up = pbr.N.y * 0.5 + 0.5;
     let hemisphere = mix(vec3(0.95, 0.74, 0.52), vec3(0.62, 0.84, 1.12), up);
-    let bounce = albedo.rgb * hemisphere * lights.ambient_color.rgb * view.exposure * 0.6;
+    var bounce = albedo.rgb * hemisphere * lights.ambient_color.rgb * view.exposure * 0.6;
+    if mirror > 0.0 {
+        let v = ray / far;
+        // Rasante, casi todo es cielo; de pie, se ve el fondo.
+        let n = normalize(mix(pbr.N, vec3(0.0, 1.0, 0.0), 0.25));
+        let fresnel = 0.03 + 0.72 * pow(1.0 - clamp(dot(-v, n), 0.0, 1.0), 4.0);
+        var r = reflect(v, n);
+        r.y = abs(r.y) + 0.02;
+        let k = fresnel * mirror;
+        bounce = mix(bounce, sky_color(normalize(r), 0.8), k);
+        pbr.material.base_color = vec4(albedo.rgb * (1.0 - k), 1.0);
+        // Camino de luz: destellos del sol en cada rizo.
+        let h = pow(max(dot(reflect(v, pbr.N), sun()), 0.0), 220.0);
+        bounce += surface.air.glow.rgb * h * mirror * 2.4 * mix(1.0, 0.35, night);
+    }
     pbr.material.emissive = vec4(pbr.material.emissive.rgb + glow + bounce, 0.0);
 
-    var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr);
+#ifdef DISTANCE_FOG
+    // Bruma propia: se funde con el cielo que hay justo detrás.
+    if !booth && (pbr.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT) != 0u {
+        let d = ray / far;
+        let k = clamp((far - view_bindings::fog.be.x) / max(view_bindings::fog.be.y - view_bindings::fog.be.x, 1.0), 0.0, 1.0);
+        let veil = 1.0 - pow(1.0 - k, 1.35);
+        out.color = vec4(mix(out.color.rgb, sky_base(normalize(vec3(d.x, max(d.y, 0.0) * 0.5, d.z))), veil), out.color.a);
+        pbr.material.flags &= ~pbr_types::STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
+    }
+#endif
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }

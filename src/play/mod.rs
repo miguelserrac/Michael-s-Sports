@@ -11,13 +11,16 @@ pub mod court;
 pub mod crowd;
 pub mod fx;
 pub mod hud;
+pub mod intro;
 pub mod movers;
 pub mod replay;
 pub mod results;
 pub mod tutorial;
+pub mod views;
 
 pub use court::Court;
 pub use fx::{Ttl, burst, jolt, loose, pop_text, shout, splash};
+pub use views::Cameras;
 
 use std::collections::BTreeMap;
 
@@ -92,6 +95,8 @@ pub struct Match {
     pub gains: Vec<crate::progress::Gain>,
     /// Resultado ya anotado.
     pub settled: bool,
+    /// Falta la presentación (`intro`).
+    pub intro: bool,
     /// Es una revancha: el tutorial ya se ha visto.
     pub again: bool,
 }
@@ -213,9 +218,11 @@ pub fn plugin(app: &mut App) {
     movers::plugin(app);
     hud::plugin(app);
     replay::plugin(app);
+    intro::plugin(app);
     results::plugin(app);
     tutorial::plugin(app);
     crowd::plugin(app);
+    views::plugin(app);
 }
 
 fn enter(
@@ -228,12 +235,14 @@ fn enter(
     mut rig: ResMut<CameraRig>,
     mut mood: ResMut<Mood>,
     lobby: Res<Lobby>,
+    mut split: ResMut<views::Views>,
     old: Query<Entity, With<SceneRoot>>,
 ) {
+    *split = default();
     old.iter().for_each(|e| commands.entity(e).despawn());
     // Una revancha empieza de cero, sin repetir el tutorial.
     let phase = if game.again { Phase::Center } else { Phase::Tutorial };
-    *game = Match { phase, champion: game.champion, drill: game.drill, ..Match::new(game.id, game.option) };
+    *game = Match { phase, intro: !game.again, champion: game.champion, drill: game.drill, ..Match::new(game.id, game.option) };
     *hud = default();
     *controls = default();
     trackers.0.iter_mut().for_each(|t| t.reset());
@@ -252,9 +261,19 @@ fn leave(mut listening: ResMut<Listening>, mut hud: ResMut<hud::Hud>) {
 }
 
 /// Pasa de fase cuando toca.
-fn advance(mut commands: Commands, time: Res<Time>, mut game: ResMut<Match>, session: Res<Session>, seats: Res<Seats>, trackers: Res<Trackers>, mut beat: Local<i32>) {
+fn advance(mut commands: Commands, time: Res<Time>, mut game: ResMut<Match>, session: Res<Session>, seats: Res<Seats>, trackers: Res<Trackers>, replay: Res<replay::Replay>, mut beat: Local<i32>) {
+    // El reloj de la partida espera a que acabe la repetición.
+    if replay.active() {
+        return;
+    }
     game.t += time.delta_secs();
     match game.phase {
+        // La presentación; mientras tanto ya se puede ir centrando.
+        Phase::Center if game.intro => {
+            if game.t >= intro::LONG {
+                (game.intro, game.t) = (false, 0.0);
+            }
+        }
         Phase::Center => {
             // Por turnos, cada uno centra justo antes del suyo.
             let turns = game.spec().pace == Pace::Turns;

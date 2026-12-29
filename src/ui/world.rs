@@ -6,6 +6,7 @@ use bevy::{ecs::entity::EntityHashMap, prelude::*};
 
 use super::scenery::MainCamera;
 use super::widgets::*;
+use crate::play::views::ViewCamera;
 
 /// Coloca el nodo centrado sobre un punto del mundo (o sobre una entidad).
 #[derive(Component, Clone, PartialEq)]
@@ -13,15 +14,24 @@ pub struct WorldLabel {
     pub at: Vec3,
     /// Si se indica, `at` es un desplazamiento respecto a esa entidad.
     pub follow: Option<Entity>,
+    /// Con la pantalla dividida, vista en la que sale. Sin decirlo, en la de la cámara más cercana.
+    pub view: Option<usize>,
 }
 
 impl WorldLabel {
     pub fn point(at: Vec3) -> Self {
-        Self { at, follow: None }
+        Self { at, follow: None, view: None }
     }
 
     pub fn over(e: Entity, height: f32) -> Self {
-        Self { at: Vec3::Y * height, follow: Some(e) }
+        Self { at: Vec3::Y * height, follow: Some(e), view: None }
+    }
+}
+
+impl WorldLabel {
+    pub fn in_view(mut self, k: usize) -> Self {
+        self.view = Some(k);
+        self
     }
 }
 
@@ -63,6 +73,7 @@ pub fn stack(names: &[(Rect, bool)]) -> Vec<f32> {
 pub fn place_labels(
     mut commands: Commands,
     camera: Single<(&Camera, &Transform), With<MainCamera>>,
+    views: Query<(&Camera, &Transform, &ViewCamera)>,
     targets: Query<&Transform, Without<MainCamera>>,
     scale: Res<UiScale>,
     window: Single<&Window>,
@@ -71,8 +82,11 @@ pub fn place_labels(
     mut labels: Query<(Entity, &WorldLabel, &mut Node, &ComputedNode, &mut Visibility, Has<ChildOf>)>,
 ) {
     let (mut who, mut names) = (vec![], vec![]);
-    let (camera, view) = *camera;
-    let view = GlobalTransform::from(*view);
+    // Con la pantalla entera, una sola cámara; dividida, la de cada vista.
+    let mut cams: Vec<(Option<usize>, &Camera, GlobalTransform)> = views.iter().map(|(c, t, v)| (Some(v.0), c, GlobalTransform::from(*t))).collect();
+    if cams.is_empty() {
+        cams.push((None, camera.0, GlobalTransform::from(*camera.1)));
+    }
     // Los rótulos hijos de un lienzo se miden desde su esquina, no desde la ventana.
     let margin = (window.size() / scale.0 - CANVAS) / 2.0;
     for (e, l, mut node, size, mut vis, nested) in &mut labels {
@@ -84,9 +98,16 @@ pub fn place_labels(
             }
             None => Vec3::ZERO,
         };
-        let shown = match camera.world_to_viewport(&view, base + l.at) {
+        let point = base + l.at;
+        let seen = cams
+            .iter()
+            .filter(|(k, ..)| l.view.is_none() || k.is_none() || l.view == *k)
+            .min_by(|a, b| a.2.translation().distance_squared(point).total_cmp(&b.2.translation().distance_squared(point)))
+            // Lo que cae fuera de su vista no puede asomar en la de al lado.
+            .and_then(|(_, c, t)| c.world_to_viewport(t, point).ok().filter(|p| c.logical_viewport_rect().is_none_or(|r| cams.len() == 1 || r.contains(*p))));
+        let shown = match seen {
             // En el primer fotograma aún no hay tamaño con que centrar.
-            Ok(p) if size.size().x > 0.0 => {
+            Some(p) if size.size().x > 0.0 => {
                 let half = size.size() * size.inverse_scale_factor() / 2.0;
                 let mut p = p / scale.0 - half - if nested { margin } else { Vec2::ZERO };
                 let off = if nested { Vec2::ZERO } else { margin };

@@ -210,7 +210,7 @@ fn windows_are_updated_in_place() {
         g.run(0.5);
         let before = pieces::<ModalRoot>(&mut g);
         g.app.world_mut().resource_mut::<Seats>().join(7, "a");
-        g.app.world_mut().resource_mut::<Records>().marks.insert("otra".into(), Best { name: "Ana".into(), value: 1.0 });
+        g.app.world_mut().resource_mut::<Records>().marks.insert("otra".into(), Best { name: "Ana".into(), value: 1.0, ..default() });
         g.run(0.2);
         g.app.world_mut().resource_mut::<Seats>().leave(7);
         g.run(0.2);
@@ -221,7 +221,7 @@ fn windows_are_updated_in_place() {
         g.act(UiAction::Goto(s));
         g.run(0.5);
         let before = pieces::<crate::ui::ScreenRoot>(&mut g);
-        g.app.world_mut().resource_mut::<Records>().marks.insert("otra".into(), Best { name: "Ana".into(), value: 1.0 });
+        g.app.world_mut().resource_mut::<Records>().marks.insert("otra".into(), Best { name: "Ana".into(), value: 1.0, ..default() });
         g.app.world_mut().resource_mut::<Lobby>().difficulty = Difficulty::Hard;
         g.run(0.2);
         assert_eq!(boxes(&pieces::<crate::ui::ScreenRoot>(&mut g)), boxes(&before), "{s:?}");
@@ -362,7 +362,9 @@ fn serve_phones() {
     App::new().add_plugins(bevy::log::LogPlugin::default());
     let mut g = Playtest::new();
     g.app.insert_resource(TimeUpdateStrategy::Automatic);
-    println!("{:?}", g.app.world().resource::<crate::network::NetInfo>().url());
+    let net = g.app.world().resource::<crate::network::NetInfo>();
+    // Esta línea la lee `tests/mando/prueba.js`.
+    println!("MANDO http={} https={}", net.port.unwrap_or(0), net.secure_port.unwrap_or(0));
     // `PLAY=bolos-10` empieza esa actividad cuando ya ha entrado el móvil; `SPEED` la acelera.
     let mut play = std::env::var("PLAY").ok().and_then(|s| ActivityId::ALL.into_iter().find(|a| a.spec().slug == s));
     let speed: f32 = std::env::var("SPEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);

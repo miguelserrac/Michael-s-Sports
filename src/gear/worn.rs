@@ -303,7 +303,7 @@ pub(super) fn model(piece: Piece, look: &Look, m: &mut Model) {
                 let mut boot = Geo::new();
                 boot.tex(Tex::Cloth).rounded_box(Vec3::new(0.0, 0.004, 0.045), Vec3::new(0.070, 0.008, 0.150), 0.007, INK);
                 for (z, h, w) in [(-0.052, 0.112, 0.064), (0.020, 0.112, 0.070), (0.098, 0.082, 0.070)] {
-                    let arc: Vec<Vec3> = (0..=12).map(|i| { let a = i as f32 / 12.0 * PI; Vec3::new(a.cos() * w, 0.004 + h * a.sin().powf(0.75), z + 0.012 * a.sin()) }).collect();
+                    let arc: Vec<Vec3> = (0..=12).map(|i| { let a = i as f32 / 12.0 * PI; Vec3::new(a.cos() * w, 0.004 + h * a.sin().max(0.0).powf(0.75), z + 0.012 * a.sin()) }).collect();
                     boot.tube(&arc, 0.0125, if z > 0.05 { trim } else if fancy { NIGHT } else { darken(look.color, 0.30) });
                 }
                 m.matt.append(&boot, Transform::from_xyz(s * 0.215, 0.0, 0.0).with_rotation(q));

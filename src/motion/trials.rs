@@ -1,0 +1,704 @@
+//! Pruebas de los detectores con movimientos completos: un brazo simulado (hombro, muñeca y
+//! mano, con temblor y ruido de sensor) y las trazas de `tests/traces`, grabadas o sintéticas.
+
+use std::f32::consts::{FRAC_PI_2, TAU};
+use std::path::PathBuf;
+
+use super::super::touch;
+use super::*;
+
+// ---------------------------------------------------------------- trazas
+
+/// Traza como la descarga la grabadora del móvil (pulsación larga en el estado de la conexión).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct Trace {
+    /// `michaels-plus/traza`.
+    formato: String,
+    version: u32,
+    gesture: Gesture,
+    /// Veces que se ha hecho el gesto.
+    times: usize,
+    /// Movimiento que no debe contar como gesto.
+    #[serde(default)]
+    none: bool,
+    /// Calculada, no grabada con un móvil.
+    #[serde(default)]
+    synthetic: bool,
+    #[serde(default)]
+    device: String,
+    hz: f64,
+    /// `[segundos, "center" | "grip", 0 | 1]`.
+    events: Vec<(f64, String, u8)>,
+    /// Lo mismo que lleva el mensaje `motion`.
+    samples: Vec<[f64; 11]>,
+}
+
+/// Lo que ha salido de una traza.
+struct Played {
+    acts: Vec<(f32, Act)>,
+    /// El mando después de cada muestra.
+    controls: Vec<(f32, Control)>,
+}
+
+impl Played {
+    fn swings(&self) -> Vec<Swing> {
+        self.acts.iter().filter_map(|(_, a)| if let Act::Swing(s) = a { Some(*s) } else { None }).collect()
+    }
+
+    fn throws(&self) -> Vec<Swing> {
+        self.acts.iter().filter_map(|(_, a)| if let Act::Throw(s) = a { Some(*s) } else { None }).collect()
+    }
+
+    fn sides(&self) -> String {
+        self.acts.iter().filter_map(|(_, a)| if let Act::Stroke(s, _) = a { Some(if *s == Side::Left { 'I' } else { 'D' }) } else { None }).collect()
+    }
+
+    fn hops(&self) -> usize {
+        self.acts.iter().filter(|(_, a)| matches!(a, Act::Hop(_))).count()
+    }
+
+    fn at(&self, t: f32) -> Control {
+        self.controls.iter().rfind(|c| c.0 <= t).map(|c| c.1).unwrap_or_default()
+    }
+}
+
+/// Pasa una traza por el detector como lo hace la partida.
+fn play(trace: &Trace, sensitivity: f32) -> Played {
+    let (mut t, mut c, mut out) = (Tracker::default(), Control::default(), vec![]);
+    let mut p = Played { acts: vec![], controls: vec![] };
+    let mut events = trace.events.iter().peekable();
+    let g = trace.gesture;
+    let start = trace.samples.first().map_or(0.0, |s| s[0]);
+    for m in &trace.samples {
+        while let Some((_, what, on)) = events.next_if(|e| e.0 <= m[0]) {
+            match (what.as_str(), *on == 1) {
+                ("center", _) => t.center(),
+                ("grip", true) => {
+                    t.grab();
+                    (c.grip, c.held) = (true, 0.0);
+                    out.push(Act::Grab);
+                }
+                ("grip", false) => {
+                    c.grip = false;
+                    if g.releases() {
+                        out.extend(t.release(g, &c, sensitivity));
+                    }
+                }
+                _ => panic!("evento desconocido: {what}"),
+            }
+        }
+        let Some(s) = Sample::from_phone(m, |s| t.clock(s)) else { continue };
+        if c.grip {
+            c.held += t.last.map_or(0.0, |l| s.t - l.t);
+        }
+        t.feed(s, Some(g), sensitivity, &mut c, &mut out);
+        let now = (m[0] - start) as f32;
+        p.acts.extend(out.drain(..).map(|a| (now, a)));
+        p.controls.push((now, c));
+    }
+    // Quien suelta y deja de mandar datos también lanza.
+    t.tick(1.0);
+    p.acts.extend(t.overdue(sensitivity).map(|a| (f32::MAX, a)));
+    p
+}
+
+// ---------------------------------------------------------------- un brazo simulado
+
+/// De pie, boca arriba apuntando a la tele, colgando del brazo y apaisado.
+fn stand() -> Quat {
+    Quat::from_rotation_x(FRAC_PI_2)
+}
+const FLAT: Quat = Quat::IDENTITY;
+fn hang() -> Quat {
+    Quat::from_rotation_x(-FRAC_PI_2)
+}
+fn across() -> Quat {
+    stand() * Quat::from_rotation_y(FRAC_PI_2)
+}
+
+/// Un movimiento por posturas clave, unidas como las une un brazo: arrancando y frenando.
+#[derive(Clone)]
+struct Take {
+    gesture: Gesture,
+    /// Cómo se sujeta el móvil y dónde queda la mano desde la articulación que gira.
+    hold: Quat,
+    arm: Vec3,
+    /// Giro del brazo (vector de rotación en la escena), de la muñeca y desplazamiento de la mano.
+    turn: Vec<(f32, Vec3)>,
+    wrist: Vec<(f32, f32)>,
+    hand: Vec<(f32, Vec3)>,
+    grip: Vec<(f32, bool)>,
+    /// Hacia dónde mira la brújula, y lo que se gira la persona tras centrar.
+    compass: f32,
+    drift: f32,
+    /// Temblor de la mano, en radianes, y ruido de los sensores (1 = el de un móvil normal).
+    tremor: f32,
+    noise: f32,
+}
+
+/// Posición mínima en sacudidas entre dos claves.
+fn along<T: Copy + std::ops::Add<Output = T> + std::ops::Sub<Output = T> + std::ops::Mul<f32, Output = T>>(keys: &[(f32, T)], t: f32, zero: T) -> T {
+    let mut last = (0.0, zero);
+    for k in keys {
+        if t < k.0 {
+            let x = ((t - last.0) / (k.0 - last.0)).clamp(0.0, 1.0);
+            return last.1 + (k.1 - last.1) * (x * x * x * (10.0 - 15.0 * x + 6.0 * x * x));
+        }
+        last = *k;
+    }
+    last.1
+}
+
+impl Take {
+    fn new(gesture: Gesture, hold: Quat) -> Self {
+        let arm = hold * Vec3::NEG_Z * 0.6;
+        Self { gesture, hold, arm, turn: vec![], wrist: vec![], hand: vec![], grip: vec![], compass: 2.1, drift: 0.0, tremor: 0.006, noise: 1.0 }
+    }
+
+    fn turn(mut self, axis: Vec3, keys: &[(f32, f32)]) -> Self {
+        self.turn = keys.iter().map(|(t, a)| (*t, axis * *a)).collect();
+        self
+    }
+
+    fn wrist(mut self, keys: &[(f32, f32)]) -> Self {
+        self.wrist = keys.to_vec();
+        self
+    }
+
+    fn hand(mut self, way: Vec3, keys: &[(f32, f32)]) -> Self {
+        self.hand = keys.iter().map(|(t, a)| (*t, way * *a)).collect();
+        self
+    }
+
+    fn grip(mut self, on: f32, off: f32) -> Self {
+        self.grip.extend([(on, true), (off, false)]);
+        self
+    }
+
+    fn pose(&self, t: f32) -> (Quat, Vec3) {
+        let body = Quat::from_rotation_y(self.compass + along(&[(0.5, 0.0), (0.9, self.drift)], t, 0.0));
+        let shake = Quat::from_scaled_axis(Vec3::new((t * TAU * 8.3).sin(), (t * TAU * 9.7).sin(), (t * TAU * 7.1).cos()) * self.tremor);
+        let turn = body * Quat::from_scaled_axis(along(&self.turn, t, Vec3::ZERO)) * shake;
+        (turn * self.hold * Quat::from_rotation_z(-along(&self.wrist, t, 0.0)), turn * self.arm + body * along(&self.hand, t, Vec3::ZERO))
+    }
+
+    fn end(&self) -> f32 {
+        let last = [self.turn.last().map(|k| k.0), self.hand.last().map(|k| k.0), self.wrist.last().map(|k| k.0), self.grip.last().map(|k| k.0)];
+        last.into_iter().flatten().fold(0.0, f32::max) + 0.8
+    }
+
+    /// Las muestras que daría un móvil, con el reloj y el ritmo que se pidan.
+    fn record(&self, hz: f32) -> Trace {
+        const H: f32 = 0.004;
+        let mut seed = 1u32;
+        let mut noise = |size: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 8) as f32 / (1 << 23) as f32 - 1.0) * size
+        };
+        let clock = 5000.0;
+        let samples = (0..(self.end() * hz) as usize).map(|k| {
+            let t = k as f32 / hz;
+            let ((q0, p0), (q, p), (q1, p1)) = (self.pose(t - H), self.pose(t), self.pose(t + H));
+            let d = q0.inverse() * q1;
+            let spin = (if d.w < 0.0 { -d } else { d }).to_scaled_axis() / (2.0 * H);
+            let accel = q.inverse() * ((p0 + p1 - p * 2.0) / (H * H));
+            let mut m = Sample { t, q, spin, accel }.to_phone();
+            m[0] += clock;
+            for v in &mut m[5..8] {
+                *v += noise(0.05 * self.noise) as f64;
+            }
+            for v in &mut m[8..11] {
+                *v += noise(0.4 * self.noise) as f64;
+            }
+            m.map(|v| (v * 1e4).round() / 1e4)
+        });
+        let samples = samples.collect();
+        let mut events = vec![(clock + 0.4, "center".to_string(), 1)];
+        events.extend(self.grip.iter().map(|(t, on)| (clock + *t as f64, "grip".to_string(), *on as u8)));
+        let device = "brazo simulado".into();
+        Trace { formato: FORMAT.into(), version: 1, gesture: self.gesture, times: 1, none: false, synthetic: true, device, hz: hz as f64, events, samples }
+    }
+
+    fn play(&self, hz: f32) -> Played {
+        play(&self.record(hz), 1.0)
+    }
+}
+
+const FORMAT: &str = "michaels-plus/traza";
+const RATES: [f32; 4] = [30.0, 60.0, 100.0, 120.0];
+
+/// Los gestos bien hechos, uno de cada.
+fn good(g: Gesture) -> Take {
+    let take = |hold| Take::new(g, hold);
+    match g {
+        // Colgando: atrás, adelante, y se suelta al pasar por la pierna.
+        Gesture::Bowl => take(hang()).turn(Vec3::X, &[(0.6, 0.0), (1.2, -0.9), (1.65, 1.3), (2.5, 0.2)]).grip(0.5, 1.46),
+        // Derecha: preparación a un lado, golpe y el brazo que vuelve.
+        Gesture::Racket => take(FLAT).turn(Vec3::Y, &[(0.6, 0.0), (1.1, -1.2), (1.4, 1.0), (1.6, 1.0), (2.4, 0.0)]),
+        Gesture::Paddle => take(FLAT).turn(Vec3::Y, &[(0.6, 0.0), (0.9, -0.4), (1.13, 0.7), (1.7, 0.0)]),
+        Gesture::Bow => take(FLAT).turn(Vec3::new(0.4, -0.9, 0.0), &[(0.6, 0.0), (1.3, 0.25), (2.2, 0.25)]).grip(0.6, 2.0),
+        Gesture::Blade => take(stand()).turn(Vec3::new(-0.6, 0.8, 0.0), &[(0.6, 0.0), (0.95, -0.7), (1.2, 0.9), (1.9, 0.0)]),
+        Gesture::Golf => take(hang()).turn(Vec3::X, &[(1.4, 0.0), (2.2, -1.7), (2.3, -1.7), (2.75, 1.4), (3.2, 1.4), (4.2, 0.0)]),
+        // Revés: recogido junto al pecho y látigo hacia fuera.
+        Gesture::Disc => take(FLAT).turn(Vec3::Y, &[(0.6, 0.0), (1.1, 1.3), (1.42, -0.5), (2.2, 0.0)]).grip(0.5, 1.33),
+        Gesture::Hoop => take(FLAT).turn(Vec3::X, &[(0.6, 0.0), (1.0, -0.5), (1.35, 1.1), (2.2, 0.0)]).hand(Vec3::Y, &[(1.0, 0.0), (1.35, 0.3), (2.2, 0.0)]).grip(0.5, 1.28),
+        Gesture::Bat => take(stand()).turn(Vec3::Y, &[(0.6, 0.0), (1.2, -1.3), (1.6, 1.8), (1.9, 1.8), (2.9, 0.0)]),
+        // Por encima del hombro.
+        Gesture::Pitch => take(stand()).turn(Vec3::X, &[(0.6, 0.0), (1.1, 1.2), (1.45, -1.2), (2.4, 0.0)]).grip(0.5, 1.33),
+        Gesture::Punch => take(FLAT).hand(Vec3::new(0.1, 0.0, -1.0), &[(0.6, 0.0), (0.85, 0.48), (0.9, 0.48), (1.3, 0.0)]),
+        Gesture::Canoe => take(FLAT).turn(Vec3::Z, &[(0.6, 0.0), (1.0, 0.6), (1.6, -0.6), (2.2, 0.6), (2.8, -0.6), (3.2, 0.0)]),
+        Gesture::Board => take(FLAT).hand(Vec3::Y, &[(0.7, 0.0), (0.95, -0.08), (1.15, 0.25), (1.6, 0.0)]),
+        Gesture::Handlebar => take(across()).turn(Vec3::Z, &[(0.7, 0.0), (1.0, -0.5), (1.6, -0.5), (2.1, 0.5), (2.7, 0.5)]).grip(0.6, 2.8),
+        Gesture::Pedal => take(FLAT).turn(Vec3::Z, &[(0.6, 0.0), (0.85, 0.3), (1.15, -0.3), (1.45, 0.3), (1.75, -0.3), (2.05, 0.3), (2.35, -0.3), (2.6, 0.0)]),
+        Gesture::FlyBody | Gesture::FlyPlane => take(FLAT).turn(Vec3::Z, &[(0.7, 0.0), (1.0, -0.5), (1.6, -0.5), (2.1, 0.5), (2.7, 0.5)]),
+    }
+}
+
+/// ¿Ha salido de aquí el gesto que dice la etiqueta, y las veces que dice?
+fn check(trace: &Trace, p: &Played) -> Result<(), String> {
+    let g = trace.gesture;
+    let count = if g.releases() {
+        p.throws().len()
+    } else if g.strikes() {
+        p.swings().len()
+    } else if g.alternates() {
+        p.sides().len()
+    } else if g == Gesture::Board {
+        p.hops()
+    } else {
+        // Se conduce: una vez es ir claramente a un lado o al otro.
+        let mut last = 0.0;
+        let mut n = 0;
+        for (_, c) in &p.controls {
+            let v = if g == Gesture::Handlebar { c.wheel } else { c.lean.x };
+            if v.abs() > 0.4 && v.signum() != last {
+                (last, n) = (v.signum(), n + 1);
+            }
+        }
+        n
+    };
+    let want = if trace.none { 0 } else { trace.times };
+    if count == want { Ok(()) } else { Err(format!("{g:?}: {count} en vez de {want}: {:?}", p.acts)) }
+}
+
+/// Veces que cuenta el movimiento de `good`.
+fn times(g: Gesture) -> usize {
+    match g {
+        Gesture::Canoe => 4,
+        Gesture::Pedal => 7,
+        Gesture::Handlebar | Gesture::FlyBody | Gesture::FlyPlane => 2,
+        _ => 1,
+    }
+}
+
+// ---------------------------------------------------------------- pruebas
+
+/// Lo básico: cada gesto sale una vez, a cualquier ritmo de muestras, mire a donde mire la
+/// brújula, y aunque la persona se gire un poco después de centrar.
+#[test]
+fn every_gesture_is_recognised_at_any_rate_and_heading() {
+    let mut bad = vec![];
+    for g in Gesture::ALL {
+        for hz in RATES {
+            for (compass, drift) in [(0.0, 0.0), (2.1, 0.3), (-1.4, -0.35)] {
+                let trace = Trace { times: times(g), ..Take { compass, drift, ..good(g) }.record(hz) };
+                if let Err(e) = check(&trace, &play(&trace, 1.0)) {
+                    bad.push(format!("{hz} Hz, {compass}, {drift}: {e}"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Una mano que tiembla, que gesticula despacio o que baja el brazo no hace nada.
+#[test]
+fn idle_hands_do_nothing() {
+    let mut bad = vec![];
+    for g in Gesture::ALL.into_iter().filter(|g| g.strikes() || *g == Gesture::Board || *g == Gesture::Canoe) {
+        for hold in [FLAT, stand(), hang()] {
+            let quiet = Take { tremor: 0.015, ..Take::new(g, hold) }.turn(Vec3::X, &[(4.0, 0.0)]);
+            let slow = Take::new(g, hold).turn(Vec3::X, &[(0.8, 0.0), (2.2, 0.5), (3.8, 0.0)]);
+            for (name, take) in [("quieta", quiet), ("despacio", slow)] {
+                for hz in RATES {
+                    let trace = Trace { none: true, ..take.record(hz) };
+                    if let Err(e) = check(&trace, &play(&trace, 1.0)) {
+                        bad.push(format!("{name} a {hz}: {e}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Dirección, fuerza y momento de los golpes, con el móvil plano o de pie.
+#[test]
+fn hits_say_where_how_hard_and_when() {
+    for hz in RATES {
+        for hold in [FLAT, stand()] {
+            // Preparación, golpe (con su punto medio en 1.25) y vuelta. `k`: cuánto recorre.
+            let hit = |axis: Vec3, k: f32| {
+                let mut take = Take { hold, ..good(Gesture::Racket) };
+                take.arm = Vec3::NEG_Z * 0.6;
+                let p = take.turn(axis, &[(0.6, 0.0), (1.1, -1.2 * k), (1.4, 1.0 * k), (1.6, 1.0 * k), (2.4, 0.0)]).play(hz);
+                let [s] = p.swings()[..] else { panic!("{hz} {axis} {k}: {:?}", p.acts) };
+                let t = p.acts[0].0 - s.ago;
+                assert!((t - 1.25).abs() < 0.05, "{hz}: a los {t}");
+                s
+            };
+            let (left, right, up, down) = (hit(Vec3::Y, 1.0), hit(Vec3::NEG_Y, 1.0), hit(Vec3::X, 1.0), hit(Vec3::NEG_X, 1.0));
+            assert!(left.side < -0.8 && right.side > 0.8 && up.lift > 0.8 && down.lift < -0.8, "{left:?} {right:?} {up:?} {down:?}");
+            assert!((0.85..1.25).contains(&left.power), "{left:?}");
+            let soft = hit(Vec3::Y, 0.5);
+            assert!((0.35..0.7).contains(&soft.power) && soft.side < -0.8, "{soft:?}");
+        }
+    }
+}
+
+/// Dos golpes seguidos son dos; el brazo que vuelve, ninguno, aunque vuelva deprisa.
+#[test]
+fn quick_second_hits_count_and_the_arm_coming_back_does_not() {
+    for hz in RATES {
+        for g in [Gesture::Racket, Gesture::Bat, Gesture::Blade] {
+            // Derecha y revés: igual de fuertes en sentidos contrarios.
+            let both = Take::new(g, FLAT).turn(Vec3::Y, &[(0.6, 0.0), (1.1, -1.2), (1.4, 1.2), (1.8, 1.2), (2.1, -1.2), (2.9, 0.0)]).play(hz);
+            let sides: Vec<_> = both.swings().iter().map(|s| s.side.signum()).collect();
+            assert_eq!(sides, [-1.0, 1.0], "{g:?} {hz}: {:?}", both.acts);
+            // Dos veces el mismo golpe, volviendo entre medias.
+            let twice = Take::new(g, FLAT).turn(Vec3::Y, &[(0.6, 0.0), (1.1, -1.2), (1.4, 1.2), (2.2, -1.2), (2.5, 1.2), (3.3, 0.0)]).play(hz);
+            assert_eq!(twice.swings().len(), 2, "{g:?} {hz}: {:?}", twice.acts);
+            // Un rebote del brazo a la mitad de velocidad.
+            let back = Take::new(g, FLAT).turn(Vec3::Y, &[(0.6, 0.0), (1.1, -1.2), (1.4, 1.2), (1.9, -0.6), (2.6, 0.0)]).play(hz);
+            assert_eq!(back.swings().len(), 1, "{g:?} {hz}: {:?}", back.acts);
+        }
+    }
+}
+
+/// Un swing corto y otro que da la vuelta casi entera son el mismo gesto.
+#[test]
+fn swings_from_ninety_to_a_hundred_and_eighty_degrees() {
+    for hz in RATES {
+        for g in [Gesture::Racket, Gesture::Bat] {
+            for (back, on, time) in [(-0.4, 1.2, 0.24), (-1.2, 1.2, 0.32), (-1.5, 1.7, 0.4)] {
+                let p = Take::new(g, FLAT).turn(Vec3::Y, &[(0.6, 0.0), (1.2, back), (1.2 + time, on), (3.0, 0.0)]).play(hz);
+                assert!(matches!(p.swings()[..], [s] if s.side < -0.7 && s.power > 0.7), "{g:?} {hz} {on}: {:?}", p.acts);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_wrist_gives_spin_to_its_side() {
+    let spin = |roll: f32| {
+        let p = good(Gesture::Racket).wrist(&[(1.1, 0.0), (1.4, roll)]).play(60.0);
+        let [s] = p.swings()[..] else { panic!("{roll}: {:?}", p.acts) };
+        s.spin
+    };
+    assert!(spin(0.8) > 0.35 && spin(-0.8) < -0.35 && spin(0.0).abs() < 0.12, "{} {} {}", spin(0.8), spin(-0.8), spin(0.0));
+}
+
+/// Bolos: se suelta pronto, a tiempo o tarde; hacia atrás no se lanza nada.
+#[test]
+fn bowling_forgives_the_moment_but_not_the_direction() {
+    let bowl = |off: f32, hz: f32| Take { grip: vec![(0.5, true), (off, false)], ..good(Gesture::Bowl) }.play(hz);
+    for hz in RATES {
+        for off in [1.36, 1.42, 1.5, 1.6, 1.75] {
+            let p = bowl(off, hz);
+            let [s] = p.throws()[..] else { panic!("{off} {hz}: {:?}", p.acts) };
+            assert!((0.7..1.3).contains(&s.power) && s.side.abs() < 0.12 && s.spin.abs() < 0.15 && s.lift == 0.0, "{off} {hz}: {s:?}");
+        }
+        for off in [0.55, 1.0] {
+            let p = bowl(off, hz);
+            assert!(p.throws().is_empty() && p.acts.iter().any(|a| a.1 == Act::Drop), "{off} {hz}: {:?}", p.acts);
+        }
+        // Brazo cruzado hacia la derecha o hacia la izquierda, y muñeca que gira.
+        let way = |x: f32| {
+            let p = Take { grip: vec![(0.5, true), (1.46, false)], ..good(Gesture::Bowl) }.turn(Vec3::new(1.0, 0.0, x), &[(0.6, 0.0), (1.2, -0.8), (1.65, 1.2), (2.5, 0.2)]).play(hz);
+            p.throws()[0].side
+        };
+        assert!(way(0.3) > 0.15 && way(-0.3) < -0.15, "{} {}", way(0.3), way(-0.3));
+        let hook = good(Gesture::Bowl).wrist(&[(1.2, 0.0), (1.6, -0.9)]).play(hz).throws()[0];
+        assert!(hook.spin < -0.25 && (0.6..1.3).contains(&hook.power), "{hook:?}");
+    }
+}
+
+/// Más brazo, más fuerza; con la sensibilidad alta basta con menos.
+#[test]
+fn power_grows_with_the_arm_and_with_the_sensitivity() {
+    let bowl = |k: f32, sensitivity: f32| {
+        let trace = good(Gesture::Bowl).turn(Vec3::X, &[(0.6, 0.0), (1.2, -0.9 * k), (1.65, 1.3 * k), (2.5, 0.2)]).record(60.0);
+        play(&trace, sensitivity).throws().first().map_or(0.0, |s| s.power)
+    };
+    let p = [0.35, 0.6, 0.8, 1.0].map(|k| bowl(k, 1.0));
+    assert!(p.windows(2).all(|w| w[0] < w[1]) && p[0] > 0.2, "{p:?}");
+    assert!(bowl(0.6, 1.5) > p[1] * 1.3);
+}
+
+#[test]
+fn the_other_throws_have_height_and_side() {
+    for hz in RATES {
+        let one = |t: Take| {
+            let p = t.play(hz);
+            let [s] = p.throws()[..] else { panic!("{hz}: {:?}", p.acts) };
+            s
+        };
+        let shot = one(good(Gesture::Hoop));
+        assert!(shot.power > 0.6 && shot.lift > 0.5 && shot.side.abs() < 0.2, "{shot:?}");
+        let pitch = one(good(Gesture::Pitch));
+        assert!(pitch.power > 0.7 && pitch.side.abs() < 0.2, "{pitch:?}");
+        let disc = one(good(Gesture::Disc));
+        assert!(disc.power > 0.7 && disc.side.abs() < 0.6 && disc.spin.abs() < 0.2, "{disc:?}");
+        // El disco inclinado a un lado se curva hacia ese lado.
+        let tilted = |r: f32| one(good(Gesture::Disc).wrist(&[(0.9, r), (3.0, r)])).spin;
+        assert!(tilted(0.4) * tilted(-0.4) < 0.0 && tilted(0.4).abs() > 0.4, "{} {}", tilted(0.4), tilted(-0.4));
+    }
+}
+
+/// Sin balón en las manos: arriba es saltar y abajo, robar o botar.
+#[test]
+fn without_the_ball_a_shake_up_or_down_is_a_swing() {
+    for hz in RATES {
+        for way in [1.0, -1.0] {
+            let p = Take::new(Gesture::Hoop, FLAT).hand(Vec3::Y * way, &[(0.7, 0.0), (0.95, 0.3), (1.05, 0.3), (1.6, 0.0)]).play(hz);
+            assert!(matches!(p.swings()[..], [s] if s.lift == way), "{way} {hz}: {:?}", p.acts);
+        }
+    }
+}
+
+#[test]
+fn the_bow_aims_where_the_phone_points_and_forgives_the_thumb() {
+    let p = good(Gesture::Bow).play(60.0);
+    let c = p.at(1.9);
+    assert!(c.aim.x > 0.4 && c.aim.y > 0.2, "{:?}", c.aim);
+    let [s] = p.throws()[..] else { panic!("{:?}", p.acts) };
+    assert!(s.power == 1.0 && (s.side - c.aim.x).abs() < 0.08 && (s.lift - c.aim.y).abs() < 0.08, "{s:?} {:?}", c.aim);
+    // Soltar enseguida no dispara.
+    let quick = Take { grip: vec![(0.6, true), (0.75, false)], ..good(Gesture::Bow) }.play(60.0);
+    assert!(quick.throws().is_empty() && quick.acts.iter().any(|a| a.1 == Act::Drop));
+}
+
+#[test]
+fn the_blade_cuts_thrusts_and_blocks() {
+    for hz in RATES {
+        let cut = good(Gesture::Blade).play(hz);
+        assert!(matches!(cut.swings()[..], [s] if s.side < -0.3 && s.lift < -0.3), "{hz}: {:?}", cut.acts);
+        let thrust = Take::new(Gesture::Blade, FLAT).hand(Vec3::NEG_Z, &[(0.6, 0.0), (0.85, 0.45), (1.4, 0.0)]).play(hz);
+        assert!(matches!(thrust.swings()[..], [s] if s.side.abs() < 0.35 && s.lift.abs() < 0.35 && s.power > 0.45), "{hz}: {:?}", thrust.acts);
+        let block = good(Gesture::Blade).grip(0.5, 2.5).play(hz);
+        assert!(block.swings().is_empty(), "{hz}: {:?}", block.acts);
+    }
+    // La hoja copia el móvil: de pie, hacia arriba.
+    let up = Take::new(Gesture::Blade, stand()).turn(Vec3::X, &[(1.0, 0.0)]).play(60.0).at(1.0).blade * Vec3::NEG_Z;
+    assert!(up.y > 0.98, "{up}");
+}
+
+/// Un golpe largo, un putt y arrepentirse a medias; de cara a la tele o de lado.
+#[test]
+fn golf_counts_the_backswing_and_the_way_down() {
+    for hz in RATES {
+        for axis in [Vec3::X, Vec3::Z, Vec3::NEG_Z] {
+            let swing = |keys: &[(f32, f32)]| Take::new(Gesture::Golf, hang()).turn(axis, keys).play(hz);
+            let full = swing(&[(0.8, 0.0), (1.6, -1.7), (1.7, -1.7), (2.15, 1.4), (2.6, 1.4), (3.6, 0.0)]);
+            let [s] = full.swings()[..] else { panic!("{axis} {hz}: {:?}", full.acts) };
+            assert!(s.power > 0.85 && s.side.abs() < 0.2, "{axis} {hz}: {s:?}");
+            assert!(full.at(1.65).draw > 0.9 && full.at(0.7).draw < 0.1);
+            let putt = swing(&[(0.8, 0.0), (1.3, -0.35), (1.4, -0.35), (1.8, 0.35), (2.6, 0.0)]);
+            let [p] = putt.swings()[..] else { panic!("putt {axis} {hz}: {:?}", putt.acts) };
+            assert!((0.05..0.45).contains(&p.power), "{axis} {hz}: {p:?}");
+            let nothing = swing(&[(0.8, 0.0), (1.5, -1.0), (1.8, -1.0), (3.8, 0.0)]);
+            assert!(nothing.swings().is_empty(), "{axis} {hz}: {:?}", nothing.acts);
+        }
+    }
+}
+
+#[test]
+fn punches_need_no_turn_and_go_where_the_fist_goes() {
+    for hz in RATES {
+        let jab = good(Gesture::Punch).play(hz);
+        assert!(matches!(jab.swings()[..], [s] if s.side.abs() < 0.35 && s.power > 0.45), "{hz}: {:?}", jab.acts);
+        // Uno-dos rápido con el mismo brazo.
+        let two = Take::new(Gesture::Punch, stand()).hand(Vec3::NEG_Z, &[(0.6, 0.0), (0.85, 0.48), (1.2, 0.0), (1.3, 0.0), (1.55, 0.48), (1.95, 0.0)]).play(hz);
+        assert_eq!(two.swings().len(), 2, "{hz}: {:?}", two.acts);
+        let hook = |way: f32| {
+            let p = Take::new(Gesture::Punch, FLAT).turn(Vec3::Y, &[(0.6, 0.0), (0.95, -0.7 * way), (1.2, 0.9 * way), (1.9, 0.0)]).play(hz);
+            let [s] = p.swings()[..] else { panic!("{way} {hz}: {:?}", p.acts) };
+            s.side
+        };
+        assert!(hook(1.0) < -0.5 && hook(-1.0) > 0.5, "{hz}: {} {}", hook(1.0), hook(-1.0));
+        let guard = good(Gesture::Punch).grip(0.5, 1.6).play(hz);
+        assert!(guard.swings().is_empty(), "{hz}: {:?}", guard.acts);
+    }
+}
+
+/// Remar: alternas o dos seguidas por el mismo lado.
+#[test]
+fn paddling_works_on_either_side() {
+    for hz in RATES {
+        for hold in [FLAT, stand()] {
+            let row = |keys: &[(f32, f32)]| Take::new(Gesture::Canoe, hold).turn(Vec3::NEG_Z, keys).play(hz).sides();
+            assert_eq!(row(&[(0.6, 0.0), (1.0, 0.5), (1.5, -0.5), (2.0, 0.5), (2.5, -0.5), (2.9, 0.0)]), "DIDI", "{hz}");
+            assert_eq!(row(&[(0.6, 0.0), (0.9, 0.5), (1.2, 0.0), (1.5, 0.5), (1.8, 0.0), (2.1, -0.5), (2.5, 0.0)]), "DDI", "{hz}");
+        }
+    }
+}
+
+/// Pedalear mientras se gira: las pedaladas siguen y el manillar se nota.
+#[test]
+fn pedalling_goes_on_while_steering() {
+    for hz in RATES {
+        let mut keys = vec![(0.6, 0.0)];
+        keys.extend((0..14).map(|k| (0.85 + 0.27 * k as f32, 0.35 + if k % 2 == 0 { 0.28 } else { -0.28 })));
+        let p = Take::new(Gesture::Pedal, FLAT).turn(Vec3::NEG_Z, &keys).play(hz);
+        let sides = p.sides();
+        assert!(sides.len() >= 12 && !sides.contains("DD") && !sides.contains("II"), "{hz}: {sides}");
+        assert!(p.at(4.2).wheel > 0.4, "{hz}: {}", p.at(4.2).wheel);
+        assert!(good(Gesture::Pedal).play(hz).at(2.3).wheel.abs() < 0.3);
+    }
+}
+
+#[test]
+fn leaning_works_flat_upright_and_sideways() {
+    for hold in [FLAT, stand(), Quat::from_rotation_x(0.7), across(), stand() * Quat::from_rotation_y(-FRAC_PI_2)] {
+        for g in [Gesture::Board, Gesture::FlyBody, Gesture::FlyPlane] {
+            let lean = |axis: Vec3| Take::new(g, hold).turn(axis, &[(0.7, 0.0), (1.2, 0.45), (2.0, 0.45)]).play(60.0).at(1.8).lean;
+            let (right, left, ahead, back) = (lean(Vec3::NEG_Z), lean(Vec3::Z), lean(Vec3::NEG_X), lean(Vec3::X));
+            assert!(right.x > 0.5 && left.x < -0.5 && right.y.abs() < 0.3, "{hold} {g:?}: {right} {left}");
+            assert!(ahead.y > 0.5 && back.y < -0.5 && ahead.x.abs() < 0.2, "{hold} {g:?}: {ahead} {back}");
+        }
+    }
+}
+
+#[test]
+fn the_wheel_turns_with_either_side_up() {
+    for side in [-1.0, 1.0] {
+        let still = stand() * Quat::from_rotation_y(side * FRAC_PI_2);
+        assert!(wheel(still, true, 0.0).abs() < 0.02);
+        let right = Quat::from_rotation_z(-25f32.to_radians()) * still;
+        assert!((wheel(right, true, 0.0) - 0.5).abs() < 0.05, "{}", wheel(right, true, 0.0));
+        let p = Take::new(Gesture::Handlebar, still).turn(Vec3::NEG_Z, &[(0.7, 0.0), (1.1, 0.5), (2.0, 0.5)]).play(60.0);
+        assert!(p.at(1.8).wheel > 0.4 && p.at(0.6).wheel.abs() < 0.05, "{side}: {}", p.at(1.8).wheel);
+    }
+    let flat = Take::new(Gesture::Handlebar, FLAT).turn(Vec3::NEG_Z, &[(0.7, 0.0), (1.1, 0.5), (2.0, 0.5)]).play(60.0);
+    assert!(flat.at(1.8).wheel > 0.4);
+}
+
+#[test]
+fn centring_removes_the_compass_heading() {
+    let p = Take { compass: 1.3, ..Take::new(Gesture::Bow, FLAT) }.turn(Vec3::NEG_Y, &[(0.7, 0.0), (1.0, 0.2), (1.6, 0.2)]).play(60.0);
+    let aim = p.at(1.5).aim;
+    assert!(aim.x > 0.3 && aim.y.abs() < 0.1 && p.at(0.6).aim.length() < 0.08, "{aim} {}", p.at(0.6).aim);
+}
+
+/// Mientras el dedo está en una palanca, los sensores no la pisan; al soltarla, vuelven.
+#[test]
+fn the_finger_wins_while_it_is_down() {
+    let trace = good(Gesture::FlyPlane).record(60.0);
+    let (mut t, mut c, mut out) = (Tracker::default(), Control::default(), vec![]);
+    for (k, m) in trace.samples.iter().enumerate() {
+        if k == 80 {
+            t.finger(true);
+            touch::stick(Vec2::new(0.0, 1.0), &mut c);
+        }
+        let s = Sample::from_phone(m, |s| t.clock(s)).unwrap();
+        t.feed(s, Some(Gesture::FlyPlane), 1.0, &mut c, &mut out);
+        if k == 85 {
+            assert_eq!(c.lean, Vec2::Y);
+            t.finger(false);
+        }
+    }
+    assert!(c.lean.x < -0.4);
+}
+
+/// Un lote perdido, un reloj que retrocede, basura o muestras repetidas no rompen nada.
+#[test]
+fn gaps_rubbish_and_odd_clocks_are_survived() {
+    let good = good(Gesture::Racket).record(60.0);
+    let count = |samples: Vec<[f64; 11]>| play(&Trace { samples, events: vec![], ..good.clone() }, 1.0).swings().len();
+    let shift = |by: f64| good.samples.iter().map(move |m| { let mut m = *m; m[0] += by; m });
+    assert_eq!(count(good.samples.iter().flat_map(|m| [*m, *m]).collect()), 1, "repetidas");
+    assert_eq!(count(shift(0.0).chain(shift(-3000.0)).collect()), 2, "otro reloj");
+    assert_eq!(count(shift(0.0).chain(shift(700.0)).chain(shift(5000.0)).chain(shift(1.8e9)).collect()), 4, "horas después");
+    let holes = good.samples.iter().enumerate().filter(|(k, _)| !(20..45).contains(k)).map(|(_, m)| *m);
+    assert_eq!(count(holes.collect()), 1, "hueco antes del golpe");
+    let odd = [[f64::NAN; 11], [f64::INFINITY; 11], [0.0; 11], [1e300; 11], [-1.0; 11]];
+    let mixed: Vec<_> = good.samples.iter().enumerate().flat_map(|(k, m)| [*m, odd[k % 5]]).collect();
+    let p = play(&Trace { samples: mixed, ..good.clone() }, 1.0);
+    assert!(p.controls.iter().all(|(_, c)| c.blade.is_finite() && c.aim.is_finite() && c.lean.is_finite() && c.wheel.is_finite()));
+}
+
+/// Frecuencia por el reloj del móvil y retraso por encima del envío más rápido.
+#[test]
+fn the_signal_is_measured() {
+    for hz in RATES {
+        let (mut t, mut c, mut out) = (Tracker::default(), Control::default(), vec![]);
+        for m in good(Gesture::Racket).record(hz).samples {
+            let s = Sample::from_phone(&m, |s| t.clock(s)).unwrap();
+            t.feed(s, None, 1.0, &mut c, &mut out);
+            t.tick(1.0 / hz);
+        }
+        assert!((t.signal.rate / hz - 1.0).abs() < 0.03 && (t.signal.arrivals / hz - 1.0).abs() < 0.06, "{hz}: {:?}", t.signal);
+        t.tick(1.5);
+        assert_eq!(t.signal.rate, 0.0);
+    }
+    let mut t = Tracker { signal: Signal { rtt: Some(0.02), ..default() }, ..default() };
+    for k in 0..100 {
+        let (at, late) = (k as f64 / 20.0, if k == 99 { 0.08 } else { 0.0 });
+        t.arrive(900.0 + at, at + late, at + late);
+    }
+    assert!((t.signal.delay - 0.09).abs() < 0.004, "{}", t.signal.delay);
+}
+
+/// De los ejes del navegador a los de la escena, ida y vuelta.
+#[test]
+fn phone_axes_become_scene_axes() {
+    // Plano, el borde superior a la tele: x derecha, y hacia la tele, z arriba.
+    let m = [1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    let s = Sample::from_phone(&m, |t| t as f32).unwrap();
+    assert_eq!((s.q, s.spin, s.accel), (Quat::IDENTITY, Vec3::new(1.0, 3.0, -2.0), Vec3::new(4.0, 6.0, -5.0)));
+    assert_eq!(s.to_phone(), m);
+    // `beta` = 90° (giro en su x) lo pone de pie; `alpha` (en su z) lo gira hacia la izquierda.
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let turned = |x, y, z| Sample::from_phone(&[1.0, x, y, z, h, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], |_| 0.0).unwrap().q * Vec3::NEG_Z;
+    assert!(turned(h, 0.0, 0.0).distance(Vec3::Y) < 1e-3);
+    assert!(turned(0.0, 0.0, h).distance(Vec3::NEG_X) < 1e-3);
+}
+
+// ---------------------------------------------------------------- trazas en archivo
+
+fn folder() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/traces")
+}
+
+/// Cada traza de `tests/traces` da el gesto de su etiqueta. Basta con dejar ahí el archivo.
+#[test]
+fn recorded_traces_give_their_gesture() {
+    let mut seen = 0;
+    let mut bad = vec![];
+    for path in std::fs::read_dir(folder()).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "json")) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let trace: Trace = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((trace.formato.as_str(), trace.version), (FORMAT, 1), "{name}");
+        assert!(trace.samples.len() > 10, "{name}: vacía");
+        if let Err(e) = check(&trace, &play(&trace, 1.0)) {
+            bad.push(format!("{name}: {e}"));
+        }
+        seen += 1;
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(seen >= Gesture::ALL.len());
+}
+
+/// Vuelve a escribir las trazas de ejemplo: `cargo test write_synthetic_traces -- --ignored`.
+#[test]
+#[ignore = "escribe en tests/traces"]
+fn write_synthetic_traces() {
+    std::fs::create_dir_all(folder()).unwrap();
+    let write = |name: String, trace: Trace| std::fs::write(folder().join(name), serde_json::to_string(&trace).unwrap() + "\n").unwrap();
+    for g in Gesture::ALL {
+        let label = serde_json::to_value(g).unwrap().as_str().unwrap().to_string();
+        write(format!("sintetica-{label}.json"), Trace { times: times(g), ..good(g).record(60.0) });
+    }
+    let idle = Take { tremor: 0.015, ..Take::new(Gesture::Racket, FLAT) }.turn(Vec3::X, &[(0.8, 0.0), (2.2, 0.5), (3.8, 0.0)]);
+    write("sintetica-nada-racket.json".into(), Trace { none: true, ..idle.record(60.0) });
+}

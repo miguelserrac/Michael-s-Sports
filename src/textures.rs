@@ -49,8 +49,42 @@ pub enum Tex {
     Concrete,
     /// Terciopelo con pliegues, para telones y alfombras.
     Velvet,
-    /// Luz propia del color del vértice: bombillas, ventanas, neones.
+    /// Luz propia del color del vértice: bombillas, neones, pantallas. Siempre encendida.
     Lamp,
+    /// Tablones de arce barnizados, a lo largo de Y: la pista de bolos. Tiene un reflejo suave.
+    Varnish,
+    /// Resina de pista de tenis o baloncesto: lisa, con su grano. El color lo pone el vértice.
+    Court,
+    /// Tierra batida, ya con su color.
+    Clay,
+    /// Lona de ring, con la trama y alguna rozadura.
+    Canvas,
+    /// Césped segado a franjas anchas, ya con su color.
+    Lawn,
+    /// Green de golf: hierba cortísima en damero fino.
+    Green,
+    /// Arena rastrillada de búnker.
+    Bunker,
+    /// Asfalto con su gravilla. Las líneas van aparte, con `Plain`.
+    Asphalt,
+    /// Adoquín de paseo marítimo, en ondas de dos tonos.
+    Paving,
+    /// Tela de lino, para toldos, velas y cojines.
+    Linen,
+    /// Cuero con poro y arrugas: guantes, balones, pelotas de béisbol.
+    Leather,
+    /// Malla de red: solo hilos. Úsala con `Mats::net`, que recorta los huecos.
+    Net,
+    /// Madera de muelle, oscura y mojada.
+    WetWood,
+    /// Tejas curvas, ya con su color.
+    Roof,
+    /// Paja de sombrilla y de chiringuito.
+    Thatch,
+    /// Cristal de ventana: azulado de día y encendido de noche.
+    Window,
+    /// Farola, farolillo o faro: apagado de día y con la luz del vértice de noche.
+    Dusk,
     /// Sin capa: el color sale de la textura propia del material (caras, casillas).
     Own,
 }
@@ -69,11 +103,14 @@ pub struct Finish {
 }
 
 impl Tex {
-    pub const LAYERS: [Tex; 26] = [
+    pub const LAYERS: [Tex; 43] = [
         Tex::Plain, Tex::Grass, Tex::Rock, Tex::Sand, Tex::Wood, Tex::Bark, Tex::Leaf,
         Tex::Skin, Tex::Cloth, Tex::Hair, Tex::Basalt, Tex::Lava, Tex::Masonry, Tex::Water,
         Tex::Snow, Tex::Ice, Tex::Brick, Tex::Metal, Tex::Stripes, Tex::Tiles, Tex::Cobble, Tex::Parquet, Tex::Gingham,
         Tex::Concrete, Tex::Velvet, Tex::Lamp,
+        // El sombreador conoce algunas por su número: las nuevas, siempre al final.
+        Tex::Varnish, Tex::Court, Tex::Clay, Tex::Canvas, Tex::Lawn, Tex::Green, Tex::Bunker, Tex::Asphalt, Tex::Paving,
+        Tex::Linen, Tex::Leather, Tex::Net, Tex::WetWood, Tex::Roof, Tex::Thatch, Tex::Window, Tex::Dusk,
     ];
 
     pub fn layer(self) -> f32 {
@@ -109,6 +146,23 @@ impl Tex {
             Tex::Concrete => f(0.95, 0.10, 0.6, 0.0, 0.2),
             Tex::Velvet => f(0.96, 0.06, 0.5, 0.0, 0.6),
             Tex::Lamp => f(0.90, 0.05, 0.0, 1.35, 0.5),
+            Tex::Varnish => f(0.38, 0.34, 0.06, 0.0, 0.9),
+            Tex::Court => f(0.88, 0.14, 0.25, 0.0, 0.5),
+            Tex::Clay => f(0.95, 0.08, 0.5, 0.0, 0.35),
+            Tex::Canvas => f(0.93, 0.10, 0.2, 0.0, 0.5),
+            Tex::Lawn => f(0.94, 0.12, 0.35, 0.0, 0.125),
+            Tex::Green => f(0.93, 0.12, 0.2, 0.0, 0.25),
+            Tex::Bunker => f(0.94, 0.10, 0.7, 0.0, 0.5),
+            Tex::Asphalt => f(0.93, 0.12, 0.5, 0.0, 0.4),
+            Tex::Paving => f(0.90, 0.13, 0.7, 0.0, 0.25),
+            Tex::Linen => f(0.94, 0.08, 0.25, 0.0, 1.0),
+            Tex::Leather => f(0.78, 0.18, 0.5, 0.0, 2.5),
+            Tex::Net => f(0.90, 0.10, 0.3, 0.0, 1.0),
+            Tex::WetWood => f(0.74, 0.20, 0.8, 0.0, 0.5),
+            Tex::Roof => f(0.92, 0.12, 1.2, 0.0, 0.5),
+            Tex::Thatch => f(0.96, 0.08, 1.0, 0.0, 0.8),
+            Tex::Window => f(0.74, 0.20, 0.0, 1.5, 0.5),
+            Tex::Dusk => f(0.86, 0.12, 0.0, 1.9, 0.5),
         }
     }
 }
@@ -419,7 +473,128 @@ fn texel(t: Tex, uv: Vec2) -> (Vec3, f32) {
             let pile = noise(uv, 160, 160, 241);
             (Vec3::splat(0.6 + 0.34 * fold + 0.08 * pile), 0.85 * fold + 0.15 * pile)
         }
-        Tex::Lamp => (Vec3::splat(0.97 + 0.03 * noise(uv, 8, 8, 251)), 0.5),
+        Tex::Lamp | Tex::Dusk => (Vec3::splat(0.97 + 0.03 * noise(uv, 8, 8, 251)), 0.5),
+        Tex::Varnish => {
+            // Tablillas estrechas de arce, cada una con su veta y su largo.
+            let n = 12.0;
+            let k = (uv.x * n).floor();
+            let f = uv.x * n - k;
+            let joint = uv.y * 2.0 + hash(k as i32, 1, 261);
+            let tone = hash(k as i32, (joint.floor() as i32).rem_euclid(2), 262);
+            let ends = step(0.0, 0.004, (joint.fract()).min(1.0 - joint.fract()));
+            let gap = step(0.0, 0.035, f.min(1.0 - f)) * (0.6 + 0.4 * ends);
+            let grain = noise(Vec2::new(uv.x + 0.006 * (uv.y * TAU * 2.0 + k).sin(), uv.y + tone), 160, 7, 263);
+            let ray = noise(uv, 220, 24, 264);
+            let v = (0.86 + 0.13 * tone + 0.12 * (grain - 0.5) + 0.05 * (ray - 0.5)) * (0.72 + 0.28 * gap);
+            (Vec3::new(v, v * 0.975, v * 0.93), 0.6 * gap + 0.2 * grain)
+        }
+        Tex::Court => {
+            let (grit, n) = (noise(uv, 230, 230, 271), fbm(uv, 5, 4, 272));
+            (Vec3::splat(0.88 + 0.07 * n + 0.07 * (grit - 0.5)), 0.7 * grit + 0.3 * n)
+        }
+        Tex::Clay => {
+            let (grit, n) = (noise(uv, 200, 200, 281), fbm(warp(0.15, 283), 5, 5, 282));
+            // Rastros de la estera.
+            let drag = noise(Vec2::new(uv.x, uv.y + 0.01 * (uv.x * TAU).sin()), 6, 120, 284);
+            let c = rgb(0xb4552f).lerp(rgb(0xdc8a55), 0.55 * n + 0.25 * drag + 0.2 * grit);
+            (c, 0.4 * grit + 0.35 * drag + 0.25 * n)
+        }
+        Tex::Canvas => {
+            let weave = 0.5 + 0.25 * (uv.x * TAU * 90.0).sin() + 0.25 * (uv.y * TAU * 90.0).sin();
+            let n = fbm(uv, 4, 4, 291);
+            let scuff = step(0.62, 0.8, fbm(warp(0.3, 293), 6, 4, 292));
+            (Vec3::splat(0.90 + 0.08 * n + 0.03 * weave - 0.09 * scuff), 0.6 * weave + 0.4 * n)
+        }
+        Tex::Lawn | Tex::Green => {
+            let blade = noise(Vec2::new(uv.x, uv.y + 0.01 * (uv.x * TAU * 5.0).sin()), 250, 90, 301);
+            let n = fbm(uv, 7, 4, 302);
+            let band = |x: f32, k: f32| step(-0.12, 0.12, (x * TAU * k).sin());
+            let (c, v) = if t == Tex::Lawn {
+                (rgb(0x4e9a34).lerp(rgb(0x86c651), 0.72 * band(uv.x, 1.0) + 0.28 * n), 0.86 + 0.22 * blade)
+            } else {
+                let check = 0.5 * band(uv.x, 2.0) + 0.5 * band(uv.y, 2.0);
+                (rgb(0x74bf4b).lerp(rgb(0x9bdc68), 0.55 * check + 0.45 * n), 0.93 + 0.1 * blade)
+            };
+            (c * v, 0.7 * blade + 0.3 * n)
+        }
+        Tex::Bunker => {
+            let rake = 0.5 + 0.5 * ((uv.y + 0.012 * (uv.x * TAU * 2.0).sin()) * TAU * 26.0).sin();
+            let grain = noise(uv, 230, 230, 311);
+            (rgb(0xeadba8).lerp(rgb(0xfff6d8), 0.55 * rake + 0.45 * fbm(uv, 5, 3, 312)) * (0.94 + 0.08 * grain), 0.75 * rake + 0.25 * grain)
+        }
+        Tex::Asphalt => {
+            let (d1, d2, id) = cells(uv, 90, 321);
+            let stone = step(0.05, 0.3, d2 - d1);
+            let n = fbm(warp(0.2, 323), 4, 5, 322);
+            let v = 0.27 + 0.10 * id * stone + 0.10 * n;
+            (Vec3::new(v, v * 1.01, v * 1.05), stone * (0.5 + 0.5 * id) * 0.8 + 0.2 * n)
+        }
+        Tex::Paving => {
+            // Losetas pequeñas en hileras que ondulan, claras y arena.
+            let n = 20.0;
+            let wave = Vec2::new(uv.x, uv.y + 0.012 * (uv.x * TAU).sin());
+            let row = (wave.y * n).floor();
+            let x = uv.x * n + 0.5 * (row as i32 & 1) as f32;
+            let f = Vec2::new(x - x.floor(), wave.y * n - row);
+            let e = f.x.min(1.0 - f.x).min(f.y.min(1.0 - f.y));
+            let face = step(0.02, 0.10, e);
+            let tone = hash((x.floor() as i32).rem_euclid(20), (row as i32).rem_euclid(20), 331);
+            let dark = step(0.35, 0.65, 0.5 + 0.5 * ((wave.y * 2.0) * TAU).sin());
+            let c = rgb(0xe2d2b6).lerp(rgb(0xf0e5d0), dark) * (0.86 + 0.16 * tone + 0.08 * (fbm(uv, 20, 3, 332) - 0.5));
+            (rgb(0x9c8a70).lerp(c, face), face * (0.75 + 0.25 * tone))
+        }
+        Tex::Linen => {
+            let (a, b) = ((uv.x * TAU * 70.0).sin(), (uv.y * TAU * 70.0).sin());
+            let thread = 0.5 + 0.25 * a * (0.6 + 0.4 * noise(uv, 40, 120, 341)) + 0.25 * b * (0.6 + 0.4 * noise(uv, 120, 40, 342));
+            (Vec3::splat(0.87 + 0.10 * thread + 0.03 * fbm(uv, 4, 3, 343)), thread)
+        }
+        Tex::Leather => {
+            let (d1, d2, id) = cells(warp(0.06, 351), 34, 352);
+            let pore = step(0.0, 0.22, d2 - d1);
+            let fold = step(0.05, 0.0, (fbm(warp(0.25, 353), 5, 3, 354) - 0.5).abs());
+            let v = 0.80 + 0.12 * pore + 0.06 * id - 0.10 * fold;
+            (Vec3::new(v, v * 0.985, v * 0.96), pore * (0.8 - 0.4 * fold) + 0.1 * id)
+        }
+        Tex::Net => {
+            // Cuadros de cuerda con su nudo; la altura dice dónde hay hilo.
+            let f = (uv * 8.0).fract() - Vec2::splat(0.5);
+            let twist = 0.5 + 0.5 * ((uv.x + uv.y) * TAU * 60.0).sin();
+            let on = f.abs().max_element() > 0.40 || f.abs().min_element() > 0.36;
+            (Vec3::splat(0.84 + 0.14 * twist), if on { 1.0 } else { 0.0 })
+        }
+        Tex::WetWood => {
+            let boards = 3.0;
+            let k = (uv.x * boards).floor();
+            let edge = (uv.x * boards - k - 0.5).abs() * 2.0;
+            let tone = hash(k as i32, 5, 361);
+            let g = noise(Vec2::new(uv.x + 0.016 * (uv.y * TAU + k * 2.3).sin(), uv.y + tone), 60, 4, 362);
+            let puddle = step(0.5, 0.66, fbm(warp(0.2, 364), 4, 4, 363));
+            let gap = step(1.0, 0.90, edge);
+            let v = (0.60 + 0.2 * tone + 0.26 * (g - 0.5)) * (0.35 + 0.65 * gap) * (1.0 - 0.26 * puddle);
+            (Vec3::new(v * 1.04, v * 0.96, v * 0.86), (0.45 + 0.4 * g) * gap * (1.0 - 0.5 * puddle))
+        }
+        Tex::Roof => {
+            let (nx, ny) = (8.0, 6.0);
+            let row = (uv.y * ny).floor();
+            let (fx, fy) = ((uv.x * nx).fract(), uv.y * ny - row);
+            let bump = (fx * std::f32::consts::PI).sin().sqrt();
+            let tone = hash((uv.x * nx) as i32, row as i32, 371);
+            let lip = step(0.0, 0.16, fy);
+            let c = rgb(0xb4532f).lerp(rgb(0xe2895a), 0.6 * tone + 0.4 * fbm(uv, 14, 3, 372));
+            (c * (0.55 + 0.45 * bump) * (0.62 + 0.38 * lip), bump * (0.45 + 0.55 * (1.0 - fy)) * lip)
+        }
+        Tex::Thatch => {
+            let straw = noise(Vec2::new(uv.x + 0.02 * (uv.y * TAU * 2.0).sin(), uv.y), 120, 7, 381);
+            let fine = noise(uv, 230, 14, 382);
+            let layer = (uv.y * 4.0 + 0.12 * noise(uv, 30, 4, 383)).fract();
+            let c = rgb(0xa9813f).lerp(rgb(0xedce84), 0.6 * straw + 0.4 * fine);
+            (c * (0.62 + 0.38 * step(0.0, 0.35, layer)), 0.5 * straw + 0.2 * fine + 0.3 * layer)
+        }
+        Tex::Window => {
+            // Reflejo en diagonal del cielo.
+            let shine = step(0.42, 0.5, (uv.x + uv.y).fract()) * step(0.72, 0.64, (uv.x + uv.y).fract());
+            (Vec3::splat(0.86 + 0.14 * shine), 0.5)
+        }
     }
 }
 
@@ -491,6 +666,42 @@ pub fn atlas() -> Image {
         })
     });
     image(data.clone(), SIDE, Tex::LAYERS.len(), ImageAddressMode::Repeat)
+}
+
+/// Textura de datos con un solo color por punto (sin espacio de color): el suelo de la isla.
+pub fn data_map(data: Vec<u8>, side: usize) -> Image {
+    let mut img = image(with_mips(data, side), side, 1, ImageAddressMode::ClampToEdge);
+    img.texture_descriptor.format = TextureFormat::Rgba8Unorm;
+    img
+}
+
+/// Textura de números con decimales, para alturas y normales.
+pub fn float_map(mut data: Vec<Vec4>, side: usize) -> Image {
+    let (mut bytes, mut n, mut levels) = (vec![], side, 0);
+    loop {
+        bytes.extend(data.iter().flat_map(|v| v.to_array()).flat_map(|v| half_float(v).to_le_bytes()));
+        levels += 1;
+        if n == 1 { break }
+        let half = n / 2;
+        data = (0..half * half).map(|k| {
+            let at = |dx: usize, dy: usize| data[(k / half * 2 + dy) * n + k % half * 2 + dx];
+            (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4.0
+        }).collect();
+        n = half;
+    }
+    let mut img = image(bytes, side, 1, ImageAddressMode::ClampToEdge);
+    img.texture_descriptor.format = TextureFormat::Rgba16Float;
+    img.texture_descriptor.mip_level_count = levels;
+    img
+}
+
+/// Número de 16 bits, redondeado y sin casos raros: aquí todo está entre −1000 y 1000.
+fn half_float(v: f32) -> u16 {
+    let b = v.to_bits();
+    let sign = (b >> 16 & 0x8000) as u16;
+    let e = (b >> 23 & 0xff) as i32 - 112;
+    if e <= 0 { return sign }
+    sign | (((e as u32) << 10 | (b >> 13 & 0x3ff)) + (b >> 12 & 1)) as u16
 }
 
 // ---------------------------------------------------------------- Dibujo con formas
@@ -807,17 +1018,19 @@ mod tests {
     /// Las superficies del día a día son mates: nada de brillo de plástico.
     #[test]
     fn everyday_surfaces_are_matte() {
-        for t in Tex::LAYERS.into_iter().filter(|t| *t != Tex::Water) {
+        for t in Tex::LAYERS.into_iter().filter(|t| ![Tex::Water, Tex::Varnish].contains(t)) {
             let f = t.finish();
             assert!(f.roughness >= 0.72 && f.reflectance <= 0.2, "{t:?} brilla demasiado");
         }
         assert!(Tex::Skin.finish().roughness >= 0.86 && Tex::Cloth.finish().roughness >= 0.94);
     }
 
-    /// Al repetirse no se debe notar la junta.
+    /// Al repetirse no se debe notar la junta. Las tejas no entran: la suya cae justo entre dos
+    /// filas, donde ya hay un escalón.
     #[test]
     fn layers_tile_seamlessly() {
-        for t in [Tex::Grass, Tex::Rock, Tex::Sand, Tex::Bark, Tex::Leaf, Tex::Basalt, Tex::Lava, Tex::Water, Tex::Snow, Tex::Ice, Tex::Metal, Tex::Cobble, Tex::Velvet] {
+        for t in [Tex::Grass, Tex::Rock, Tex::Sand, Tex::Bark, Tex::Leaf, Tex::Basalt, Tex::Lava, Tex::Water, Tex::Snow, Tex::Ice, Tex::Metal, Tex::Cobble, Tex::Velvet,
+            Tex::Varnish, Tex::Court, Tex::Clay, Tex::Canvas, Tex::Lawn, Tex::Green, Tex::Bunker, Tex::Asphalt, Tex::Paving, Tex::Linen, Tex::Leather, Tex::WetWood, Tex::Thatch] {
             let mut jump = 0.0;
             for i in 0..64 {
                 let k = i as f32 / 64.0;
@@ -827,6 +1040,18 @@ mod tests {
             }
             assert!(jump / 128.0 < 0.12, "{t:?}: {}", jump / 128.0);
         }
+    }
+
+    #[test]
+    fn half_floats_keep_heights() {
+        let back = |h: u16| {
+            let (e, m) = ((h >> 10 & 31) as i32, (h & 0x3ff) as f32 / 1024.0);
+            (1.0 + m) * 2f32.powi(e - 15) * if h & 0x8000 != 0 { -1.0 } else { 1.0 }
+        };
+        for v in [1.0f32, -13.7, 0.031, 189.9, -0.5, 64.02] {
+            assert!((back(half_float(v)) - v).abs() < v.abs() * 0.001, "{v}");
+        }
+        assert_eq!(half_float(0.0), 0);
     }
 
     #[test]

@@ -4,10 +4,12 @@
 use super::protocol::{Button, Group, PhoneView};
 use crate::avatar::AvatarLibrary;
 use crate::catalog::Sport;
-use crate::music::Settings;
+use crate::music::{Quality, Settings};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::training::Drill;
+use crate::ui::padtest::TRIES;
+use crate::ui::people::{TABS, record_pages, strongest};
 use crate::ui::{UiAction, UiPrefs, champion_open};
 
 /// Lo que hace falta para saber qué botones hay.
@@ -40,6 +42,12 @@ fn close(label: &str) -> Button {
 
 fn go(s: Screen, id: &str, label: &str) -> Button {
     Button::new(id, label, UiAction::Goto(s))
+}
+
+/// Los botones de la prueba de mando: qué gesto se busca, y volver.
+pub fn tries(prefs: &UiPrefs) -> Vec<Button> {
+    let list = TRIES.iter().enumerate().map(|(k, t)| Button::new(format!("try:{k}"), t.0, UiAction::TryGesture(k as u8)).style("azul").on(prefs.gesture as usize == k));
+    list.chain([back()]).collect()
 }
 
 /// Nombre de cada pantalla, para quien solo mira.
@@ -189,10 +197,11 @@ impl Menu<'_> {
                 ("Entrenamiento".into(), "Retos cortos, con medallas.".into(), groups)
             }
             Screen::Fitness => ("Test de forma".into(), "Mira la tele.".into(), vec![group("", vec![back()])]),
-            Screen::Profile | Screen::Records => {
-                let title = if self.screen == Screen::Records { "Récords" } else { "Perfiles" };
-                (title.into(), "Están en la tele.".into(), vec![group("", vec![Button::new("page:prev", "Anterior", UiAction::Page(-1)).style("azul"), Button::new("page:next", "Siguiente", UiAction::Page(1)).style("azul"), back()])])
+            Screen::Records => {
+                let text = format!("Página {} de {}, en la tele.", self.prefs.page + 1, record_pages());
+                ("Récords".into(), text, vec![group("", self.pages("Anterior", "Siguiente")), group("", vec![back()])])
             }
+            Screen::Profile => self.profile(),
             Screen::Options => {
                 let mut groups = vec![group("", vec![self.music(), self.qr(), go(Screen::PadTest, "padtest", "Prueba de mando").style("verde"), self.volume()])];
                 for i in (0..MAX_PLAYERS).filter(|i| self.seats.human(*i)) {
@@ -202,10 +211,11 @@ impl Menu<'_> {
                     let b = [(-1, "−"), (1, "+")].map(|(by, t)| Button::new(format!("sense:{i}:{by}"), t, UiAction::Sensitivity(i, by)).style("azul").off(if by < 0 { v <= lo } else { v >= hi }));
                     groups.push(group(format!("Sensibilidad de {}: {} %", s.name, (v * 100.0).round()), b.into()));
                 }
-                groups.push(group("", vec![back()]));
+                groups.push(group("Calidad de la imagen", Quality::ALL.map(|q| Button::new(format!("quality:{q:?}"), q.label(), UiAction::SetQuality(q)).style("azul").on(self.settings.quality == q)).into()));
+                groups.push(group("", vec![go(Screen::Studio, "studio", "Estudio en la tele").style("morado"), back()]));
                 ("Opciones".into(), "Si no nota tus golpes, sube la sensibilidad.".into(), groups)
             }
-            Screen::PadTest => ("Prueba de mando".into(), "Mira la tele.".into(), vec![group("", vec![back()])]),
+            Screen::PadTest => ("Prueba de mando".into(), "Mira la tele.".into(), vec![group("Qué gesto", tries(self.prefs))]),
             Screen::Studio => (
                 "Estudio de Avatares".into(),
                 "Muévete con la cruceta o edita el tuyo aquí mismo.".into(),
@@ -214,6 +224,32 @@ impl Menu<'_> {
             // En partida las vistas las escriben los deportes.
             Screen::Match => ("¡A jugar!".into(), "Mira la pantalla".into(), vec![]),
         }
+    }
+
+    fn pages(&self, prev: &str, next: &str) -> Vec<Button> {
+        vec![Button::new("page:prev", prev, UiAction::Page(-1)).style("azul"), Button::new("page:next", next, UiAction::Page(1)).style("azul")]
+    }
+
+    /// Los perfiles se ven en la tele; desde aquí se elige de quién, qué pestaña y qué deporte.
+    fn profile(&self) -> (String, String, Vec<Group>) {
+        let people: Vec<usize> = (0..MAX_PLAYERS).filter(|i| self.seats.human(*i)).collect();
+        let who = &self.seats.0[people[self.prefs.page % people.len()]].spec;
+        let sport = self.prefs.sport.unwrap_or_else(|| self.progress.and_then(|p| p.of(&who.id)).map_or(Sport::Bowling, strongest));
+        let mut groups = vec![group("", TABS.iter().enumerate().map(|(k, t)| Button::new(format!("tab:{k}"), t.0, UiAction::Tab(k as u8)).style("azul").on(self.prefs.tab as usize == k)).collect())];
+        if people.len() > 1 {
+            groups.push(group("De quién", self.pages("El anterior", "El siguiente")));
+        }
+        if self.prefs.tab == 1 {
+            let list = sport.def().activities.iter().enumerate().map(|(k, a)| Button::new(format!("show:{}", a.slug), a.title, UiAction::ShowActivity(k)).style("azul").on(self.prefs.activity == k));
+            groups.push(group(format!("Insignias de {}", sport.def().title), list.collect()));
+        }
+        if self.prefs.tab < 2 {
+            groups.push(group("Deporte", Sport::ALL.map(|s| Button::new(format!("sport:{}", s.def().slug), s.def().title, UiAction::ShowSport(s)).style("coral").on(sport == s)).into()));
+        } else {
+            groups.push(group("", vec![go(Screen::Fitness, "fitness", "Hacer el test").style("grande")]));
+        }
+        groups.push(group("", vec![back()]));
+        (format!("Perfil de {}", who.name), "Mira la tele.".into(), groups)
     }
 
     fn setup(&self) -> (String, String, Vec<Group>) {
@@ -289,7 +325,10 @@ mod tests {
         has(&t, &["option:0", "option:2", "level:Hard"]);
         assert!(!t.iter().any(|b| b.starts_with("players:")), "en dobles son siempre cuatro");
         assert_eq!(ids(Screen::Training, None, &l).len(), 16);
-        has(&ids(Screen::Options, None, &l), &["music", "padtest", "sense:0:1", "sense:0:-1", "back"]);
+        has(&ids(Screen::Options, None, &l), &["music", "padtest", "sense:0:1", "sense:0:-1", "quality:High", "studio", "back"]);
+        has(&ids(Screen::Profile, None, &l), &["tab:0", "tab:2", "sport:golf", "back"]);
+        has(&ids(Screen::Records, None, &l), &["page:prev", "page:next"]);
+        has(&ids(Screen::PadTest, None, &l), &["try:0", "try:2", "back"]);
         for s in [Screen::Records, Screen::Profile, Screen::Studio] {
             has(&ids(s, None, &l), &["back"]);
         }

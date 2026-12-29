@@ -78,7 +78,11 @@ impl Studio {
 
     fn frames(&mut self, n: usize, on: bool) {
         for _ in 0..n {
-            self.app.world_mut().run_system_once(move |mut q: Query<&mut Camera, Without<Off>>| q.iter_mut().filter(|c| c.order >= 0).for_each(|mut c| c.is_active = on)).unwrap();
+            self.app.world_mut().run_system_once(move |mut q: Query<(&mut Camera, Has<MainCamera>), Without<Off>>, views: Res<crate::play::views::Views>| {
+                // Con la pantalla dividida, la principal solo trabaja si le toca un hueco.
+                let rests = views.on() && views.count() != 3;
+                q.iter_mut().filter(|(c, _)| c.order >= 0).for_each(|(mut c, main)| c.is_active = on && !(main && rests))
+            }).unwrap();
             self.app.update();
         }
     }
@@ -192,10 +196,108 @@ fn avatars(s: &mut Studio) {
 fn shots() {
     let mut s = Studio::new();
     s.run(0.5);
+    island(&mut s);
     avatars(&mut s);
     posters(&mut s);
     menus(&mut s);
+    views(&mut s);
+    pieces(&mut s);
+    finales(&mut s);
     activities(&mut s);
+}
+
+/// `hud-0` a `hud-2`: las piezas del marcador; `hud-split-2` a `-4`, con la pantalla partida.
+fn pieces(s: &mut Studio) {
+    let sets = [("hud-0", 8, 0), ("hud-1", 4, 0), ("hud-2", 5, 0), ("hud-split-2", 4, 2), ("hud-split-3", 8, 3), ("hud-split-4", 8, 4)];
+    for (k, (name, players, split)) in sets.into_iter().enumerate() {
+        if !s.wants(name) {
+            continue;
+        }
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::TenFrames);
+        s.app.world_mut().resource_mut::<Lobby>().players = players;
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        s.run(4.5);
+        s.app
+            .world_mut()
+            .run_system_once(move |mut cams: crate::play::Cameras, mut hud: ResMut<crate::play::hud::Hud>| {
+                let people: Vec<usize> = (0..split).collect();
+                if split > 1 {
+                    cams.split(&people);
+                    for i in cams.owners() {
+                        cams.rig(i).cut_to(Vec3::new(i as f32 - 1.5, 2.2, 5.0), Vec3::new(0.0, 1.0, 0.0), 0.8);
+                    }
+                }
+                crate::play::hud::samples(&mut hud, k.min(3), &people);
+            })
+            .unwrap();
+        s.run(0.8);
+        s.snap(name);
+        s.act(UiAction::ExitToMenu);
+        s.run(0.3);
+    }
+}
+
+/// `views-2`, `views-3` y `views-4`: la pantalla dividida, con la escena de la primera actividad.
+fn views(s: &mut Studio) {
+    for n in 2..=4usize {
+        let name = format!("views-{n}");
+        if !s.wants(&name) {
+            continue;
+        }
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::TenFrames);
+        s.app.world_mut().resource_mut::<Lobby>().players = 4;
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        s.run(4.0);
+        s.app
+            .world_mut()
+            .run_system_once(move |mut cams: crate::play::Cameras| {
+                cams.split(&(0..n).collect::<Vec<_>>());
+                for i in cams.owners() {
+                    let a = i as f32 * 1.3;
+                    cams.rig(i).cut_to(Vec3::new(a.sin() * 5.0, 2.2, 1.0 + a.cos() * 5.0), Vec3::new(0.0, 1.0, 0.0), 0.8);
+                }
+            })
+            .unwrap();
+        s.run(0.5);
+        s.snap(&name);
+        s.act(UiAction::ExitToMenu);
+        s.run(0.3);
+    }
+}
+
+/// Vistas de la isla, sin interfaz: `isla-<nombre>`, y con `TIME=1` o `TIME=2`, al atardecer o de
+/// noche (`isla-<nombre>-1`…).
+fn island(s: &mut Studio) {
+    use crate::island::{self, views::VIEWS};
+    let time = std::env::var("TIME").ok().and_then(|t| t.parse::<usize>().ok()).unwrap_or(0) % 3;
+    if !VIEWS.iter().any(|v| s.wants(&format!("isla-{}", v.name))) || s.only.is_none() {
+        return;
+    }
+    s.act(UiAction::Goto(Screen::Title));
+    s.run(0.2);
+    let world = s.app.world_mut();
+    let ui: Vec<Entity> = world.query_filtered::<Entity, (With<Node>, Without<ChildOf>)>().iter(world).collect();
+    ui.into_iter().for_each(|e| { world.despawn(e); });
+    let actors: Vec<Entity> = world.query_filtered::<Entity, With<crate::ui::scenery::SceneRoot>>().iter(world).collect();
+    actors.into_iter().for_each(|e| { world.despawn(e); });
+    world.resource_mut::<crate::ui::scenery::Backdrop>().off = true;
+    for v in VIEWS {
+        let name = format!("isla-{}", v.name);
+        if !s.wants(&name) {
+            continue;
+        }
+        let world = s.app.world_mut();
+        world.resource_mut::<crate::sky::Mood>().cut(Daytime::ALL[time].look());
+        match v.at {
+            Some(sport) => island::settle(world, Some(sport)),
+            None => island::settle(world, None),
+        }
+        world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(v.eye.into(), v.look.into(), v.fov);
+        s.run(0.3);
+        s.snap(&if time == 0 { name } else { format!("{name}-{time}") });
+    }
 }
 
 /// Las fotos de las tarjetas, en grande: `card-<slug>`.
@@ -209,6 +311,63 @@ fn posters(s: &mut Studio) {
     }
 }
 
+fn var_number(name: &str) -> Option<usize> {
+    std::env::var(name).ok()?.parse().ok()
+}
+
+/// Unos meses de partidas inventadas, para ver llenos los perfiles y los récords.
+fn history(world: &mut World) {
+    use crate::catalog::Sport;
+    use crate::progress::{Best, Fit, Progress, Records};
+    let who: Vec<AvatarSpec> = world.resource::<Seats>().0.iter().take(3).map(|s| s.spec.clone()).collect();
+    let day = 86_400;
+    let start = 1_790_000_000;
+    let mut progress = world.resource_mut::<Progress>();
+    for (k, spec) in who.iter().enumerate() {
+        let me = progress.profiles.entry(spec.id.clone()).or_default();
+        (me.played, me.won) = (64 - 20 * k as u32, 31 - 9 * k as u32);
+        for (j, s) in Sport::ALL.into_iter().enumerate().filter(|(j, _)| (j + k) % 4 != 3) {
+            let top = 260.0 + ((j * 397 + k * 211) % 1700) as f32;
+            let line = (1..=14).map(|n| top * (n as f32 / 14.0).powf(0.6) + if n % 4 == 0 { -60.0 } else { 0.0 }).collect();
+            me.skill.insert(s.def().slug.into(), line);
+            for a in s.def().activities {
+                me.bests.insert(a.slug.into(), (7.0 + j as f32 * 3.0, start + j as u64 * day));
+                (0..5).filter(|b| (b + j + k) % 3 == 0).for_each(|b| { me.badges.push(format!("{}/{b}", a.slug)); });
+            }
+        }
+        for (j, d) in crate::training::Drill::ALL.into_iter().enumerate() {
+            me.medals.insert(d.info().slug.into(), (j % 5) as u8);
+        }
+        me.fitness = (0..6).map(|n| Fit { when: start + n * 9 * day, balance: 40.0 + 7.0 * n as f32, speed: 62.0 + 3.0 * n as f32, stamina: 55.0 + if n % 2 == 0 { 9.0 } else { 0.0 } }).collect();
+    }
+    let mut records = world.resource_mut::<Records>();
+    for (j, id) in ActivityId::ALL.into_iter().enumerate().filter(|(j, _)| j % 4 != 2) {
+        let a = &who[j % who.len()];
+        records.marks.insert(id.spec().slug.into(), Best { name: a.name.clone(), value: 12.0 + 17.0 * j as f32, when: start + j as u64 * day, avatar: a.id.clone() });
+    }
+}
+
+/// Los móviles de la sala se mueven y dan un golpe.
+fn waving(s: &mut Studio) {
+    use crate::motion::{Act, Move, Sample, Swing, Trackers};
+    let n = s.app.world().resource::<Seats>().online();
+    for step in 0..12 {
+        s.app.world_mut().run_system_once(move |mut trackers: ResMut<Trackers>, mut controls: ResMut<crate::motion::Controls>| {
+            for i in 0..n.saturating_sub(1).max(1) {
+                let q = Quat::from_euler(EulerRot::YXZ, 0.5 * i as f32 - 0.4, 0.15 * i as f32 + 0.02 * step as f32, 0.7 - 0.5 * i as f32);
+                let m = Sample { t: step as f32 / 60.0, q, spin: vec3(3.0, 1.5, i as f32), accel: vec3(2.0, 5.0, 1.0) };
+                if step == 2 { trackers.0[i].center() }
+                trackers.0[i].feed(m, None, 1.0, &mut controls.0[i], &mut vec![]);
+            }
+        }).unwrap();
+        s.run(0.05);
+    }
+    // Las fotos tardan: que no parezca que se han callado.
+    s.app.world_mut().resource_mut::<Trackers>().0.iter_mut().take(n.saturating_sub(1).max(1)).for_each(|t| t.signal.quiet = Some(-60.0));
+    s.app.world_mut().write_message(Move { seat: 0, act: Act::Swing(Swing::new(0.92).side(-0.8)) });
+    s.run(0.3);
+}
+
 /// `menu-<pantalla>` y `win-<ventana>`.
 fn menus(s: &mut Studio) {
     let join = |s: &mut Studio, n: u64| {
@@ -219,13 +378,28 @@ fn menus(s: &mut Studio) {
         ("title", Screen::Title), ("room", Screen::Room), ("avatars", Screen::Avatars), ("sports", Screen::Sports), ("activities", Screen::Activities), ("setup", Screen::Setup),
         ("training", Screen::Training), ("fitness", Screen::Fitness), ("profile", Screen::Profile), ("records", Screen::Records), ("options", Screen::Options), ("padtest", Screen::PadTest), ("studio", Screen::Studio),
     ];
-    join(s, 3);
+    join(s, var_number("PHONES").unwrap_or(3) as u64);
+    history(s.app.world_mut());
     for (name, screen) in screens {
         let name = format!("menu-{name}");
         if s.wants(&name) {
             s.act(UiAction::Goto(screen));
             // Las miniaturas del menú se fotografían de una en una.
             s.run(if screen == Screen::Sports { 8.0 } else { 3.0 });
+            if screen == Screen::PadTest || screen == Screen::Room {
+                waving(s);
+            }
+            s.snap(&name);
+        }
+    }
+    // Cada pestaña de los perfiles y las segundas páginas.
+    for (name, screen, act) in [("showcase", Screen::Profile, UiAction::Tab(1)), ("shape", Screen::Profile, UiAction::Tab(2)), ("records2", Screen::Records, UiAction::Page(1))] {
+        let name = format!("menu-{name}");
+        if s.wants(&name) {
+            s.act(UiAction::Goto(Screen::Sports));
+            s.act(UiAction::Goto(screen));
+            s.act(act);
+            s.run(2.0);
             s.snap(&name);
         }
     }
@@ -241,6 +415,100 @@ fn menus(s: &mut Studio) {
     }
     let mut seats = s.app.world_mut().resource_mut::<Seats>();
     seats.0.iter_mut().for_each(|s| s.phone = None);
+}
+
+/// `results-table`, `results-climb`, `results-solo`, `results-drill`, `replay` e `intro`: con datos
+/// inventados, sin jugar la partida.
+fn finales(s: &mut Studio) {
+    use crate::play::Report;
+    use crate::progress::Gain;
+    use crate::training::Drill;
+    if !s.wants("results-table") && !s.wants("results-climb") && !s.wants("results-solo") && !s.wants("results-drill") && !s.wants("intro") && !s.wants("intro-champion") && !s.wants("replay") {
+        return;
+    }
+    (1..=3).for_each(|k| { s.app.world_mut().resource_mut::<Seats>().join(k, &format!("t{k}")); });
+    history(s.app.world_mut());
+    let id = ActivityId::TenFrames;
+    let gain = |player: usize, before: f32, after: f32| Gain { player, sport: id.sport(), before, after, badges: vec![], activity: id, record: false, personal: false, drill: None };
+    let results = |s: &mut Studio, n: usize, gains: Vec<Gain>, drill: Option<Drill>| {
+        {
+            let world = s.app.world_mut();
+            let ids: Vec<String> = world.resource::<Seats>().0.iter().map(|s| s.spec.id.clone()).collect();
+            let mut progress = world.resource_mut::<crate::progress::Progress>();
+            for g in &gains {
+                let line = [0.35, 0.5, 0.62, 0.8, 0.78, 0.9].map(|k| g.before * k).into_iter().chain([g.before, g.after]).collect();
+                progress.profiles.entry(ids[g.player].clone()).or_default().skill.insert(id.sport().def().slug.into(), line);
+            }
+            let mut lobby = world.resource_mut::<Lobby>();
+            lobby.choose(id);
+            lobby.players = n;
+        }
+        s.act(UiAction::Start);
+        let mut game = s.app.world_mut().resource_mut::<Match>();
+        game.drill = drill;
+        let details = ["182 puntos", "157 puntos", "121 puntos", "98 puntos", "96 puntos", "80 puntos", "71 puntos", "64 puntos"];
+        game.finish((0..n).map(|i| Report { place: i + 1, mark: Some(if drill.is_some() { 12.0 } else { 180.0 - 20.0 * i as f32 }), detail: details[i].into(), ..default() }).collect());
+        (game.settled, game.gains) = (true, gains);
+        s.app.world_mut().resource_mut::<crate::ui::UiPrefs>().page = 0;
+    };
+    if s.wants("intro") || s.wants("intro-champion") {
+        for (name, champion) in [("intro", None), ("intro-champion", Some(3))] {
+            s.app.world_mut().resource_mut::<Lobby>().choose(id);
+            s.app.world_mut().resource_mut::<Lobby>().players = 4;
+            s.act(UiAction::Start);
+            s.app.world_mut().resource_mut::<Match>().champion = champion;
+            s.act(UiAction::Begin);
+            s.run(1.6);
+            s.snap(name);
+        }
+    }
+    if s.wants("replay") {
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        s.run(9.0);
+        s.app.world_mut().run_system_once(|mut r: ResMut<crate::play::replay::Replay>, mut rig: ResMut<crate::ui::scenery::CameraRig>| r.start(2.0, 0.3, (vec3(4.0, 3.0, 4.0), vec3(0.0, 1.0, -4.0), 0.8), &mut rig)).unwrap();
+        s.run(0.9);
+        s.snap("replay");
+    }
+    let wins = vec![
+        Gain { badges: vec![0, 2], record: true, ..gain(0, 1462.0, 1531.0) },
+        Gain { personal: true, badges: vec![1], ..gain(1, 941.0, 1012.0) },
+        gain(2, 760.0, 722.0),
+    ];
+    for (name, n) in [("results-table", 4), ("results-table8", 8)] {
+        if s.wants(name) {
+            results(s, n, wins.clone(), None);
+            s.run(5.0);
+            s.snap(name);
+        }
+    }
+    if s.wants("results-climb") {
+        results(s, 4, wins.clone(), None);
+        s.run(2.0);
+        s.act(UiAction::Page(1));
+        s.run(1.2);
+        s.snap("results-climb1");
+        s.run(3.8);
+        s.snap("results-climb2");
+        s.act(UiAction::Page(1));
+        s.run(3.5);
+        s.snap("results-climb3");
+    }
+    if s.wants("results-solo") {
+        results(s, 1, vec![Gain { badges: vec![0, 1, 2, 3], personal: true, ..gain(0, 1930.0, 2000.0) }], None);
+        s.run(2.0);
+        s.act(UiAction::Page(1));
+        s.run(4.0);
+        s.snap("results-solo");
+    }
+    if s.wants("results-drill") {
+        let d = Drill::ALL[0];
+        results(s, 1, vec![Gain { personal: true, drill: Some((d, 2, true)), ..gain(0, 700.0, 700.0) }], Some(d));
+        s.run(4.0);
+        s.snap("results-drill");
+    }
+    s.act(UiAction::ExitToMenu);
+    s.app.world_mut().resource_mut::<Seats>().0.iter_mut().for_each(|s| s.phone = None);
 }
 
 /// Cada actividad que ya se puede jugar: `play-<slug>-tutorial`, `play-<slug>-<segundo>` y

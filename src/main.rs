@@ -102,7 +102,7 @@ fn build(app: &mut App, data: Option<PathBuf>) {
             input::InputPlugin,
             avatar::AvatarPlugin,
             gear::plugin,
-            network::NetworkPlugin,
+            network::NetworkPlugin(data.as_ref().and_then(|_| network::private_dir())),
             booth::BoothPlugin,
             ui::UiPlugin,
             motion::plugin,
