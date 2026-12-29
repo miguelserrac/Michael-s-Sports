@@ -15,9 +15,11 @@ pub mod movers;
 pub mod replay;
 pub mod results;
 pub mod tutorial;
+pub mod views;
 
 pub use court::Court;
 pub use fx::{Ttl, burst, jolt, loose, pop_text, shout, splash};
+pub use views::Cameras;
 
 use std::collections::BTreeMap;
 
@@ -216,6 +218,7 @@ pub fn plugin(app: &mut App) {
     results::plugin(app);
     tutorial::plugin(app);
     crowd::plugin(app);
+    views::plugin(app);
 }
 
 fn enter(
@@ -228,8 +231,10 @@ fn enter(
     mut rig: ResMut<CameraRig>,
     mut mood: ResMut<Mood>,
     lobby: Res<Lobby>,
+    mut split: ResMut<views::Views>,
     old: Query<Entity, With<SceneRoot>>,
 ) {
+    *split = default();
     old.iter().for_each(|e| commands.entity(e).despawn());
     // Una revancha empieza de cero, sin repetir el tutorial.
     let phase = if game.again { Phase::Center } else { Phase::Tutorial };

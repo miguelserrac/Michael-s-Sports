@@ -54,7 +54,7 @@ Las cabeceras pueden ser mínimas (assert, limits, stdint, stdlib, string…), p
 | `state.rs` | `Screen`, `Modal`, `Lobby` (deporte, actividad, participantes, nivel, momento del día), `Seats` (8 asientos: personas y CPU), `Session` (jugadores de la partida) |
 | `catalog.rs` | Tipos `Sport` (15), `ActivityId` (24), `SportDef`, `Spec`, `Badge`, `Champion`. Las fichas están en cada deporte |
 | `sports/<deporte>/` | Un deporte: su ficha (`DEF`), sus reglas puras con tests, su escena y su juego. **Nada de fuera de la carpeta sabe cómo es por dentro** |
-| `play/` | El marco común (ver abajo): `mod` (fases), `court` (`Court`), `hud`, `tutorial`, `results`, `replay`, `crowd`, `fx`, `movers` |
+| `play/` | El marco común (ver abajo): `mod` (fases), `court` (`Court`), `views` (pantalla dividida: `Cameras`), `hud`, `tutorial`, `results`, `replay`, `crowd`, `fx`, `movers` |
 | `motion/` | Gestos: `mod` (tipos y ejes), `detect` (funciones puras de muestras a `Act`), `touch` (lo mismo desde el dedo y el teclado) |
 | `island/` | Isla Brisa: un solo mundo en metros; `venue(deporte)` da la sede y `settle` coloca la isla para que esa sede quede en el origen, mirando a −Z |
 | `progress/` | Habilidad, insignias, récords: `skill` y `badges` son fórmulas puras |

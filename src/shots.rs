@@ -78,7 +78,11 @@ impl Studio {
 
     fn frames(&mut self, n: usize, on: bool) {
         for _ in 0..n {
-            self.app.world_mut().run_system_once(move |mut q: Query<&mut Camera, Without<Off>>| q.iter_mut().filter(|c| c.order >= 0).for_each(|mut c| c.is_active = on)).unwrap();
+            self.app.world_mut().run_system_once(move |mut q: Query<(&mut Camera, Has<MainCamera>), Without<Off>>, views: Res<crate::play::views::Views>| {
+                // Con la pantalla dividida, la principal solo trabaja si le toca un hueco.
+                let rests = views.on() && views.count() != 3;
+                q.iter_mut().filter(|(c, _)| c.order >= 0).for_each(|(mut c, main)| c.is_active = on && !(main && rests))
+            }).unwrap();
             self.app.update();
         }
     }
@@ -204,7 +208,37 @@ fn shots() {
     avatars(&mut s);
     posters(&mut s);
     menus(&mut s);
+    views(&mut s);
     activities(&mut s);
+}
+
+/// `views-2`, `views-3` y `views-4`: la pantalla dividida, con la escena de la primera actividad.
+fn views(s: &mut Studio) {
+    for n in 2..=4usize {
+        let name = format!("views-{n}");
+        if !s.wants(&name) {
+            continue;
+        }
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::TenFrames);
+        s.app.world_mut().resource_mut::<Lobby>().players = 4;
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        s.run(4.0);
+        s.app
+            .world_mut()
+            .run_system_once(move |mut cams: crate::play::Cameras| {
+                cams.split(&(0..n).collect::<Vec<_>>());
+                for i in cams.owners() {
+                    let a = i as f32 * 1.3;
+                    cams.rig(i).cut_to(Vec3::new(a.sin() * 5.0, 2.2, 1.0 + a.cos() * 5.0), Vec3::new(0.0, 1.0, 0.0), 0.8);
+                }
+            })
+            .unwrap();
+        s.run(0.5);
+        s.snap(&name);
+        s.act(UiAction::ExitToMenu);
+        s.run(0.3);
+    }
 }
 
 /// Las fotos de las tarjetas, en grande: `card-<slug>`.
