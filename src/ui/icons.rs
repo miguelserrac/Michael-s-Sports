@@ -223,6 +223,29 @@ pub fn image(icon: Icon) -> Image {
     p.image()
 }
 
+/// Triángulo de forma: tres notas de 0 a 1 sobre sus tres ejes, con las guías detrás.
+pub fn radar(v: [f32; 3]) -> Image {
+    let mut p = Pen::new(SIDE * 2);
+    let spoke = |k: usize, r: f32| {
+        let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::TAU / 3.0;
+        (0.5 + 0.47 * r * a.cos(), 0.6 + 0.47 * r * a.sin())
+    };
+    let ring = |v: [f32; 3]| [spoke(0, v[0]), spoke(1, v[1]), spoke(2, v[2]), spoke(0, v[0])];
+    p.ink(0.86).poly(&ring([1.0; 3])[..3], 0.01);
+    p.ink(0.95).poly(&ring([0.985; 3])[..3], 0.005);
+    for r in [0.33, 0.66] {
+        p.ink(0.82).path(&ring([r; 3]), 0.008);
+    }
+    p.ink(0.8);
+    (0..3).for_each(|k| { p.line((0.5, 0.6), spoke(k, 1.0), 0.008); });
+    // Las notas, más oscuras: quien lo pinta le da el color de la casa.
+    let v = v.map(|x| x.clamp(0.04, 1.0));
+    p.ink(0.55).poly(&ring(v)[..3], 0.006);
+    p.ink(0.3).path(&ring(v), 0.02);
+    (0..3).for_each(|k| { let (x, y) = spoke(k, v[k]); p.disc(x, y, 0.022); });
+    p.image()
+}
+
 /// Trazado de un minimapa: la pista clara con su borde oscuro. Los puntos van de 0 a 1.
 pub fn track(pts: &[(f32, f32)]) -> Image {
     let mut p = Pen::new(SIDE * 2);
@@ -371,9 +394,7 @@ fn draw(p: &mut Pen, icon: Icon) {
         Icon::Arrow => { p.poly(&[(0.5, 0.08), (0.84, 0.46), (0.62, 0.46), (0.62, 0.9), (0.38, 0.9), (0.38, 0.46), (0.16, 0.46)], 0.03); }
         Icon::Surf => {
             // Cresta de lado a lado que casa con su vecina.
-            let crest = |x: f32, base: f32, lag: f32| base + 0.13 * ((x + lag) * TAU).sin() + 0.035 * ((x + lag) * 2.0 * TAU).sin();
-            p.fill(|q| q.y - crest(q.x, 0.72, 0.2));
-            p.ink(SOFT).fill(|q| q.y - crest(q.x, 0.42, 0.0));
+            p.fill(|q| q.y - 0.5 - 0.05 * (q.x * TAU).sin() - 0.012 * (q.x * 2.0 * TAU).sin());
         }
     }
 }

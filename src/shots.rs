@@ -285,6 +285,63 @@ fn posters(s: &mut Studio) {
     }
 }
 
+fn var_number(name: &str) -> Option<usize> {
+    std::env::var(name).ok()?.parse().ok()
+}
+
+/// Unos meses de partidas inventadas, para ver llenos los perfiles y los récords.
+fn history(world: &mut World) {
+    use crate::catalog::Sport;
+    use crate::progress::{Best, Fit, Progress, Records};
+    let who: Vec<AvatarSpec> = world.resource::<Seats>().0.iter().take(3).map(|s| s.spec.clone()).collect();
+    let day = 86_400;
+    let start = 1_790_000_000;
+    let mut progress = world.resource_mut::<Progress>();
+    for (k, spec) in who.iter().enumerate() {
+        let me = progress.profiles.entry(spec.id.clone()).or_default();
+        (me.played, me.won) = (64 - 20 * k as u32, 31 - 9 * k as u32);
+        for (j, s) in Sport::ALL.into_iter().enumerate().filter(|(j, _)| (j + k) % 4 != 3) {
+            let top = 260.0 + ((j * 397 + k * 211) % 1700) as f32;
+            let line = (1..=14).map(|n| top * (n as f32 / 14.0).powf(0.6) + if n % 4 == 0 { -60.0 } else { 0.0 }).collect();
+            me.skill.insert(s.def().slug.into(), line);
+            for a in s.def().activities {
+                me.bests.insert(a.slug.into(), (7.0 + j as f32 * 3.0, start + j as u64 * day));
+                (0..5).filter(|b| (b + j + k) % 3 == 0).for_each(|b| { me.badges.push(format!("{}/{b}", a.slug)); });
+            }
+        }
+        for (j, d) in crate::training::Drill::ALL.into_iter().enumerate() {
+            me.medals.insert(d.info().slug.into(), (j % 5) as u8);
+        }
+        me.fitness = (0..6).map(|n| Fit { when: start + n * 9 * day, balance: 40.0 + 7.0 * n as f32, speed: 62.0 + 3.0 * n as f32, stamina: 55.0 + if n % 2 == 0 { 9.0 } else { 0.0 } }).collect();
+    }
+    let mut records = world.resource_mut::<Records>();
+    for (j, id) in ActivityId::ALL.into_iter().enumerate().filter(|(j, _)| j % 4 != 2) {
+        let a = &who[j % who.len()];
+        records.marks.insert(id.spec().slug.into(), Best { name: a.name.clone(), value: 12.0 + 17.0 * j as f32, when: start + j as u64 * day, avatar: a.id.clone() });
+    }
+}
+
+/// Los móviles de la sala se mueven y dan un golpe.
+fn waving(s: &mut Studio) {
+    use crate::motion::{Act, Move, Sample, Swing, Trackers};
+    let n = s.app.world().resource::<Seats>().online();
+    for step in 0..12 {
+        s.app.world_mut().run_system_once(move |mut trackers: ResMut<Trackers>, mut controls: ResMut<crate::motion::Controls>| {
+            for i in 0..n.saturating_sub(1).max(1) {
+                let q = Quat::from_euler(EulerRot::YXZ, 0.5 * i as f32 - 0.4, 0.15 * i as f32 + 0.02 * step as f32, 0.7 - 0.5 * i as f32);
+                let m = Sample { t: step as f32 / 60.0, q, spin: vec3(3.0, 1.5, i as f32), accel: vec3(2.0, 5.0, 1.0) };
+                if step == 2 { trackers.0[i].center() }
+                trackers.0[i].feed(m, None, 1.0, &mut controls.0[i], &mut vec![]);
+            }
+        }).unwrap();
+        s.run(0.05);
+    }
+    // Las fotos tardan: que no parezca que se han callado.
+    s.app.world_mut().resource_mut::<Trackers>().0.iter_mut().take(n.saturating_sub(1).max(1)).for_each(|t| t.signal.quiet = Some(-60.0));
+    s.app.world_mut().write_message(Move { seat: 0, act: Act::Swing(Swing::new(0.92).side(-0.8)) });
+    s.run(0.3);
+}
+
 /// `menu-<pantalla>` y `win-<ventana>`.
 fn menus(s: &mut Studio) {
     let join = |s: &mut Studio, n: u64| {
@@ -295,13 +352,28 @@ fn menus(s: &mut Studio) {
         ("title", Screen::Title), ("room", Screen::Room), ("avatars", Screen::Avatars), ("sports", Screen::Sports), ("activities", Screen::Activities), ("setup", Screen::Setup),
         ("training", Screen::Training), ("fitness", Screen::Fitness), ("profile", Screen::Profile), ("records", Screen::Records), ("options", Screen::Options), ("padtest", Screen::PadTest), ("studio", Screen::Studio),
     ];
-    join(s, 3);
+    join(s, var_number("PHONES").unwrap_or(3) as u64);
+    history(s.app.world_mut());
     for (name, screen) in screens {
         let name = format!("menu-{name}");
         if s.wants(&name) {
             s.act(UiAction::Goto(screen));
             // Las miniaturas del menú se fotografían de una en una.
             s.run(if screen == Screen::Sports { 8.0 } else { 3.0 });
+            if screen == Screen::PadTest || screen == Screen::Room {
+                waving(s);
+            }
+            s.snap(&name);
+        }
+    }
+    // Cada pestaña de los perfiles y las segundas páginas.
+    for (name, screen, act) in [("showcase", Screen::Profile, UiAction::Tab(1)), ("shape", Screen::Profile, UiAction::Tab(2)), ("records2", Screen::Records, UiAction::Page(1))] {
+        let name = format!("menu-{name}");
+        if s.wants(&name) {
+            s.act(UiAction::Goto(Screen::Sports));
+            s.act(UiAction::Goto(screen));
+            s.act(act);
+            s.run(2.0);
             s.snap(&name);
         }
     }

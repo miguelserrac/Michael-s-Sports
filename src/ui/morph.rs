@@ -114,8 +114,9 @@ fn retouch(world: &mut World, old: Entity, new: Entity) {
         }
         _ => {}
     }
-    // De la postura, la escala es cosa del muelle.
-    if let Some(n) = world.get::<UiTransform>(new).copied()
+    // De la postura, la escala es cosa del muelle, y también el camino de lo que está llegando.
+    if world.get::<Spring>(old).is_none()
+        && let Some(n) = world.get::<UiTransform>(new).copied()
         && let Some(mut o) = world.get_mut::<UiTransform>(old)
         && (o.rotation, o.translation) != (n.rotation, n.translation)
     {

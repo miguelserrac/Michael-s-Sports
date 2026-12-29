@@ -12,6 +12,9 @@ use bevy::prelude::*;
 use crate::geo::{darken, hex, lighten, mix};
 use crate::kit::BOLD;
 use crate::state::PLAYER_COLORS;
+use crate::booth::Photos;
+use crate::ui::anim::Surf;
+use crate::ui::icons::Icon;
 use crate::ui::nav::{Focusable, Spring};
 use crate::ui::UiAction;
 
@@ -271,6 +274,41 @@ pub fn glyph(p: &mut Ui, s: f32, image: Handle<Image>, color: Color) {
     p.spawn((Node { width: px(s), height: px(s), flex_shrink: 0.0, ..default() }, ImageNode { color, ..ImageNode::new(image) }));
 }
 
+/// Texto de una línea dentro de su hueco: encoge o se acorta para no salirse.
+pub fn line(p: &mut Ui, r: [f32; 4], text: &str, size: f32, color: Color, justify: JustifyContent) {
+    let (t, size) = fit(text, r[2], size);
+    p.spawn(Node { align_items: AlignItems::Center, justify_content: justify, ..at(r[0], r[1], r[2], r[3]) }).with_children(|p| label(p, t, size, color));
+}
+
+/// Medallón redondo de un color con su icono en blanco.
+pub fn medallion(p: &mut Ui, x: f32, y: f32, s: f32, image: Handle<Image>, color: Color) {
+    p.spawn((
+        Node { border: UiRect::all(px((s * 0.06).max(2.0))), border_radius: BorderRadius::MAX, ..centered(at(x, y, s, s)) },
+        jelly(color),
+        BorderColor::all(Color::WHITE),
+        BoxShadow::new(alpha(darken(color, 0.55), 0.45), px(0.0), px(s * 0.05), px(0.0), px(s * 0.12)),
+    ))
+    .with_children(|p| glyph(p, s * 0.64, image, Color::WHITE));
+}
+
+/// Frase suelta sobre su cristal: se lee pase lo que pase detrás.
+pub fn note(p: &mut Ui, r: [f32; 4], text: &str, size: f32) {
+    p.spawn((
+        Node { border: UiRect::all(px(RIM)), border_radius: BorderRadius::all(px(r[3].min(48.0) / 2.0)), ..centered(at(r[0], r[1], r[2], r[3])) },
+        BackgroundColor(alpha(Color::WHITE, 0.92)),
+        BorderColor::all(Color::WHITE),
+        soft_shadow(0.25),
+    ))
+    .with_children(|p| {
+        if r[3] > 56.0 {
+            p.spawn((Text::new(text), bold(size), TextColor(INK), TextLayout::new_with_justify(Justify::Center), Node { max_width: px(r[2] - 44.0), ..default() }));
+        } else {
+            let (t, size) = fit(text, r[2] - 40.0, size);
+            label(p, t, size, INK);
+        }
+    });
+}
+
 /// Lo que ocupa a lo ancho, más o menos, un texto en la letra gruesa.
 pub fn breadth(text: &str, size: f32) -> f32 {
     text.chars().map(|c| match c {
@@ -318,10 +356,11 @@ pub struct Btn {
     pub enabled: bool,
     /// Apagado con candado: hay que ganárselo.
     pub locked: bool,
+    pub icon: Option<Handle<Image>>,
 }
 
 pub fn btn(text: impl Into<String>, color: Color, action: UiAction, node: Node) -> Btn {
-    Btn { text: text.into(), size: 26.0, color, radius: 16.0, action, node, selected: false, enabled: true, locked: false }
+    Btn { text: text.into(), size: 26.0, color, radius: 16.0, action, node, selected: false, enabled: true, locked: false, icon: None }
 }
 
 impl Btn {
@@ -343,6 +382,11 @@ impl Btn {
     }
     pub fn enabled(mut self, e: bool) -> Self {
         self.enabled = e;
+        self
+    }
+    /// Con un icono delante del texto.
+    pub fn icon(mut self, image: Handle<Image>) -> Self {
+        self.icon = Some(image);
         self
     }
     pub fn locked(mut self, l: bool) -> Self {
@@ -367,6 +411,9 @@ impl Btn {
             reflect(p, BorderRadius::all(px(inner - 1.0)), percent(47.0), if self.enabled { 0.72 } else { 0.5 });
             if self.locked {
                 padlock(p, self.size * 0.9, Color::WHITE);
+            }
+            if let Some(image) = self.icon {
+                glyph(p, self.size * 1.35, image, on(color));
             }
             if !self.text.is_empty() {
                 let s = Stroke::light(self.size, darken(color, 0.5));
@@ -481,9 +528,9 @@ pub fn cover(image: Handle<Image>, w: f32, h: f32) -> ImageNode {
 }
 
 /// Tarjeta con la miniatura 3D a sangre, el título debajo y, si hay, un dato en la esquina.
-pub fn card(p: &mut Ui, r: [f32; 4], title: &str, color: Color, image: Handle<Image>, footer: Option<&str>, soon: bool, action: UiAction) {
+pub fn card(p: &mut Ui, r: [f32; 4], title: &str, color: Color, image: Handle<Image>, icon: Option<Handle<Image>>, footer: Option<&str>, soon: bool, action: UiAction) {
     let [x, y, w, h] = r;
-    let bar = if h > 180.0 { 48.0 } else { 40.0 };
+    let bar = if h > 180.0 { 48.0 } else { 38.0 };
     const ROUND: f32 = 18.0;
     p.spawn((
         Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::all(px(ROUND)), ..at(x, y, w, h) },
@@ -507,7 +554,7 @@ pub fn card(p: &mut Ui, r: [f32; 4], title: &str, color: Color, image: Handle<Im
         p.spawn(centered(at(0.0, ih + 3.0, iw, bar - 3.0))).with_children(|p| {
             // La letra depende del ancho de la tarjeta, no del título: todas las de una fila van
             // igual, y el título que no cabe ocupa dos líneas.
-            let size = (iw * 0.096).clamp(16.5, 22.0);
+            let size = (iw * 0.096).clamp(20.0, 25.0);
             p.spawn((
                 Text::new(title),
                 bold(size),
@@ -517,13 +564,17 @@ pub fn card(p: &mut Ui, r: [f32; 4], title: &str, color: Color, image: Handle<Im
                 Node { max_width: px(w - 14.0), ..default() },
             ));
         });
-        p.spawn(Node { justify_content: JustifyContent::End, ..at(6.0, 6.0, iw - 12.0, 26.0) }).with_children(|p| {
-            if soon {
-                chip(p, "Próximamente", 14.0, alpha(NIGHT, 0.78), Color::WHITE);
-            } else if let Some(f) = footer {
-                chip(p, f, 15.0, alpha(Color::WHITE, 0.95), INK);
-            }
-        });
+        if soon {
+            // Aún en obras: la foto se apaga y lleva su cinta.
+            p.spawn((Node { border_radius: round, ..at(0.0, 0.0, iw, ih - 1.0) }, BackgroundColor(alpha(hex(0xdfe9f2), 0.42))));
+            p.spawn(Node { justify_content: JustifyContent::End, ..at(6.0, ih - 38.0, iw - 12.0, 32.0) }).with_children(|p| chip(p, "Próximamente", 20.0, alpha(NIGHT, 0.8), Color::WHITE));
+        }
+        if let Some(f) = footer {
+            p.spawn(Node { justify_content: JustifyContent::End, ..at(6.0, 6.0, iw - 12.0, 32.0) }).with_children(|p| chip(p, f, 20.0, alpha(Color::WHITE, 0.95), INK));
+        }
+        if let Some(image) = icon {
+            medallion(p, 6.0, 6.0, 46.0, image, color);
+        }
         glint(p, ROUND - BEVEL);
     });
 }
@@ -667,18 +718,56 @@ pub fn portrait(p: &mut Ui, s: f32, color: Color, image: Handle<Image>) {
     });
 }
 
-/// Cabecera de la sala: a qué se juega a la izquierda y en qué paso se está a la derecha.
-pub fn lobby_header(p: &mut Ui, title: &str, step: &str) {
-    // Llega hasta el borde de la ventana, sea cual sea su forma: los cortes se miden desde abajo.
-    let c = hex(0x6d4fe0);
-    let stops = [(darken(c, 0.16), 0.0), (darken(c, 0.04), 12.0), (c, 50.0), (lighten(c, 0.2), 51.0), (lighten(c, 0.36), 104.0)];
+/// Color de las cabeceras: el agua de la bahía.
+pub const LAGOON: Color = hex(0x0fa3a0);
+
+/// Cabecera de todas las pantallas: una ola turquesa con su espuma, el título y, a la derecha, un
+/// dato. Llega hasta el borde de la ventana, sea cual sea su forma. Ocupa hasta la altura 104.
+pub fn header(p: &mut Ui, photos: &mut Photos, icon: Icon, title: &str, step: &str) {
+    let surf = photos.icon(Icon::Surf);
+    let c = LAGOON;
+    for (y, color, lap, body) in [(20.0, alpha(lighten(c, 0.42), 0.75), -26.0, false), (13.0, Color::WHITE, 14.0, false), (7.0, c, 14.0, true)] {
+        if body {
+            p.spawn((at(-800.0, -400.0, 2880.0, 408.0), BackgroundGradient::from(LinearGradient::to_top(vec![ColorStop::px(c, 0.0), ColorStop::px(darken(c, 0.12), 60.0)]))));
+        }
+        p.spawn((at(-800.0, y, 3040.0, 160.0), ImageNode { color, image_mode: NodeImageMode::Tiled { tile_x: true, tile_y: false, stretch_value: 1.0 }, ..ImageNode::new(surf.clone()) }, UiTransform::default(), Surf { lap: 160.0, speed: lap }));
+    }
+    p.spawn((at(-800.0, 0.0, 2880.0, 46.0), vertical(alpha(Color::WHITE, 0.2), alpha(Color::WHITE, 0.0))));
     p.spawn((
-        Node { border: UiRect::bottom(px(4.0)), ..at(-800.0, -400.0, 2880.0, 512.0) },
-        BackgroundGradient::from(LinearGradient::to_top(stops.into_iter().map(|(c, y)| ColorStop::px(c, y)).collect())),
-        BorderColor::all(hex(0xd5dcf0)),
-        BoxShadow::new(alpha(PLUM, 0.5), px(0.0), px(6.0), px(-2.0), px(18.0)),
-    ));
-    p.spawn(Node { align_items: AlignItems::Center, ..at(70.0, 28.0, 700.0, 66.0) }).with_children(|p| stroked(p, title, Stroke::light(42.0, PLUM)));
-    p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::End, ..at(560.0, 28.0, 630.0, 66.0) })
-        .with_children(|p| chip(p, step, 25.0, alpha(PLUM, 0.42), Color::WHITE));
+        Node { border: UiRect::all(px(5.0)), border_radius: BorderRadius::MAX, ..centered(at(52.0, 10.0, 86.0, 86.0)) },
+        vertical(Color::WHITE, hex(0xe3f1f1)),
+        BorderColor::all(CORAL),
+        BoxShadow::new(alpha(darken(c, 0.6), 0.5), px(0.0), px(4.0), px(0.0), px(10.0)),
+        Spring::default(),
+    ))
+    .with_children(|p| glyph(p, 56.0, photos.icon(icon), CORAL));
+    let room = if step.is_empty() { 1000.0 } else { 1004.0 - breadth(step, 24.0) - 40.0 };
+    let (title, size) = fit(title, room, 44.0);
+    p.spawn(Node { align_items: AlignItems::Center, ..at(158.0, 12.0, room, 62.0) }).with_children(|p| stroked(p, &title, Stroke::light(size, darken(c, 0.55))));
+    if !step.is_empty() {
+        p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::End, ..at(560.0, 12.0, 630.0, 62.0) }).with_children(|p| chip(p, step, 24.0, darken(c, 0.32), Color::WHITE));
+    }
+}
+
+/// Título de una ventana de ancho `w`: una franja de la misma agua, con su icono.
+pub fn topbar(p: &mut Ui, photos: &mut Photos, w: f32, icon: Icon, title: &str) {
+    let c = LAGOON;
+    let inner = w - 2.0 * BEVEL;
+    p.spawn((
+        Node { border: UiRect::bottom(px(4.0)), border_radius: BorderRadius::top(px(20.0)), overflow: Overflow::clip(), ..at(0.0, 0.0, inner, 70.0) },
+        BackgroundGradient::from(LinearGradient::to_bottom(vec![ColorStop::auto(lighten(c, 0.1)), ColorStop::auto(darken(c, 0.1))])),
+        BorderColor::all(CORAL),
+    ))
+    .with_children(|p| {
+        let surf = photos.icon(Icon::Surf);
+        p.spawn((at(0.0, -20.0, inner + 160.0, 160.0), ImageNode { color: alpha(Color::WHITE, 0.13), image_mode: NodeImageMode::Tiled { tile_x: true, tile_y: false, stretch_value: 1.0 }, flip_y: true, ..ImageNode::new(surf) }, UiTransform::default(), Surf { lap: 160.0, speed: 12.0 }));
+    });
+    medallion(p, 16.0, 7.0, 54.0, photos.icon(icon), CORAL);
+    let (title, size) = fit(title, inner - 170.0, 36.0);
+    p.spawn(centered(at(80.0, 0.0, inner - 160.0, 66.0))).with_children(|p| stroked(p, &title, Stroke::light(size, darken(c, 0.55))));
+}
+
+/// Botón de volver, en el sitio de siempre.
+pub fn back(p: &mut Ui) {
+    back_button(p, 66.0, 608.0, UiAction::Back);
 }

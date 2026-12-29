@@ -73,6 +73,14 @@ impl Photos<'_> {
         self.shots.tracks.entry(id).or_insert_with(|| self.assets.add(icons::track(pts))).clone()
     }
 
+    /// Triángulo de forma con tres notas de 0 a 100.
+    pub fn radar(&mut self, v: [f32; 3]) -> Handle<Image> {
+        let v = v.map(|x| x.clamp(0.0, 100.0).round());
+        // Fuera de los números de los minimapas, que son enormes.
+        let id = v.iter().fold(7, |k, x| k * 101 + *x as u64);
+        self.shots.tracks.entry(id).or_insert_with(|| self.assets.add(icons::radar(v.map(|x| x / 100.0)))).clone()
+    }
+
     fn get(&mut self, key: Key, spec: Option<&AvatarSpec>, size: UVec2) -> Handle<Image> {
         if let Some(h) = self.shots.ready.get(&key) {
             return h.clone();
