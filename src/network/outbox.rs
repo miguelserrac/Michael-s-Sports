@@ -21,7 +21,7 @@ pub enum End {
 }
 
 impl End {
-    /// Código de cierre del WebSocket. La web distingue el 4000 para no pelearse consigo misma.
+    /// Código de cierre, por WebSocket o en el `bye` del flujo. La web distingue el 4000 para no pelearse consigo misma.
     pub fn code(self) -> u16 {
         match self {
             End::Replaced => 4000,
@@ -121,9 +121,10 @@ impl Mail {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::network::protocol::Haptic;
 
     fn buzz() -> ServerMsg {
-        ServerMsg::Buzz { pattern: &[1] }
+        ServerMsg::Buzz { kind: Haptic::Good, pattern: &[1] }
     }
 
     fn full() -> ServerMsg {
@@ -137,9 +138,9 @@ mod tests {
             out.send(&buzz());
             out.send(&full());
         }
-        out.send(&ServerMsg::Buzz { pattern: &[7] });
+        out.send(&ServerMsg::Buzz { kind: Haptic::Good, pattern: &[7] });
         assert_eq!(out.0.lock().waiting.len(), 2);
-        assert_eq!(mail.try_next(), Some(Ok(r#"{"t":"buzz","pattern":[7]}"#.into())), "lo último, en su puesto");
+        assert_eq!(mail.try_next(), Some(Ok(r#"{"t":"buzz","kind":"good","pattern":[7]}"#.into())), "lo último, en su puesto");
         assert_eq!(mail.try_next(), Some(Ok(full().json())));
         assert_eq!(mail.try_next(), None, "sigue abierto, solo que sin nada que decir");
     }

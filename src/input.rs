@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use crate::motion::{Act, Controls, Gesture, Move, Side, Source, Swing, touch};
+use crate::motion::{Act, Control, Controls, Gesture, Move, Side, Source, Swing, touch};
 use crate::network::{PhoneView, PhoneViews};
 use crate::play::{Match, Phase};
 use crate::state::*;
@@ -184,10 +184,16 @@ fn play(
             if let Some(from) = drag.from {
                 dragging = true;
                 drag.trail.push((now, at));
-                touch::drag(g, at - from, c);
+                if g == Gesture::Bow {
+                    // Con el ratón se apunta mirando a la tele: el arco se tensa solo.
+                    c.aim = (at / Vec2::new(16.0 / 9.0, 1.0)).clamp(-Vec2::ONE, Vec2::ONE);
+                    c.draw = (c.held / 0.9).min(1.0);
+                } else {
+                    touch::drag(g, at - from, c);
+                }
                 c.source = Source::Keys;
                 if !mouse.pressed(MouseButton::Left) {
-                    did.extend(stroke(g, &drag.trail, c.aim));
+                    did.extend(stroke(g, &drag.trail, c));
                     *drag = default();
                     c.grip = false;
                     c.draw = 0.0;
@@ -224,7 +230,7 @@ fn play(
                 }
                 if keys.just_released(key) && held[i] > 0.0 {
                     let power = if g.strikes() && g != Gesture::Golf { 0.75 } else { (held[i] / FULL_HOLD).clamp(0.15, 1.1) };
-                    let s = Swing { power, side: way.x * 0.6, lift: if g.releases() { 0.6 } else { way.y * 0.6 }, spin: way.x * 0.5, ago: 0.0 };
+                    let s = Swing { power, side: way.x * 0.6, lift: way.y * 0.6 + if g == Gesture::Hoop { 0.6 } else { 0.0 }, spin: way.x * 0.5, ago: 0.0 };
                     did.push(if g.releases() { Act::Throw(s) } else { Act::Swing(s) });
                     held[i] = 0.0;
                     (c.grip, c.draw) = (false, 0.0);
@@ -263,10 +269,10 @@ fn play(
 }
 
 /// Lo que ha dibujado el ratón al soltarlo.
-fn stroke(g: Gesture, trail: &[(f32, Vec2)], aim: Vec2) -> Option<Act> {
+fn stroke(g: Gesture, trail: &[(f32, Vec2)], c: &Control) -> Option<Act> {
     let (&(t1, end), &(_, start)) = (trail.last()?, trail.first()?);
     if g == Gesture::Bow {
-        return Some(Act::Throw(Swing::new(1.0).side(aim.x).lift(aim.y)));
+        return Some(if c.draw < 0.25 { Act::Drop } else { Act::Throw(Swing::new(c.draw).side(c.aim.x).lift(c.aim.y)) });
     }
     // La velocidad del último tramo, no la de todo el arrastre.
     let &(t0, near) = trail.iter().find(|(t, _)| t1 - t <= 0.12).unwrap_or(&trail[0]);
@@ -306,9 +312,9 @@ mod tests {
     #[test]
     fn a_fast_stroke_forward_throws_and_a_backward_one_does_not() {
         let up: Vec<_> = (0..10).map(|k| (k as f32 * 0.016, Vec2::Y * k as f32 * 0.06)).collect();
-        let Some(Act::Throw(s)) = stroke(Gesture::Bowl, &up, Vec2::ZERO) else { panic!() };
-        assert!(s.power > 0.8 && s.lift > 0.9, "{s:?}");
+        let Some(Act::Throw(s)) = stroke(Gesture::Bowl, &up, &Control::default()) else { panic!() };
+        assert!(s.power > 0.8 && s.side.abs() < 0.1, "{s:?}");
         let down: Vec<_> = up.iter().map(|(t, p)| (*t, -*p)).collect();
-        assert_eq!(stroke(Gesture::Bowl, &down, Vec2::ZERO), Some(Act::Drop));
+        assert_eq!(stroke(Gesture::Bowl, &down, &Control::default()), Some(Act::Drop));
     }
 }

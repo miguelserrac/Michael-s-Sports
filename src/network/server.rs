@@ -1,40 +1,63 @@
-//! Servidor HTTP + WebSocket en un hilo propio. Solo habla con Bevy por canales.
+//! Servidor de los mandos en un hilo propio. Solo habla con Bevy por canales.
+//!
+//! Un móvil puede hablar de dos formas, por la misma puerta y con los mismos mensajes: por
+//! WebSocket o, si su navegador no lo deja abrir (Safari no se fía del `wss` de un certificado
+//! autofirmado aunque haya aceptado la página), con `EventSource` para oír y `POST` para hablar.
 //!
 //! Cada conexión lleva un número que no se repite, su `conn_id` (`conn` en el código), con el
 //! que el juego distingue la activa de cada móvil de las que ya sustituyó. El latido vive
 //! entero aquí: que la partida esté cargando o la ventana parada no corta a nadie.
 
+use std::collections::HashMap;
+use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::Bytes;
-use axum::extract::State;
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::http::{StatusCode, header};
+use axum::extract::{Path as Segments, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::serve::ListenerExt;
 use crossbeam_channel::Sender;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{SinkExt, StreamExt, stream};
 use socket2::{SockRef, TcpKeepalive};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
-use tokio::time::{MissedTickBehavior, interval_at, sleep, timeout};
+use tokio::task::JoinHandle;
+use tokio::time::{Interval, MissedTickBehavior, interval_at, sleep, timeout};
 
-use super::outbox::{End, Outbox, outbox};
-use super::protocol::{ClientMsg, pong};
+use super::Link;
+use super::outbox::{End, Mail, Outbox, outbox};
+use super::protocol::{ClientMsg, Ping};
 use super::tls;
 
-const PAGE: &str = include_str!("web/index.html");
+/// La web entera en un solo documento: con la Wi-Fi justa, o llega toda o no llega.
+pub static PAGE: LazyLock<String> = LazyLock::new(|| {
+    include_str!("web/index.html")
+        .replace("/*estilo*/", include_str!("web/estilo.css"))
+        .replace("/*avatar*/", include_str!("web/avatar.js"))
+        .replace("/*mandos*/", include_str!("web/mandos.js"))
+        .replace("/*app*/", include_str!("web/app.js"))
+});
 /// Tope de conexiones simultáneas y de tamaño de mensaje: es una red doméstica, pero
 /// cualquiera en ella puede llamar a la puerta.
 const MAX_CONNECTIONS: usize = 32;
 const MAX_MESSAGE: usize = 8 * 1024;
-/// Lo que se espera a que un móvil conteste a la despedida.
+/// Un `POST` lleva varios mensajes, uno por línea.
+const MAX_POST: usize = 32 * 1024;
+/// Mensajes por segundo que se le atienden a un móvil, y de golpe. Un mando muy vivo manda unos
+/// 80; lo que pase de aquí se tira.
+const MAX_RATE: f32 = 240.0;
+const MAX_BURST: f32 = 480.0;
+/// Lo que se espera a que un móvil conteste a la despedida, y a que acabe de mandar un `POST`.
 const FAREWELL: Duration = Duration::from_secs(1);
+const UPLOAD: Duration = Duration::from_secs(6);
 
 /// Ritmo del latido.
 #[derive(Clone, Copy)]
@@ -50,8 +73,11 @@ const PACE: Pace = Pace { ping: Duration::from_secs(5), silence: Duration::from_
 
 #[derive(Debug)]
 pub enum NetEvent {
-    Open { conn: u64, out: Outbox },
-    Msg { conn: u64, msg: ClientMsg },
+    Open { conn: u64, out: Outbox, link: Link },
+    /// `at`: cuándo ha llegado al PC, que no es cuando el juego lo lee.
+    Msg { conn: u64, msg: ClientMsg, at: Instant },
+    /// El móvil ha medido lo que tarda en ir y volver un latido, en segundos.
+    Echo { conn: u64, rtt: f32 },
     Closed { conn: u64 },
 }
 
@@ -60,13 +86,107 @@ struct Shared {
     next_id: AtomicU64,
     active: AtomicUsize,
     pace: Pace,
+    /// Quienes hablan por `POST`, por su clave secreta.
+    posting: Mutex<HashMap<String, Arc<Line>>>,
+}
+
+impl Shared {
+    fn posting(&self) -> MutexGuard<'_, HashMap<String, Arc<Line>>> {
+        self.posting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// Una de las dos puertas, con y sin cifrar. Lo demás es común.
 #[derive(Clone)]
 struct Door {
     shared: Arc<Shared>,
-    scheme: &'static str,
+    secure: bool,
+}
+
+/// Lo que llega de un móvil, hable como hable.
+struct Line {
+    conn: u64,
+    tx: Sender<NetEvent>,
+    start: Instant,
+    /// Milisegundos desde `start` del último mensaje del móvil, sea el que sea.
+    heard: AtomicU64,
+    /// Respuestas a sus latidos.
+    echo: mpsc::Sender<String>,
+    /// Mensajes que le quedan por gastar y cuándo se contaron.
+    budget: Mutex<(f32, Instant)>,
+    /// Número del último `POST` atendido: si el móvil lo repite por no haber oído la respuesta,
+    /// no cuenta dos veces.
+    last: Mutex<u64>,
+    /// Ya se ha avisado al juego de que se ha ido.
+    gone: AtomicBool,
+}
+
+impl Line {
+    fn new(shared: &Shared, link: Link) -> Result<(Self, Mail, mpsc::Receiver<String>), Exit> {
+        let conn = shared.next_id.fetch_add(1, Ordering::Relaxed);
+        let (out, mail) = outbox();
+        let (echo, echoes) = mpsc::channel(8);
+        bevy::log::info!("conn_id={conn} abierto por {link}");
+        shared.tx.send(NetEvent::Open { conn, out, link }).map_err(|_| Exit::Quit)?;
+        let now = Instant::now();
+        let line = Self { conn, tx: shared.tx.clone(), start: now, heard: AtomicU64::new(0), echo, budget: Mutex::new((MAX_BURST, now)), last: Mutex::new(0), gone: AtomicBool::new(false) };
+        Ok((line, mail, echoes))
+    }
+
+    /// Da señales de vida.
+    fn alive(&self) {
+        self.heard.store(self.start.elapsed().as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Atiende un mensaje. `false`: el juego se está cerrando.
+    fn hear(&self, text: &str) -> bool {
+        let at = Instant::now();
+        if let Some(p) = Ping::parse(text) {
+            // Con ocho en cola ya se sabe que el PC vive: sobra el noveno.
+            let _ = self.echo.try_send(p.reply);
+            return p.rtt.is_none_or(|rtt| self.tx.send(NetEvent::Echo { conn: self.conn, rtt }).is_ok());
+        }
+        {
+            let mut b = self.budget.lock().unwrap_or_else(PoisonError::into_inner);
+            *b = ((b.0 + (at - b.1).as_secs_f32() * MAX_RATE).min(MAX_BURST), at);
+            if b.0 < 1.0 {
+                return true;
+            }
+            b.0 -= 1.0;
+        }
+        match serde_json::from_str(text) {
+            Ok(msg) => self.tx.send(NetEvent::Msg { conn: self.conn, msg, at }).is_ok(),
+            Err(e) => {
+                bevy::log::debug!("Mensaje ignorado de conn_id={}: {e}", self.conn);
+                true
+            }
+        }
+    }
+
+    /// Acaba cuando lleva demasiado callado.
+    async fn silence(&self, limit: Duration) -> Exit {
+        loop {
+            let quiet = self.start.elapsed().saturating_sub(Duration::from_millis(self.heard.load(Ordering::Relaxed)));
+            match limit.checked_sub(quiet) {
+                Some(left) if !left.is_zero() => sleep(left).await,
+                _ => return Exit::Silent(quiet),
+            }
+        }
+    }
+
+    fn bye(&self, why: &Exit) {
+        if self.gone.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        bevy::log::info!("conn_id={} cerrado a los {:.1} s: {why}", self.conn, self.start.elapsed().as_secs_f32());
+        let _ = self.tx.send(NetEvent::Closed { conn: self.conn });
+    }
+}
+
+fn heartbeat(pace: Pace) -> Interval {
+    let mut beat = interval_at(tokio::time::Instant::now() + pace.ping, pace.ping);
+    beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    beat
 }
 
 /// Plaza ocupada por una conexión. Se libera al soltarla, acabe como acabe.
@@ -110,15 +230,15 @@ fn bind(port: u16) -> std::io::Result<std::net::TcpListener> {
 }
 
 /// Arranca el servidor, con y sin cifrar, y devuelve los puertos reales. Los dos comparten
-/// asientos: da igual por cuál entre cada móvil.
-pub fn start(port: u16, secure: u16, ips: &[IpAddr], tx: Sender<NetEvent>) -> std::io::Result<Ports> {
-    start_with(port, secure, ips, tx, PACE)
+/// asientos: da igual por cuál entre cada móvil. `keep`: carpeta en la que guardar el certificado.
+pub fn start(port: u16, secure: u16, ips: &[IpAddr], keep: Option<&Path>, tx: Sender<NetEvent>) -> std::io::Result<Ports> {
+    start_with(port, secure, ips, keep, tx, PACE)
 }
 
-fn start_with(port: u16, secure: u16, ips: &[IpAddr], tx: Sender<NetEvent>, pace: Pace) -> std::io::Result<Ports> {
+fn start_with(port: u16, secure: u16, ips: &[IpAddr], keep: Option<&Path>, tx: Sender<NetEvent>, pace: Pace) -> std::io::Result<Ports> {
     let plain = bind(port)?;
     let http = plain.local_addr()?.port();
-    let locked = tls::config(ips)
+    let locked = tls::config(ips, keep)
         .and_then(|c| Ok((bind(secure)?, c)))
         .inspect_err(|e| bevy::log::warn!("Sin conexión cifrada para los sensores: {e}"))
         .ok();
@@ -126,11 +246,11 @@ fn start_with(port: u16, secure: u16, ips: &[IpAddr], tx: Sender<NetEvent>, pace
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     std::thread::Builder::new().name("mandos".into()).spawn(move || {
         runtime.block_on(async move {
-            let shared = Arc::new(Shared { tx, next_id: AtomicU64::new(1), active: AtomicUsize::new(0), pace });
+            let shared = Arc::new(Shared { tx, next_id: AtomicU64::new(1), active: AtomicUsize::new(0), pace, posting: Mutex::default() });
             if let Some((l, config)) = locked {
                 match TcpListener::from_std(l).and_then(|l| tls::Listener::new(l, config)) {
                     Ok(l) => {
-                        let app = router(Door { shared: shared.clone(), scheme: "HTTPS" });
+                        let app = router(Door { shared: shared.clone(), secure: true });
                         tokio::spawn(async move { axum::serve(l, app).await });
                     }
                     Err(e) => bevy::log::error!("Servidor de sensores: {e}"),
@@ -140,7 +260,7 @@ fn start_with(port: u16, secure: u16, ips: &[IpAddr], tx: Sender<NetEvent>, pace
                 Ok(l) => l.tap_io(|s| tune(s)),
                 Err(e) => return bevy::log::error!("Servidor de mandos: {e}"),
             };
-            if let Err(e) = axum::serve(listener, router(Door { shared, scheme: "HTTP" })).await {
+            if let Err(e) = axum::serve(listener, router(Door { shared, secure: false })).await {
                 bevy::log::error!("El servidor de mandos se ha detenido: {e}");
             }
         });
@@ -154,29 +274,149 @@ fn router(door: Door) -> Router {
         get(move || async move { ([(header::CONTENT_TYPE, "font/ttf"), (header::CACHE_CONTROL, "max-age=86400")], bytes) })
     };
     Router::new()
-        .route("/", get(|| async { ([(header::CACHE_CONTROL, "no-store")], Html(PAGE)) }))
+        .route("/", get(|| async { ([(header::CACHE_CONTROL, "no-store")], Html(PAGE.as_str())) }))
         .route("/assets/font-regular.ttf", font(crate::kit::FONT_MEDIUM_BYTES))
         .route("/assets/font-bold.ttf", font(crate::kit::FONT_BOLD_BYTES))
         .route("/ws", get(upgrade))
+        .route("/sse", get(listen))
+        .route("/post/{key}/{n}", post(receive))
         .with_state(door)
 }
 
-async fn upgrade(State(Door { shared, scheme }): State<Door>, ws: WebSocketUpgrade) -> Response {
-    let Some(slot) = Slot::take(&shared) else {
-        bevy::log::warn!("Conexión {scheme} rechazada: ya hay {MAX_CONNECTIONS} abiertas");
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+/// Otra web abierta en el móvil no puede colarse en la partida: el navegador siempre dice de
+/// qué página sale cada petición.
+fn ours(headers: &HeaderMap) -> bool {
+    let text = |name| headers.get(name).map(|v| v.to_str().unwrap_or_default());
+    match (text(header::ORIGIN), text(header::HOST)) {
+        (Some(origin), Some(host)) => origin.split_once("://").is_some_and(|(_, o)| o.eq_ignore_ascii_case(host)),
+        (Some(_), None) => false,
+        (None, _) => true,
+    }
+}
+
+/// Plaza para una conexión nueva, o por qué no.
+fn admit(shared: &Arc<Shared>, headers: &HeaderMap) -> Result<Slot, Response> {
+    if !ours(headers) {
+        return Err(StatusCode::FORBIDDEN.into_response());
+    }
+    Slot::take(shared).ok_or_else(|| {
+        bevy::log::warn!("Conexión rechazada: ya hay {MAX_CONNECTIONS} abiertas");
+        StatusCode::SERVICE_UNAVAILABLE.into_response()
+    })
+}
+
+async fn upgrade(State(Door { shared, secure }): State<Door>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    let slot = match admit(&shared, &headers) {
+        Ok(s) => s,
+        Err(e) => return e,
     };
     ws.max_message_size(MAX_MESSAGE)
-        .on_failed_upgrade(move |e| bevy::log::warn!("Conexión {scheme} fallida antes de abrirse: {e}"))
+        .on_failed_upgrade(|e| bevy::log::warn!("WebSocket fallido antes de abrirse: {e}"))
         .on_upgrade(move |socket| async move {
             let _slot = slot;
-            let conn = shared.next_id.fetch_add(1, Ordering::Relaxed);
-            bevy::log::info!("WebSocket conn_id={conn} abierto por {scheme}");
-            let born = Instant::now();
-            let why = serve_phone(socket, conn, &shared).await;
-            bevy::log::info!("WebSocket conn_id={conn} ({scheme}) cerrado a los {:.1} s: {why}", born.elapsed().as_secs_f32());
-            let _ = shared.tx.send(NetEvent::Closed { conn });
+            let Ok((line, mail, echoes)) = Line::new(&shared, Link { stream: false, secure }) else { return };
+            let why = serve_phone(socket, &line, mail, echoes, shared.pace).await;
+            line.bye(&why);
         })
+}
+
+/// La mitad que oye de quien habla por `POST`. Al soltarla, el móvil se ha ido.
+struct Feed {
+    line: Arc<Line>,
+    key: String,
+    shared: Arc<Shared>,
+    mail: Mail,
+    echoes: mpsc::Receiver<String>,
+    beat: Interval,
+    /// Lo primero que se dice: la clave con la que tiene que hablar.
+    first: Option<String>,
+    exit: Option<Exit>,
+    /// Vigila aparte: si la red se atasca, a este flujo nadie le pide más.
+    watch: JoinHandle<()>,
+    _slot: Slot,
+}
+
+impl Feed {
+    async fn next(mut self) -> Option<(Result<String, Infallible>, Feed)> {
+        if self.exit.is_some() {
+            return None;
+        }
+        let event = |text: String| format!("data: {text}\n\n");
+        let text = if let Some(first) = self.first.take() {
+            event(first)
+        } else {
+            tokio::select! {
+                biased;
+                Some(p) = self.echoes.recv() => event(p),
+                // Un comentario, que la web no ve: si el móvil ya no está, la escritura falla.
+                _ = self.beat.tick() => ":\n\n".into(),
+                next = self.mail.next() => match next {
+                    Ok(text) => event(text),
+                    Err(end) => {
+                        self.exit = Some(Exit::Ours(end));
+                        event(format!(r#"{{"type":"bye","code":{}}}"#, end.code()))
+                    }
+                },
+                silent = self.line.silence(self.shared.pace.silence) => {
+                    self.exit = Some(silent);
+                    event(r#"{"type":"bye","code":1001}"#.into())
+                }
+            }
+        };
+        Some((Ok(text), self))
+    }
+}
+
+impl Drop for Feed {
+    fn drop(&mut self) {
+        self.watch.abort();
+        self.shared.posting().remove(&self.key);
+        self.line.bye(self.exit.as_ref().unwrap_or(&Exit::Lost));
+    }
+}
+
+async fn listen(State(Door { shared, secure }): State<Door>, headers: HeaderMap) -> Response {
+    let slot = match admit(&shared, &headers) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let Ok((line, mail, echoes)) = Line::new(&shared, Link { stream: true, secure }) else { return StatusCode::SERVICE_UNAVAILABLE.into_response() };
+    let (line, key) = (Arc::new(line), format!("{:032x}", rand::random::<u128>()));
+    shared.posting().insert(key.clone(), line.clone());
+    let beat = heartbeat(shared.pace);
+    let first = Some(format!(r#"{{"type":"open","key":"{key}"}}"#));
+    let watch = tokio::spawn({
+        let (line, shared, key) = (line.clone(), shared.clone(), key.clone());
+        async move {
+            let why = line.silence(shared.pace.silence + FAREWELL).await;
+            shared.posting().remove(&key);
+            line.bye(&why);
+        }
+    });
+    let feed = Feed { line, key, shared, mail, echoes, beat, first, exit: None, watch, _slot: slot };
+    ([(header::CONTENT_TYPE, "text/event-stream"), (header::CACHE_CONTROL, "no-store")], Body::from_stream(stream::unfold(feed, Feed::next))).into_response()
+}
+
+/// La mitad que habla: un mensaje por línea. `n` crece de uno en uno en cada `POST` nuevo.
+async fn receive(State(Door { shared, .. }): State<Door>, Segments((key, n)): Segments<(String, u64)>, headers: HeaderMap, body: Body) -> StatusCode {
+    if !ours(&headers) {
+        return StatusCode::FORBIDDEN;
+    }
+    // Con esto la web sabe que ya no la esperan y vuelve a empezar.
+    let Some(line) = shared.posting().get(&key).cloned() else { return StatusCode::GONE };
+    let bytes = match timeout(UPLOAD, to_bytes(body, MAX_POST)).await {
+        Ok(Ok(b)) => b,
+        Ok(Err(_)) => return StatusCode::PAYLOAD_TOO_LARGE,
+        Err(_) => return StatusCode::REQUEST_TIMEOUT,
+    };
+    line.alive();
+    let mut last = line.last.lock().unwrap_or_else(PoisonError::into_inner);
+    if n <= *last {
+        return StatusCode::NO_CONTENT;
+    }
+    *last = n;
+    let open = String::from_utf8_lossy(&bytes).lines().filter(|l| l.len() <= MAX_MESSAGE).all(|l| line.hear(l));
+    if open { StatusCode::NO_CONTENT } else { StatusCode::GONE }
 }
 
 /// Cómo ha acabado una conexión, para el registro.
@@ -209,17 +449,8 @@ impl std::fmt::Display for Exit {
     }
 }
 
-async fn serve_phone(socket: WebSocket, conn: u64, Shared { tx, pace, .. }: &Shared) -> Exit {
+async fn serve_phone(socket: WebSocket, line: &Line, mail: Mail, mut echoes: mpsc::Receiver<String>, pace: Pace) -> Exit {
     let (mut sink, mut stream) = socket.split();
-    let (out, mail) = outbox();
-    if tx.send(NetEvent::Open { conn, out }).is_err() {
-        return Exit::Quit;
-    }
-    let (echo, mut echoes) = mpsc::channel::<String>(8);
-    let start = Instant::now();
-    // Milisegundos desde `start` del último mensaje del móvil, sea el que sea.
-    let heard = AtomicU64::new(0);
-
     // Leer, escribir y vigilar van por separado: un envío atascado no impide ni oír al móvil
     // ni darse cuenta de que ya no está.
     let read = async {
@@ -229,21 +460,11 @@ async fn serve_phone(socket: WebSocket, conn: u64, Shared { tx, pace, .. }: &Sha
                 Some(Err(e)) => return Exit::Read(e),
                 None => return Exit::Lost,
             };
-            heard.store(start.elapsed().as_millis() as u64, Ordering::Relaxed);
+            line.alive();
             match m {
                 Message::Text(text) => {
-                    if let Some(p) = pong(&text) {
-                        // Con ocho en cola ya se sabe que el PC vive: sobra el noveno.
-                        let _ = echo.try_send(p);
-                        continue;
-                    }
-                    match serde_json::from_str(&text) {
-                        Ok(msg) => {
-                            if tx.send(NetEvent::Msg { conn, msg }).is_err() {
-                                return Exit::Quit;
-                            }
-                        }
-                        Err(e) => bevy::log::debug!("Mensaje ignorado de conn_id={conn}: {e}"),
+                    if !line.hear(&text) {
+                        return Exit::Quit;
                     }
                 }
                 Message::Close(frame) => return Exit::Goodbye(frame),
@@ -253,8 +474,7 @@ async fn serve_phone(socket: WebSocket, conn: u64, Shared { tx, pace, .. }: &Sha
         }
     };
     let write = async {
-        let mut beat = interval_at(tokio::time::Instant::now() + pace.ping, pace.ping);
-        beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut beat = heartbeat(pace);
         loop {
             let m = tokio::select! {
                 biased;
@@ -270,16 +490,7 @@ async fn serve_phone(socket: WebSocket, conn: u64, Shared { tx, pace, .. }: &Sha
             }
         }
     };
-    let watch = async {
-        loop {
-            let quiet = start.elapsed().saturating_sub(Duration::from_millis(heard.load(Ordering::Relaxed)));
-            match pace.silence.checked_sub(quiet) {
-                Some(left) if !left.is_zero() => sleep(left).await,
-                _ => return Exit::Silent(quiet),
-            }
-        }
-    };
-    let exit = tokio::select! { e = read => e, e = write => e, e = watch => e };
+    let exit = tokio::select! { e = read => e, e = write => e, e = line.silence(pace.silence) => e };
 
     // Despedida: si aún escucha, que sepa por qué.
     let (code, reason) = match &exit {
@@ -386,8 +597,8 @@ mod tests {
     #[test]
     fn serves_page_and_falls_back_when_port_is_taken() {
         let (tx, _rx) = crossbeam_channel::unbounded();
-        let a = start(0, 0, &HOME, tx.clone()).unwrap();
-        let second = start(a.http, a.https.unwrap(), &HOME, tx).unwrap();
+        let a = start(0, 0, &HOME, None, tx.clone()).unwrap();
+        let second = start(a.http, a.https.unwrap(), &HOME, None, tx).unwrap();
         assert_ne!(a.https, second.https);
         let (a, b) = (a.http, second.http);
         assert_ne!(a, b);
@@ -405,12 +616,13 @@ mod tests {
     #[test]
     fn websocket_roundtrip() {
         let (tx, rx) = crossbeam_channel::unbounded();
-        let mut s = websocket(start(0, 0, &HOME, tx).unwrap().http);
+        let mut s = websocket(start(0, 0, &HOME, None, tx).unwrap().http);
         let wait = Duration::from_secs(5);
-        let NetEvent::Open { conn, out } = rx.recv_timeout(wait).unwrap() else { panic!() };
+        let NetEvent::Open { conn, out, link } = rx.recv_timeout(wait).unwrap() else { panic!() };
+        assert_eq!(link, Link { stream: false, secure: false });
         s.write_all(&frame("esto no es json")).unwrap();
         s.write_all(&frame(r#"{"t":"hop"}"#)).unwrap();
-        let NetEvent::Msg { conn: c, msg } = rx.recv_timeout(wait).unwrap() else { panic!() };
+        let NetEvent::Msg { conn: c, msg, .. } = rx.recv_timeout(wait).unwrap() else { panic!() };
         assert_eq!((c, msg), (conn, ClientMsg::Hop));
 
         out.send(&ServerMsg::Full);
@@ -424,7 +636,7 @@ mod tests {
     #[test]
     fn pings_are_answered_without_the_game() {
         let (tx, rx) = crossbeam_channel::unbounded();
-        let mut s = websocket(start(0, 0, &HOME, tx).unwrap().http);
+        let mut s = websocket(start(0, 0, &HOME, None, tx).unwrap().http);
         s.write_all(&frame(r#"{"type":"ping","t":1766900000123}"#)).unwrap();
         assert_eq!(read_frame(&mut s), (0x81, br#"{"t":1766900000123,"type":"pong"}"#.to_vec()));
         // Y el `Ping` del propio WebSocket, con su mismo contenido.
@@ -438,7 +650,7 @@ mod tests {
     #[test]
     fn only_total_silence_closes_a_connection() {
         let (tx, rx) = crossbeam_channel::unbounded();
-        let mut s = websocket(start_with(0, 0, &HOME, tx, pace(100, 600)).unwrap().http);
+        let mut s = websocket(start_with(0, 0, &HOME, None, tx, pace(100, 600)).unwrap().http);
         let born = Instant::now();
         while born.elapsed() < Duration::from_millis(1500) {
             assert_eq!(read_frame(&mut s).0, PING);
@@ -463,7 +675,7 @@ mod tests {
     #[test]
     fn bursts_never_disconnect_a_slow_phone() {
         let (tx, rx) = crossbeam_channel::unbounded();
-        let mut s = websocket(start(0, 0, &HOME, tx).unwrap().http);
+        let mut s = websocket(start(0, 0, &HOME, None, tx).unwrap().http);
         let NetEvent::Open { out, .. } = rx.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!() };
         // 20 000 estados de 4 KB: ni por asomo caben en los búferes de la red.
         let state = |n: u32| ServerMsg::View { view: PhoneView::Watch { title: n.to_string(), text: "x".repeat(4000) }, tools: vec![] };
@@ -494,12 +706,12 @@ mod tests {
     #[test]
     fn a_replaced_connection_is_told_why() {
         let (tx, rx) = crossbeam_channel::unbounded();
-        let port = start(0, 0, &HOME, tx).unwrap().http;
+        let port = start(0, 0, &HOME, None, tx).unwrap().http;
         let wait = Duration::from_secs(5);
         let mut old = websocket(port);
-        let NetEvent::Open { conn: a, out } = rx.recv_timeout(wait).unwrap() else { panic!() };
+        let NetEvent::Open { conn: a, out, .. } = rx.recv_timeout(wait).unwrap() else { panic!() };
         let mut new = websocket(port);
-        let NetEvent::Open { conn: b, out: _keep } = rx.recv_timeout(wait).unwrap() else { panic!() };
+        let NetEvent::Open { conn: b, out: _keep, .. } = rx.recv_timeout(wait).unwrap() else { panic!() };
         assert!(b > a, "los conn_id solo crecen");
         out.close(End::Replaced);
         let (kind, why) = read_frame(&mut old);
@@ -559,7 +771,7 @@ mod tests {
     #[test]
     fn https_serves_the_same_page_and_sensors() {
         let (tx, rx) = crossbeam_channel::unbounded();
-        let ports = start(0, 0, &HOME, tx).unwrap();
+        let ports = start(0, 0, &HOME, None, tx).unwrap();
         // Alguien que se queda colgado a medio saludo no estorba a los demás.
         let _stuck = connect(ports.https.unwrap());
         let mut s = secure(ports.https.unwrap());
@@ -580,8 +792,194 @@ mod tests {
         assert!(String::from_utf8_lossy(&buf[..n]).starts_with("HTTP/1.1 101"));
         s.write_all(&frame(r#"{"t":"stick","x":0.5,"y":-1}"#)).unwrap();
         let wait = Duration::from_secs(5);
-        let NetEvent::Open { conn, out: _keep } = rx.recv_timeout(wait).unwrap() else { panic!() };
-        let NetEvent::Msg { conn: c, msg } = rx.recv_timeout(wait).unwrap() else { panic!() };
+        let NetEvent::Open { conn, out: _keep, .. } = rx.recv_timeout(wait).unwrap() else { panic!() };
+        let NetEvent::Msg { conn: c, msg, .. } = rx.recv_timeout(wait).unwrap() else { panic!() };
         assert_eq!((c, msg), (conn, ClientMsg::Stick { x: 0.5, y: -1.0 }));
+    }
+
+    // ------------------------------------------------------------ POST y EventSource
+
+    trait Wire: Read + Write {}
+    impl<T: Read + Write> Wire for T {}
+
+    /// Un móvil que habla por `POST` y oye por `EventSource`, con o sin cifrar.
+    struct Poster {
+        port: u16,
+        tls: bool,
+        ear: Box<dyn Wire>,
+        key: String,
+        n: u64,
+    }
+
+    fn wire(port: u16, tls: bool) -> Box<dyn Wire> {
+        if tls { Box::new(secure(port)) } else { Box::new(connect(port)) }
+    }
+
+    fn line(s: &mut impl Read) -> String {
+        let mut v = Vec::new();
+        while !v.ends_with(b"\r\n") {
+            let mut b = [0];
+            s.read_exact(&mut b).unwrap();
+            v.push(b[0]);
+        }
+        String::from_utf8(v).unwrap().trim_end().into()
+    }
+
+    /// El siguiente mensaje del flujo, saltándose los comentarios. `None`: se ha acabado.
+    fn heard(s: &mut impl Read) -> Option<serde_json::Value> {
+        loop {
+            // Va por trozos: largo en hexadecimal, contenido y salto de línea.
+            let len = usize::from_str_radix(&line(s), 16).unwrap();
+            let mut v = vec![0; len + 2];
+            s.read_exact(&mut v).unwrap();
+            if len == 0 {
+                return None;
+            }
+            if let Some(json) = std::str::from_utf8(&v).unwrap().trim_end().strip_prefix("data: ") {
+                return Some(serde_json::from_str(json).unwrap());
+            }
+        }
+    }
+
+    impl Poster {
+        fn new(port: u16, tls: bool) -> Self {
+            let mut ear = wire(port, tls);
+            ear.write_all(b"GET /sse HTTP/1.1\r\nHost: x\r\nAccept: text/event-stream\r\n\r\n").unwrap();
+            assert!(line(&mut ear).starts_with("HTTP/1.1 200"));
+            while !line(&mut ear).is_empty() {}
+            let open = heard(&mut ear).unwrap();
+            assert_eq!(open["type"], "open");
+            Self { port, tls, ear, key: open["key"].as_str().unwrap().into(), n: 0 }
+        }
+
+        fn raw(&self, n: u64, extra: &str, body: &[u8]) -> u16 {
+            let mut s = wire(self.port, self.tls);
+            s.write_all(format!("POST /post/{}/{n} HTTP/1.1\r\nHost: x\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n", self.key, body.len()).as_bytes()).unwrap();
+            let _ = s.write_all(body);
+            line(&mut s)[9..12].parse().unwrap()
+        }
+
+        fn post(&mut self, lines: &[&str]) -> u16 {
+            self.n += 1;
+            self.raw(self.n, "", lines.join("\n").as_bytes())
+        }
+    }
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    /// Lo mismo que por WebSocket: mensajes en orden, latidos sin pasar por el juego y buzón.
+    #[test]
+    fn posting_works_like_the_websocket() {
+        for tls in [false, true] {
+            let (tx, rx) = crossbeam_channel::unbounded();
+            let ports = start(0, 0, &HOME, None, tx).unwrap();
+            let mut p = Poster::new(if tls { ports.https.unwrap() } else { ports.http }, tls);
+            let NetEvent::Open { conn, out, link } = rx.recv_timeout(WAIT).unwrap() else { panic!() };
+            assert_eq!(link, Link { stream: true, secure: tls });
+            assert_eq!(p.post(&[r#"{"t":"grip","on":true}"#, "esto no es json", r#"{"type":"ping","t":7,"rtt":30}"#, r#"{"t":"hop"}"#]), 204);
+            let got: Vec<_> = (0..3).map(|_| rx.recv_timeout(WAIT).unwrap()).collect();
+            assert!(matches!(&got[..], [NetEvent::Msg { msg: ClientMsg::Grip { on: true, .. }, conn: a, .. }, NetEvent::Echo { rtt, .. }, NetEvent::Msg { msg: ClientMsg::Hop, .. }] if *a == conn && *rtt == 0.03), "{got:?}");
+            assert_eq!(heard(&mut p.ear).unwrap(), serde_json::json!({ "type": "pong", "t": 7 }));
+            out.send(&ServerMsg::Full);
+            assert_eq!(heard(&mut p.ear).unwrap()["t"], "full");
+            drop(p);
+            assert!(matches!(rx.recv_timeout(WAIT).unwrap(), NetEvent::Closed { conn: c } if c == conn));
+        }
+    }
+
+    /// Repetir un envío cuya respuesta se perdió no repite el gesto.
+    #[test]
+    fn a_repeated_post_counts_once() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let p = Poster::new(start(0, 0, &HOME, None, tx).unwrap().http, false);
+        let NetEvent::Open { out: _keep, .. } = rx.recv_timeout(WAIT).unwrap() else { panic!() };
+        for n in [1, 1, 2, 1, 2] {
+            assert_eq!(p.raw(n, "", br#"{"t":"hop"}"#), 204);
+        }
+        assert_eq!(rx.try_iter().count(), 2);
+    }
+
+    /// Sustitución: la vieja se entera del motivo, deja de valer y la nueva sigue.
+    #[test]
+    fn a_replaced_poster_is_told_why_and_its_key_dies() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let port = start(0, 0, &HOME, None, tx).unwrap().http;
+        let mut old = Poster::new(port, false);
+        let NetEvent::Open { conn: a, out, .. } = rx.recv_timeout(WAIT).unwrap() else { panic!() };
+        let mut new = Poster::new(port, false);
+        let NetEvent::Open { conn: b, out: _keep, .. } = rx.recv_timeout(WAIT).unwrap() else { panic!() };
+        assert!(b > a);
+        out.close(End::Replaced);
+        assert_eq!(heard(&mut old.ear).unwrap(), serde_json::json!({ "type": "bye", "code": 4000 }));
+        assert_eq!(heard(&mut old.ear), None);
+        assert!(matches!(rx.recv_timeout(WAIT).unwrap(), NetEvent::Closed { conn } if conn == a));
+        assert_eq!(old.post(&[r#"{"t":"hop"}"#]), 410);
+        assert_eq!(new.post(&[r#"{"t":"hop"}"#]), 204);
+        assert!(matches!(rx.recv_timeout(WAIT).unwrap(), NetEvent::Msg { conn, .. } if conn == b));
+    }
+
+    /// Mientras lata sigue dentro; en cuanto calla, fuera.
+    #[test]
+    fn a_silent_poster_is_closed() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let mut p = Poster::new(start_with(0, 0, &HOME, None, tx, pace(100, 700)).unwrap().http, false);
+        let NetEvent::Open { out: _keep, .. } = rx.recv_timeout(WAIT).unwrap() else { panic!() };
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(p.post(&[r#"{"type":"ping","t":1}"#]), 204);
+            assert_eq!(heard(&mut p.ear).unwrap()["type"], "pong");
+        }
+        assert!(rx.is_empty(), "sigue dentro");
+        assert_eq!(heard(&mut p.ear).unwrap()["code"], 1001);
+        assert!(matches!(rx.recv_timeout(WAIT).unwrap(), NetEvent::Closed { .. }));
+        assert!(rx.recv_timeout(Duration::from_millis(1500)).is_err(), "se avisa una sola vez");
+    }
+
+    #[test]
+    fn rubbish_floods_and_strangers_do_no_harm() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let port = start(0, 0, &HOME, None, tx).unwrap().http;
+        let mut p = Poster::new(port, false);
+        let NetEvent::Open { out, .. } = rx.recv_timeout(WAIT).unwrap() else { panic!() };
+        // Otra página web, una clave inventada, un número absurdo, algo enorme y basura.
+        assert_eq!(p.raw(1, "Origin: https://malo.example\r\n", br#"{"t":"hop"}"#), 403);
+        assert_eq!(p.raw(1, "Origin: http://x\r\n", br#"{"t":"hop"}"#), 204);
+        assert!(matches!(rx.recv_timeout(WAIT).unwrap(), NetEvent::Msg { msg: ClientMsg::Hop, .. }));
+        assert_eq!(Poster { port, tls: false, ear: wire(port, false), key: "0".repeat(32), n: 0 }.post(&["{}"]), 410);
+        assert_eq!(p.raw(2, "", &vec![b'x'; MAX_POST + 1]), 413);
+        let junk: Vec<u8> = (0..20_000).map(|k| (k * 7 % 256) as u8).collect();
+        assert_eq!(p.raw(3, "", &junk), 204);
+        assert_eq!(p.raw(4, "", format!(r#"{{"t":"action","id":"{}"}}"#, "x".repeat(MAX_MESSAGE)).as_bytes()), 204, "se ignora");
+        let deep = "[".repeat(5000);
+        assert_eq!(p.raw(5, "", deep.as_bytes()), 204);
+        assert!(rx.is_empty());
+        // Una riada: se atiende lo que cabe y sigue dentro.
+        p.n = 5;
+        for _ in 0..4 {
+            assert_eq!(p.post(&[r#"{"t":"hop"}"#; 400]), 204);
+        }
+        let got = rx.try_iter().count();
+        assert!((200..1000).contains(&got), "{got}");
+        out.send(&ServerMsg::Full);
+        assert_eq!(heard(&mut p.ear).unwrap()["t"], "full");
+        // Y el WebSocket tampoco se abre desde otra página.
+        let mut s = connect(port);
+        s.write_all(b"GET /ws HTTP/1.1\r\nHost: x\r\nOrigin: https://malo.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").unwrap();
+        assert!(line(&mut s).starts_with("HTTP/1.1 403"));
+    }
+
+    #[test]
+    fn there_is_a_limit_of_open_connections_and_it_recovers() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let port = start(0, 0, &HOME, None, tx).unwrap().http;
+        let mut all: Vec<_> = (0..MAX_CONNECTIONS).map(|_| Poster::new(port, false)).collect();
+        assert!(http_get(port, "/sse").starts_with("HTTP/1.1 503"));
+        all.clear();
+        let end = Instant::now() + WAIT;
+        while rx.try_iter().filter(|e| matches!(e, NetEvent::Closed { .. })).count() == 0 {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Poster::new(port, false);
     }
 }

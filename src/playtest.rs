@@ -362,7 +362,9 @@ fn serve_phones() {
     App::new().add_plugins(bevy::log::LogPlugin::default());
     let mut g = Playtest::new();
     g.app.insert_resource(TimeUpdateStrategy::Automatic);
-    println!("{:?}", g.app.world().resource::<crate::network::NetInfo>().url());
+    let net = g.app.world().resource::<crate::network::NetInfo>();
+    // Esta línea la lee `tests/mando/prueba.js`.
+    println!("MANDO http={} https={}", net.port.unwrap_or(0), net.secure_port.unwrap_or(0));
     // `PLAY=bolos-10` empieza esa actividad cuando ya ha entrado el móvil; `SPEED` la acelera.
     let mut play = std::env::var("PLAY").ok().and_then(|s| ActivityId::ALL.into_iter().find(|a| a.spec().slug == s));
     let speed: f32 = std::env::var("SPEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);

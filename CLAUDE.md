@@ -32,6 +32,7 @@ cargo test                                    # ONLY=bolos-10,golf cargo test po
 cargo clippy --all-targets
 SHOTS=/tmp/fotos ONLY=menu-sports,play-golf AT=3,9 PLAYERS=8 cargo test shots -- --ignored
 SERVE=60 PLAY=bolos-10 cargo test serve_phones -- --ignored --nocapture   # servidor de verdad, para probar la web con un navegador
+node tests/mando/prueba.js ws                 # partida con Playwright; también sse y rescate, mandos.js y vistas.js <carpeta de capturas>
 ```
 
 En Linux: `apt install libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config` (y `mesa-vulkan-drivers` para las capturas). Comprobación cruzada de Windows, sin enlazar:
@@ -66,7 +67,7 @@ Las cabeceras pueden ser mínimas (assert, limits, stdint, stdlib, string…), p
 | `sky.rs`, `decor.rs`, `props.rs` | Sol, bruma y nubes (`Look`); agua, muros, gradas y piezas de decorado; objetos sueltos |
 | `booth.rs`, `podium.rs` | Retratos y fotos de las tarjetas; podio, confeti y tabla |
 | `avatar/` | `spec` (rasgos), `rig` (23 huesos), `body`, `hair`, `build`, `face`, `anim` |
-| `network/` | `server` (axum + tokio en su hilo, HTTP y HTTPS), `tls`, `protocol`, `outbox`, `menu` (botones de cada pantalla para el móvil 1), `sync` (asientos, vistas, gestos), `web/index.html` (el mando) |
+| `network/` | `server` (axum + tokio en su hilo, HTTP y HTTPS), `tls`, `protocol`, `outbox`, `menu` (botones de cada pantalla para el móvil 1), `sync` (asientos, vistas, gestos), `web/` (el mando: `index.html` es el esqueleto y `server::PAGE` le mete dentro `estilo.css`, `avatar.js`, `mandos.js` con el dibujo y el tacto de cada gesto, y `app.js`) |
 | `ui/` | `mod` (acciones y flujo), `screens`, `overlays`, `studio`, `widgets`, `nav`, `corner`, `morph`, `scenery` (cámara y fondos), `world` (rótulos sobre el 3D) |
 | `playtest.rs` | Partidas enteras sin ventana, con 1 y con el máximo de jugadores |
 | `shots.rs` | Capturas |
@@ -96,7 +97,9 @@ play::install(app, ActivityId::Golf, setup, play);
 
 ### Gestos y ejes
 
-El móvil solo envía datos (~60 Hz, en lotes): marca de tiempo, cuaternión, velocidad angular y aceleración. **Los gestos se detectan en el PC**, en `motion/detect.rs`. Los ejes del W3C (x este, y norte, z arriba) pasan a la escena como (x, z, −y): identidad = móvil tumbado boca arriba con el borde superior hacia la tele. El eje largo del móvil es −Z. «Centrar» guarda solo el giro horizontal como cero. Las trazas de verdad van en `tests/traces/*.json` y se vuelven tests.
+El móvil solo envía datos (~60 Hz, en lotes): marca de tiempo, cuaternión, velocidad angular y aceleración. **Los gestos se detectan en el PC**, en `motion/detect.rs`. Los ejes del W3C (x este, y norte, z arriba) pasan a la escena como (x, z, −y): identidad = móvil tumbado boca arriba con el borde superior hacia la tele. El eje largo del móvil es −Z. «Centrar» guarda solo el giro horizontal como cero. `rotationRate` da alpha, beta y gamma sobre x, y, z, y el iPhone da la aceleración con el signo contrario: la web lo iguala y `tests/mando/mandos.js` lo comprueba.
+
+Las trazas van en `tests/traces/*.json` y se vuelven tests solas (`motion/trials.rs`); las `sintetica-*` salen de un brazo simulado. **Para grabar una de verdad**: en el móvil, con los sensores activados, mantener pulsado «Conectado» 2 segundos, elegir el gesto, «Empezar», hacerlo tantas veces como se haya dicho y «Descargar».
 
 ### Detalles que conviene saber
 

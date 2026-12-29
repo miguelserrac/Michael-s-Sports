@@ -34,6 +34,42 @@ jobs:
       - name: Pruebas
         run: cargo test --locked
 
+  # El mando de los móviles en un navegador de verdad, contra el juego y por cada transporte.
+  mando:
+    runs-on: ubuntu-latest
+    env:
+      NODE_PATH: ${{ github.workspace }}/../navegador/node_modules
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias del sistema
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Fuera del repositorio: el juego no depende de nada de esto.
+      - name: Navegador
+        run: npm install --prefix ../navegador playwright@1.63.0 && ../navegador/node_modules/.bin/playwright install --with-deps chromium
+      - name: Compilar
+        run: cargo test --locked --no-run
+      - name: Partida por WebSocket
+        run: node tests/mando/prueba.js ws
+      - name: Partida por POST y SSE
+        run: node tests/mando/prueba.js sse
+      - name: Paso automático de uno a otro
+        run: node tests/mando/prueba.js rescate
+      - name: Mandos táctiles, sensores y grabadora
+        run: node tests/mando/mandos.js capturas-mando/gestos
+      - name: Todas las pantallas a tres tamaños
+        run: node tests/mando/vistas.js capturas-mando/pantallas
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-mando
+          path: capturas-mando
+          if-no-files-found: ignore
+
   capturas:
     if: github.event_name != 'release'
     runs-on: ubuntu-latest
