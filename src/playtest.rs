@@ -1,0 +1,381 @@
+//! Partidas completas sin ventana ni tarjeta gráfica, con el tiempo simulado.
+//! Detectan lo que el compilador no ve: sistemas incompatibles, fases que no avanzan…
+
+use std::time::Duration;
+
+use bevy::ecs::system::RunSystemOnce;
+use bevy::prelude::*;
+use bevy::render::RenderPlugin;
+use bevy::render::settings::{RenderCreation, WgpuSettings};
+use bevy::time::TimeUpdateStrategy;
+
+use crate::catalog::{ActivityId, Sport};
+use crate::motion::{Act, Listening, Move, Side, Swing};
+use crate::play::{Match, Phase};
+use crate::progress::{Best, Progress, Records};
+use crate::state::*;
+use crate::training::Drill;
+use crate::ui::{Activate, UiAction};
+
+struct Playtest {
+    app: App,
+    seconds: f32,
+    /// Segundos por fotograma.
+    dt: f32,
+}
+
+impl Playtest {
+    fn new() -> Self {
+        let mut app = App::new();
+        app.add_plugins(
+            DefaultPlugins
+                .build()
+                .disable::<bevy::winit::WinitPlugin>()
+                .disable::<bevy::log::LogPlugin>()
+                .set(RenderPlugin {
+                    render_creation: RenderCreation::Automatic(WgpuSettings { backends: None, ..default() }),
+                    ..default()
+                }),
+        )
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)));
+        crate::build(&mut app, None);
+        app.finish();
+        app.cleanup();
+        let mut g = Self { app, seconds: 0.0, dt: 1.0 / 30.0 };
+        g.run(1.0);
+        g
+    }
+
+    /// Fotogramas más largos, para partidas enteras.
+    fn coarse(mut self, fps: f32) -> Self {
+        self.dt = 1.0 / fps;
+        self.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(self.dt)));
+        self
+    }
+
+    fn step(&mut self) {
+        self.app.update();
+        self.seconds += self.dt;
+    }
+
+    fn run(&mut self, seconds: f32) {
+        for _ in 0..(seconds / self.dt).ceil() as usize {
+            self.step();
+        }
+    }
+
+    fn act(&mut self, a: UiAction) {
+        self.app.world_mut().write_message(Activate(a));
+        self.run(0.2);
+    }
+
+    fn screen(&self) -> Screen {
+        *self.app.world().resource::<State<Screen>>().get()
+    }
+
+    fn until(&mut self, limit: f32, what: &str, done: impl Fn(&Self) -> bool) {
+        let end = self.seconds + limit;
+        while !done(self) {
+            assert!(self.seconds < end, "{what}: no ha llegado en {limit} s ({:?})", self.screen());
+            self.step();
+        }
+    }
+
+    fn game(&self) -> &Match {
+        self.app.world().resource::<Match>()
+    }
+
+    fn phase(&self) -> Phase {
+        self.game().phase
+    }
+
+    /// Prepara y empieza una actividad con `people` personas y `total` participantes.
+    fn play(&mut self, id: ActivityId, option: usize, people: usize, total: usize) {
+        self.act(UiAction::Goto(Screen::Setup));
+        let world = self.app.world_mut();
+        let mut seats = world.resource_mut::<Seats>();
+        (1..MAX_PLAYERS).for_each(|i| seats.0[i].keyboard = i < people);
+        world.resource_mut::<Lobby>().choose(id);
+        self.act(UiAction::SetOption(option));
+        self.act(UiAction::SetPlayers(total));
+        assert_eq!(self.app.world().resource::<Lobby>().players, total, "{id:?}");
+        self.act(UiAction::Start);
+        assert_eq!((self.screen(), self.phase()), (Screen::Match, Phase::Tutorial));
+        self.run(1.0);
+        assert_eq!(self.phase(), Phase::Tutorial, "{id:?} ha empezado solo");
+        self.act(UiAction::Begin);
+    }
+
+    /// Las personas hacen gestos al buen tuntún, según lo que se les pida, hasta el final.
+    fn flail(&mut self, limit: f32) {
+        let end = self.seconds + limit;
+        let mut k = 0u32;
+        while self.phase() != Phase::Results {
+            assert!(self.seconds < end, "{:?} no termina en {limit} s", self.game().id);
+            self.run(0.3);
+            k += 1;
+            let wanted = self.app.world().resource::<Listening>().0;
+            for (seat, g) in wanted.into_iter().enumerate() {
+                let Some(g) = g else { continue };
+                // Un generador sencillo: lo mismo en cada ejecución.
+                let r = |n: u32| ((k * 7919 + seat as u32 * 104_729 + n * 1299) % 1000) as f32 / 1000.0;
+                let s = Swing::new(0.35 + 0.6 * r(1)).side(r(2) * 1.2 - 0.6).lift(r(3)).spin(r(4) * 2.0 - 1.0);
+                let side = if k.is_multiple_of(2) { Side::Left } else { Side::Right };
+                let acts = [g.releases().then_some(Act::Grab), Some(if g.releases() { Act::Throw(s) } else if g.alternates() { Act::Stroke(side, 0.8) } else if g.strikes() { Act::Swing(s) } else { Act::Hop(0.8) }), k.is_multiple_of(5).then_some(Act::Key((k % 4) as u8))];
+                self.app.world_mut().write_message_batch(acts.into_iter().flatten().map(|act| Move { seat, act }));
+            }
+        }
+    }
+
+    fn count<C: Component>(&mut self) -> usize {
+        self.app.world_mut().run_system_once(|q: Query<(), With<C>>| q.iter().count()).unwrap()
+    }
+}
+
+#[test]
+fn every_menu_screen_draws() {
+    let mut g = Playtest::new();
+    for s in [Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Setup, Screen::Training, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio, Screen::Title] {
+        g.act(UiAction::Goto(s));
+        assert_eq!(g.screen(), s);
+        assert!(g.count::<Text>() > 0, "{s:?} está vacía");
+    }
+    for o in [Overlay::Qr, Overlay::PickAvatar(0), Overlay::Pause, Overlay::Soon, Overlay::Music, Overlay::MusicPrompt] {
+        g.act(UiAction::Open(o));
+        assert!(g.count::<crate::ui::nav::ModalRoot>() == 1, "{o:?}");
+        g.act(UiAction::CloseOverlay);
+    }
+}
+
+/// La ventana de música ni parpadea ni cambia de tamaño: pase lo que pase con sus datos, sus
+/// piezas son siempre las mismas y miden siempre lo mismo. Y lo mismo las demás ventanas.
+#[test]
+fn windows_are_updated_in_place() {
+    use crate::music::Settings;
+    use crate::ui::nav::ModalRoot;
+    type Piece = (Entity, Vec2);
+    fn pieces<M: Component>(g: &mut Playtest) -> Vec<Piece> {
+        g.app.world_mut().run_system_once(|roots: Query<Entity, With<M>>, kids: Query<&Children>, nodes: Query<(&Node, &ComputedNode)>| {
+            // Los textos sí cambian de ancho; las cajas que los llevan, no: miden lo que dice su nodo.
+            let root = roots.single().unwrap();
+            kids.iter_descendants(root)
+                .filter_map(|e| nodes.get(e).ok().map(|(n, c)| (e, if matches!((n.width, n.height), (Val::Px(_), Val::Px(_))) { c.size() } else { Vec2::ZERO })))
+                .collect::<Vec<Piece>>()
+        }).unwrap()
+    }
+    let boxes = |v: &[Piece]| v.iter().filter(|p| p.1 != Vec2::ZERO).copied().collect::<Vec<_>>();
+    let mut g = Playtest::new();
+    // Con una carpeta puesta, que es cuando se veía el fallo.
+    let dir = std::env::temp_dir().join(format!("mplus-ventana-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    g.app.world_mut().resource_mut::<Settings>().music_folder = Some(dir.to_string_lossy().into());
+    g.act(UiAction::Goto(Screen::Sports));
+    g.act(UiAction::Open(Overlay::Music));
+    // El rato que tarda en mirar la carpeta.
+    std::thread::sleep(Duration::from_millis(200));
+    g.run(1.0);
+    let before = pieces::<ModalRoot>(&mut g);
+    assert!(before.len() > 40 && before.iter().any(|p| p.1.x > 700.0), "la ventana no se ha maquetado");
+    for _ in 0..60 {
+        g.step();
+        assert_eq!(pieces::<ModalRoot>(&mut g), before);
+    }
+    // Volumen, foco y ratón, fotograma a fotograma.
+    for k in 0..60 {
+        match k {
+            5 | 15 => { g.app.world_mut().write_message(Activate(UiAction::MusicVolume(-1))); }
+            25 => { g.app.world_mut().write_message(Activate(UiAction::SfxVolume(1))); }
+            30 => { g.app.world_mut().write_message(Activate(UiAction::CycleVolume)); }
+            35 | 40 => { g.app.world_mut().write_message(crate::input::Nav::Down); }
+            45 => {
+                let e = g.app.world_mut().query_filtered::<Entity, With<Interaction>>().iter(g.app.world()).last().unwrap();
+                g.app.world_mut().entity_mut(e).insert(Interaction::Hovered);
+            }
+            _ => {}
+        }
+        g.step();
+        let now = pieces::<ModalRoot>(&mut g);
+        assert_eq!(now.iter().map(|p| p.0).collect::<Vec<_>>(), before.iter().map(|p| p.0).collect::<Vec<_>>(), "fotograma {k}");
+        assert_eq!(boxes(&now), boxes(&before), "fotograma {k}");
+    }
+    assert!((g.app.world().resource::<Settings>().music_volume - 0.45).abs() < 0.01);
+    // Al silenciar del todo se apaga su botón, pero nadie se mueve de sitio.
+    (0..8).for_each(|_| g.act(UiAction::MusicVolume(-1)));
+    assert_eq!(boxes(&pieces::<ModalRoot>(&mut g)), boxes(&before));
+    g.act(UiAction::CloseOverlay);
+    std::fs::remove_dir_all(&dir).ok();
+    // Llega un móvil o se guarda un récord con otras ventanas y pantallas delante.
+    for o in [Overlay::Pause, Overlay::Qr, Overlay::MusicPrompt, Overlay::Soon] {
+        g.act(UiAction::Open(o));
+        g.run(0.5);
+        let before = pieces::<ModalRoot>(&mut g);
+        g.app.world_mut().resource_mut::<Seats>().join(7, "a");
+        g.app.world_mut().resource_mut::<Records>().marks.insert("otra".into(), Best { name: "Ana".into(), value: 1.0 });
+        g.run(0.2);
+        g.app.world_mut().resource_mut::<Seats>().leave(7);
+        g.run(0.2);
+        assert_eq!(boxes(&pieces::<ModalRoot>(&mut g)), boxes(&before), "{o:?}");
+        g.act(UiAction::CloseOverlay);
+    }
+    for s in [Screen::Sports, Screen::Records, Screen::Setup, Screen::Options] {
+        g.act(UiAction::Goto(s));
+        g.run(0.5);
+        let before = pieces::<crate::ui::ScreenRoot>(&mut g);
+        g.app.world_mut().resource_mut::<Records>().marks.insert("otra".into(), Best { name: "Ana".into(), value: 1.0 });
+        g.app.world_mut().resource_mut::<Lobby>().difficulty = Difficulty::Hard;
+        g.run(0.2);
+        assert_eq!(boxes(&pieces::<crate::ui::ScreenRoot>(&mut g)), boxes(&before), "{s:?}");
+    }
+}
+
+/// Fotogramas por segundo en las partidas enteras.
+const FPS: f32 = 20.0;
+/// Pruebas que corren a la vez.
+const PARTS: usize = 8;
+
+macro_rules! podiums {
+    ($($name:ident $part:expr),+) => {$(
+        #[test]
+        fn $name() {
+            to_the_podium($part);
+        }
+    )+};
+}
+
+podiums!(podium_1 0, podium_2 1, podium_3 2, podium_4 3, podium_5 4, podium_6 5, podium_7 6, podium_8 7);
+
+/// Para probar solo unas cuantas: `ONLY=bolos-10,golf cargo test podium`.
+fn wanted(slug: &str) -> bool {
+    std::env::var("ONLY").ok().is_none_or(|o| o.split(',').any(|s| s == slug))
+}
+
+/// Cada actividad, hasta el final, con una persona y con todas las que caben.
+fn to_the_podium(part: usize) {
+    let mine: Vec<ActivityId> = ActivityId::ALL.into_iter().filter(|a| a.spec().ready && wanted(a.spec().slug)).skip(part).step_by(PARTS).collect();
+    if mine.is_empty() {
+        return;
+    }
+    let mut g = Playtest::new().coarse(FPS);
+    for id in mine {
+        let spec = id.spec();
+        let (least, most) = spec.players;
+        let options = spec.options.list.len().max(1);
+        for (round, (people, total)) in [(1, least), (spec.humans, most)].into_iter().enumerate() {
+            // La opción corta con una persona y otra distinta con todas; la larga se queda fuera.
+            g.play(id, round.min(options - 1).min(1), people, total);
+            g.flail(900.0);
+            g.run(0.5);
+            let m = g.game();
+            assert_eq!(m.reports.len(), total, "{id:?}");
+            assert!(m.reports.iter().any(|r| r.place == 1), "{id:?}: nadie ha ganado");
+            assert!(m.reports.iter().all(|r| !r.detail.is_empty()), "{id:?}: sin detalle");
+            assert_eq!(m.gains.len(), people, "{id:?}: lo ganado es de las personas");
+            // Todas las insignias se apoyan en datos que la actividad cuenta de verdad.
+            g.run(1.5);
+            assert!(g.count::<Text>() > 0);
+            g.act(UiAction::ExitToMenu);
+            assert_eq!(g.screen(), Screen::Sports);
+        }
+    }
+}
+
+/// Sin nadie al mando, la CPU juega por todos y nada se queda esperando.
+#[test]
+fn empty_seats_play_by_themselves() {
+    let mut g = Playtest::new().coarse(FPS);
+    for id in [ActivityId::TenFrames, ActivityId::Archery, ActivityId::Boxing].into_iter().filter(|a| a.spec().ready && wanted(a.spec().slug)) {
+        g.play(id, 0, 1, 2);
+        // El asiento 1 pierde su móvil: también lo lleva la CPU.
+        let mut seats = g.app.world_mut().resource_mut::<Seats>();
+        seats.join(1, "a");
+        seats.leave(1);
+        g.until(900.0, "resultados", |g| g.phase() == Phase::Results);
+        g.run(1.5);
+        g.act(UiAction::ExitToMenu);
+        g.app.world_mut().resource_mut::<Seats>().0[0].phone = None;
+    }
+}
+
+/// La revancha empieza de cero y sin tutorial; desde la pausa se puede volver a ver.
+#[test]
+fn rematches_and_lessons_start_over() {
+    let Some(id) = ActivityId::ALL.into_iter().find(|a| a.spec().ready && a.spec().players.0 == 1) else { return };
+    let mut g = Playtest::new();
+    g.play(id, 0, 1, 1);
+    g.until(6.0, "juego", |g| g.phase() == Phase::Play);
+    g.act(UiAction::Back);
+    assert_eq!(g.app.world().resource::<Modal>().0, Some(Overlay::Pause));
+    g.act(UiAction::Again);
+    assert!(g.app.world().resource::<Modal>().is_none() && matches!(g.phase(), Phase::Center | Phase::Countdown));
+    g.until(6.0, "juego", |g| g.phase() == Phase::Play);
+    g.act(UiAction::Back);
+    g.act(UiAction::Lesson);
+    assert_eq!(g.phase(), Phase::Tutorial);
+}
+
+#[test]
+fn drills_reach_their_medal() {
+    let ready: Vec<Drill> = Drill::ALL.into_iter().filter(|d| d.info().ready && wanted(d.info().slug)).collect();
+    if ready.is_empty() {
+        return;
+    }
+    let mut g = Playtest::new().coarse(FPS);
+    for d in ready {
+        g.act(UiAction::PickDrill(d));
+        assert_eq!(g.screen(), Screen::Match, "{d:?}");
+        g.act(UiAction::Begin);
+        g.flail(240.0);
+        g.run(0.5);
+        assert_eq!(g.game().reports.len(), 1);
+        assert!(g.game().reports[0].mark.is_some(), "{d:?} no deja marca");
+        g.act(UiAction::ExitToMenu);
+        assert_eq!(g.screen(), Screen::Training);
+    }
+}
+
+/// Todas las sedes se pueden visitar seguidas sin que quede nada de la anterior.
+#[test]
+fn moving_between_sports_leaves_nothing_behind() {
+    let mut g = Playtest::new();
+    let mut count = vec![];
+    for _ in 0..2 {
+        for s in Sport::ALL {
+            let Some(a) = s.def().activities.iter().find(|a| a.ready) else { continue };
+            g.play(a.id, 0, 1, a.players.0);
+            g.run(0.5);
+            g.act(UiAction::ExitToMenu);
+            g.run(0.5);
+        }
+        count.push(g.count::<Transform>());
+    }
+    assert!(count[1] <= count[0] + 20, "se acumulan entidades: {count:?}");
+    assert!(g.app.world().resource::<Progress>().profiles.is_empty(), "nada acabado, nada apuntado");
+}
+
+/// Deja el juego en marcha, sin ventana, con el servidor de mandos de verdad, para probar
+/// la web con un navegador: `SERVE=60 cargo test serve_phones -- --ignored --nocapture`.
+#[test]
+#[ignore = "es para probar los móviles a mano"]
+fn serve_phones() {
+    let seconds: f32 = std::env::var("SERVE").ok().and_then(|s| s.parse().ok()).unwrap_or(60.0);
+    // El registro es de todo el proceso: así se ve por qué se abre y se cierra cada conexión.
+    App::new().add_plugins(bevy::log::LogPlugin::default());
+    let mut g = Playtest::new();
+    g.app.insert_resource(TimeUpdateStrategy::Automatic);
+    println!("{:?}", g.app.world().resource::<crate::network::NetInfo>().url());
+    // `PLAY=bolos-10` empieza esa actividad cuando ya ha entrado el móvil; `SPEED` la acelera.
+    let mut play = std::env::var("PLAY").ok().and_then(|s| ActivityId::ALL.into_iter().find(|a| a.spec().slug == s));
+    let speed: f32 = std::env::var("SPEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs_f32() < seconds {
+        if start.elapsed().as_secs_f32() > 4.0
+            && let Some(id) = play.take()
+        {
+            g.app.world_mut().resource_mut::<Lobby>().choose(id);
+            g.act(UiAction::Start);
+            g.app.world_mut().resource_mut::<Time<Virtual>>().set_relative_speed(speed);
+        }
+        g.app.update();
+        std::thread::sleep(Duration::from_millis(12));
+    }
+}

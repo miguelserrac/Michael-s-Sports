@@ -1,0 +1,362 @@
+//! Marco común de todas las actividades.
+//!
+//! Fases: tutorial → centrar mando → cuenta atrás → juego → resultados. El tutorial es lo único
+//! que espera a alguien; en lo demás, un tope de tiempo impide que nadie deje parada la partida.
+//!
+//! Cada deporte registra sus actividades con `install`: `setup` monta la escena al entrar en
+//! `Screen::Match` y `play` la mueve mientras `Match::phase == Play` y no hay repetición. Hablan
+//! con el marco por `Court`: gestos, mandos, turnos, marcador, datos y final.
+
+pub mod court;
+pub mod crowd;
+pub mod fx;
+pub mod hud;
+pub mod movers;
+pub mod replay;
+pub mod results;
+pub mod tutorial;
+
+pub use court::Court;
+pub use fx::{Ttl, burst, jolt, loose, pop_text, shout, splash};
+
+use std::collections::BTreeMap;
+
+use bevy::ecs::system::ScheduleSystem;
+use bevy::prelude::*;
+
+use crate::audio::{Sfx, sfx};
+use crate::catalog::{ActivityId, Pace, Spec};
+use crate::geo::*;
+use crate::island;
+use crate::motion::{Controls, Listening, Trackers};
+use crate::network::{Pad, PhoneView, PhoneViews, host};
+use crate::sky::{Look, Mood};
+use crate::state::*;
+use crate::ui::scenery::{CameraRig, SceneRoot};
+
+/// Cada número de la cuenta atrás.
+const BEAT: f32 = 0.8;
+/// Lo que se espera a que alguien centre su mando.
+pub const CENTER_LIMIT: f32 = 9.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Phase {
+    /// Cómo se juega, el tiempo que haga falta.
+    #[default]
+    Tutorial,
+    /// Cada uno apunta a la tele y toca «Centrar».
+    Center,
+    Countdown,
+    Play,
+    Results,
+}
+
+/// Lo que ha hecho un jugador.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Report {
+    /// Puesto desde 1; los empates lo comparten.
+    pub place: usize,
+    /// Marca de la actividad (`Spec::mark`). `None`: no la ha completado.
+    pub mark: Option<f32>,
+    /// Lo que se lee en la tabla: «182 puntos», «6-4»…
+    pub detail: String,
+    /// Datos para insignias y totales.
+    pub stats: BTreeMap<&'static str, f32>,
+}
+
+/// La partida en curso.
+#[derive(Resource, Default)]
+pub struct Match {
+    pub id: ActivityId,
+    /// Índice en `Spec::options`.
+    pub option: usize,
+    pub phase: Phase,
+    /// Segundos en la fase actual.
+    pub t: f32,
+    pub reports: Vec<Report>,
+    /// Datos que se van juntando durante la partida.
+    pub stats: [BTreeMap<&'static str, f32>; MAX_PLAYERS],
+    /// A quién le toca, en las actividades por turnos.
+    pub turn: Option<usize>,
+    /// Quién ha centrado ya su mando para lo que viene.
+    pub centered: [bool; MAX_PLAYERS],
+    /// Segundos esperando a que centre quien tiene el turno.
+    pub waiting: f32,
+    /// Equipo de cada jugador, si la actividad los tiene: con un compañero no se compite.
+    pub teams: Option<Vec<usize>>,
+    /// Asiento que ocupa el campeón o la campeona del deporte.
+    pub champion: Option<usize>,
+    /// Reto de entrenamiento en marcha.
+    pub drill: Option<crate::training::Drill>,
+    /// Lo ganado: habilidad, insignias y récords. Lo rellena `progress` al acabar.
+    pub gains: Vec<crate::progress::Gain>,
+    /// Resultado ya anotado.
+    pub settled: bool,
+    /// Es una revancha: el tutorial ya se ha visto.
+    pub again: bool,
+}
+
+impl Match {
+    pub fn new(id: ActivityId, option: usize) -> Self {
+        Self { id, option: id.spec().option(option), ..default() }
+    }
+
+    pub fn spec(&self) -> &'static Spec {
+        self.id.spec()
+    }
+
+    pub fn enter(&mut self, p: Phase) {
+        self.phase = p;
+        self.t = 0.0;
+    }
+
+    /// ¿Se manejan botones en pantalla en vez de jugar?
+    pub fn in_menu(&self) -> bool {
+        matches!(self.phase, Phase::Tutorial | Phase::Results)
+    }
+
+    /// ¿Juegan estos dos en el mismo equipo?
+    pub fn allies(&self, a: usize, b: usize) -> bool {
+        self.teams.as_ref().is_some_and(|t| t.get(a).is_some() && t.get(a) == t.get(b))
+    }
+
+    /// Fin de la partida. Los datos juntados con `Court::stat` se añaden solos.
+    pub fn finish(&mut self, mut reports: Vec<Report>) {
+        for (r, s) in reports.iter_mut().zip(&mut self.stats) {
+            for (k, v) in std::mem::take(s) {
+                r.stats.entry(k).or_insert(v);
+            }
+        }
+        self.reports = reports;
+        self.enter(Phase::Results);
+    }
+}
+
+/// Puestos (desde 1) a partir de una puntuación en la que menos es mejor. Los empates
+/// comparten puesto y el siguiente salta: 1, 1, 3…
+pub fn places<T: PartialOrd>(scores: &[T]) -> Vec<usize> {
+    scores.iter().map(|s| 1 + scores.iter().filter(|o| *o < s).count()).collect()
+}
+
+/// Informes a partir de las marcas de cada uno. `lower`: menos es mejor. Quien no tiene marca
+/// queda detrás de todos.
+pub fn rank(marks: &[Option<f32>], lower: bool, detail: impl Fn(usize) -> String) -> Vec<Report> {
+    let key: Vec<f32> = marks.iter().map(|m| m.map_or(f32::MAX, |v| if lower { v } else { -v })).collect();
+    places(&key)
+        .into_iter()
+        .enumerate()
+        .map(|(i, place)| Report { place, mark: marks[i], detail: detail(i), stats: default() })
+        .collect()
+}
+
+/// Índices de jugador ordenados por puesto.
+pub fn ranking(reports: &[Report]) -> Vec<usize> {
+    let mut v: Vec<usize> = (0..reports.len()).collect();
+    v.sort_by_key(|i| reports[*i].place);
+    v
+}
+
+/// Número aleatorio con distribución normal aproximada.
+pub fn gauss(mean: f32, sd: f32) -> f32 {
+    let s: f32 = (0..6).map(|_| rand::random::<f32>()).sum::<f32>() - 3.0;
+    mean + s * sd * std::f32::consts::SQRT_2
+}
+
+pub fn decimal(v: f32, digits: usize) -> String {
+    format!("{v:.digits$}").replace('.', ",")
+}
+
+/// Avatar de un jugador dentro de la escena.
+#[derive(Component, Clone, Copy)]
+pub struct Actor(pub usize);
+
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum MatchSet {
+    /// Al entrar: la actividad monta su escena.
+    Setup,
+    /// Cada fotograma: la actividad juega.
+    Play,
+}
+
+pub fn is(id: ActivityId) -> impl Fn(Res<Match>) -> bool + Clone {
+    move |m| m.id == id
+}
+
+fn playing(id: ActivityId) -> impl Fn(Res<Match>, Res<State<Screen>>, Res<replay::Replay>) -> bool + Clone {
+    move |m, s, r| m.id == id && m.phase == Phase::Play && *s.get() == Screen::Match && !r.active()
+}
+
+/// Registra una actividad. `setup` corre al entrar, con la isla ya colocada en su sede; `play`,
+/// en cada fotograma de juego.
+pub fn install<A, B>(app: &mut App, id: ActivityId, setup: impl IntoScheduleConfigs<ScheduleSystem, A>, play: impl IntoScheduleConfigs<ScheduleSystem, B>) {
+    app.add_systems(OnEnter(Screen::Match), setup.in_set(MatchSet::Setup).run_if(is(id)))
+        .add_systems(Update, play.in_set(MatchSet::Play).run_if(playing(id)));
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Match>()
+        .init_resource::<court::Turns>()
+        .configure_sets(OnEnter(Screen::Match), MatchSet::Setup.after(enter))
+        .configure_sets(Update, MatchSet::Play.after(advance).run_if(in_state(Screen::Match)))
+        .add_systems(OnEnter(Screen::Match), enter)
+        .add_systems(OnExit(Screen::Match), leave)
+        .add_systems(
+            Update,
+            (
+                (tutorial::flow, advance).chain().before(MatchSet::Play),
+                (court::centering, results::flow, phones).chain().after(MatchSet::Play),
+            )
+                .run_if(in_state(Screen::Match)),
+        )
+        .add_systems(PostUpdate, listen.after(crate::network::SendViews));
+    fx::plugin(app);
+    movers::plugin(app);
+    hud::plugin(app);
+    replay::plugin(app);
+    results::plugin(app);
+    tutorial::plugin(app);
+    crowd::plugin(app);
+}
+
+fn enter(
+    mut commands: Commands,
+    mut game: ResMut<Match>,
+    mut hud: ResMut<hud::Hud>,
+    mut controls: ResMut<Controls>,
+    mut trackers: ResMut<Trackers>,
+    mut views: ResMut<PhoneViews>,
+    mut rig: ResMut<CameraRig>,
+    mut mood: ResMut<Mood>,
+    lobby: Res<Lobby>,
+    old: Query<Entity, With<SceneRoot>>,
+) {
+    old.iter().for_each(|e| commands.entity(e).despawn());
+    // Una revancha empieza de cero, sin repetir el tutorial.
+    let phase = if game.again { Phase::Center } else { Phase::Tutorial };
+    *game = Match { phase, champion: game.champion, drill: game.drill, ..Match::new(game.id, game.option) };
+    *hud = default();
+    *controls = default();
+    trackers.0.iter_mut().for_each(|t| t.reset());
+    views.0 = default();
+    rig.speed = 3.0;
+    mood.cut(lobby.daytime.look());
+    commands.queue(move |world: &mut World| {
+        let id = world.resource::<Match>().id;
+        island::settle(world, Some(id.sport()));
+    });
+}
+
+fn leave(mut listening: ResMut<Listening>, mut hud: ResMut<hud::Hud>) {
+    *listening = default();
+    *hud = default();
+}
+
+/// Pasa de fase cuando toca.
+fn advance(mut commands: Commands, time: Res<Time>, mut game: ResMut<Match>, session: Res<Session>, seats: Res<Seats>, trackers: Res<Trackers>, mut beat: Local<i32>) {
+    game.t += time.delta_secs();
+    match game.phase {
+        Phase::Center => {
+            // Por turnos, cada uno centra justo antes del suyo.
+            let turns = game.spec().pace == Pace::Turns;
+            let pending = (0..session.len()).any(|i| must_center(i, &game, &session, &seats, &trackers));
+            if turns || !pending || game.t > CENTER_LIMIT {
+                *beat = 0;
+                game.enter(Phase::Countdown);
+            }
+        }
+        Phase::Countdown => {
+            let k = (game.t / BEAT) as i32 + 1;
+            if k != *beat {
+                *beat = k;
+                let (text, color) = match k {
+                    1 => ("3", hex(0xff4f6d)),
+                    2 => ("2", hex(0xffa62b)),
+                    3 => ("1", hex(0x17c3b2)),
+                    _ => ("¡YA!", hex(0x2fbf62)),
+                };
+                shout(&mut commands, text, color, BEAT);
+                sfx(&mut commands, if k < 4 { Sfx::Tick } else { Sfx::Go });
+            }
+            if k >= 4 {
+                game.enter(Phase::Play);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// ¿Tiene que centrar su mando y aún no lo ha hecho?
+pub fn must_center(i: usize, game: &Match, session: &Session, seats: &Seats, trackers: &Trackers) -> bool {
+    !game.centered[i] && !session.automatic(seats, i) && trackers.live(i)
+}
+
+/// Vistas de los móviles fuera del juego en sí: tutorial, centrar y resultados.
+fn phones(game: Res<Match>, session: Res<Session>, seats: Res<Seats>, trackers: Res<Trackers>, mut views: ResMut<PhoneViews>) {
+    let host = host(&seats);
+    for i in 0..session.len() {
+        if !seats.0[i].online() {
+            continue;
+        }
+        match game.phase {
+            Phase::Tutorial => views.0[i] = Some(tutorial::phone(&game, i, host == Some(i))),
+            Phase::Center => {
+                views.0[i] = Some(if must_center(i, &game, &session, &seats, &trackers) {
+                    PhoneView::Center { title: "Centra tu mando".into(), text: "Apunta a la tele y toca el botón.".into() }
+                } else {
+                    PhoneView::Wait { title: "¡Listo!".into(), text: "Esperando a los demás…".into(), edit: false }
+                });
+            }
+            Phase::Countdown => views.0[i] = Some(PhoneView::Wait { title: "¡Preparados!".into(), text: "Mira la tele".into(), edit: false }),
+            Phase::Results => views.0[i] = Some(results::phone(&game, i, host == Some(i))),
+            Phase::Play => {}
+        }
+    }
+}
+
+/// Le dice al detector qué gesto buscar en cada asiento, según el mando que tiene delante.
+fn listen(game: Res<Match>, screen: Res<State<Screen>>, views: Res<PhoneViews>, mut listening: ResMut<Listening>) {
+    for (g, v) in listening.0.iter_mut().zip(&views.0) {
+        *g = match v {
+            Some(PhoneView::Pad { pad: Pad { gesture, .. }, enabled: true, .. }) => Some(*gesture),
+            // En el tutorial se puede practicar.
+            Some(PhoneView::Lesson { .. }) if *screen.get() == Screen::Match && game.phase == Phase::Tutorial => Some(game.spec().gesture),
+            _ => None,
+        };
+    }
+}
+
+/// Luz de cada momento del día.
+impl Daytime {
+    pub fn look(self) -> Look {
+        match self {
+            Daytime::Day => Look::ISLE,
+            Daytime::Sunset => Look::SUNSET,
+            Daytime::Night => Look::NIGHT,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ties_share_the_place() {
+        assert_eq!(places(&[2.0, 1.0, 1.0, 5.0]), [3, 1, 1, 4]);
+        let r = rank(&[Some(10.0), None, Some(30.0)], false, |_| String::new());
+        assert_eq!(r.iter().map(|r| r.place).collect::<Vec<_>>(), [2, 3, 1]);
+        let r = rank(&[Some(10.0), None, Some(30.0)], true, |_| String::new());
+        assert_eq!(r.iter().map(|r| r.place).collect::<Vec<_>>(), [1, 3, 2]);
+        assert_eq!(ranking(&r), [0, 2, 1]);
+    }
+
+    #[test]
+    fn finishing_keeps_what_was_counted() {
+        let mut m = Match::new(ActivityId::TenFrames, 99);
+        m.stats[1].insert("strikes", 3.0);
+        m.finish(vec![Report::default(), Report { stats: [("strikes", 9.0)].into(), ..default() }]);
+        assert!(m.reports[0].stats.is_empty());
+        assert_eq!(m.reports[1].stats["strikes"], 9.0, "lo que dice la actividad manda");
+        assert_eq!(m.phase, Phase::Results);
+    }
+}

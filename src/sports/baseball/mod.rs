@@ -1,0 +1,77 @@
+//! Béisbol.
+
+use bevy::prelude::*;
+
+use crate::avatar::AvatarSpec;
+use crate::booth::View;
+use crate::catalog::*;
+use crate::geo::hex;
+use crate::kit::Kit;
+use crate::motion::Gesture;
+
+pub static SPORT: SportDef = SportDef {
+    sport: Sport::Baseball,
+    slug: "beisbol",
+    title: "Béisbol",
+    text: "Tres entradas bajo el sol, con la grada llena.",
+    color: hex(0xe8485f),
+    activities: &[
+        Spec {
+            id: ActivityId::Baseball,
+            slug: "beisbol",
+            title: "Béisbol",
+            text: "Tres entradas por equipos: batea, corre y lanza. Nueve en el campo, pero manda quien lleva el mando.",
+            minutes: "6-12",
+            players: (2, 4),
+            humans: 4,
+            pace: Pace::Together,
+            options: Options::NONE,
+            gesture: Gesture::Bat,
+            lesson: [
+                Step {
+                    sensors: "Al bate: agarra el móvil con las dos manos, junto al hombro.",
+                    touch: "Al bate: espera la bola.",
+                    keys: "Al bate: espera la bola.",
+                },
+                Step {
+                    sensors: "Batea cuando la bola llegue al plato. Pronto y tarde van a los lados.",
+                    touch: "Desliza cuando la bola llegue al plato.",
+                    keys: "Pulsa tu tecla cuando la bola llegue al plato.",
+                },
+                Step {
+                    sensors: "Al lanzar: elige la bola con los botones y haz el gesto.",
+                    touch: "Al lanzar: elige la bola y desliza.",
+                    keys: "Al lanzar: elige con 1 a 4 y pulsa tu tecla.",
+                },
+            ],
+            mark: Mark { name: "Diferencia", unit: "carreras", digits: 0, lower: false },
+            solo: [0.0, 2.0, 6.0],
+            badges: [
+                Badge { title: "Goleada en el diamante", text: "Gana por seis carreras.", test: Test::Mark(6.0) },
+                Badge { title: "Portería cerrada", text: "Gana sin que anoten.", test: Test::Stat("shutout", 1.0) },
+                Badge { title: "Con las bases llenas", text: "Haz un jonrón con las bases llenas.", test: Test::Stat("grand_slam", 1.0) },
+                Badge { title: "Cien batazos", text: "Conecta 100 batazos en total.", test: Test::Total("hits", 100.0) },
+                Badge { title: "Adiós, Rocky", text: "Gana al equipo de Rocky Jonrón.", test: Test::Champion },
+            ],
+            ready: false,
+        },
+    ],
+    champion: Champion {
+        name: "Rocky Jonrón",
+        line: "«Dile adiós a la bola.»",
+        look: || AvatarSpec::guest("beisbol", "Rocky Jonrón", 8),
+    },
+    plugin,
+    venue,
+    poster,
+};
+
+fn plugin(_app: &mut App) {}
+
+/// Instalaciones fijas en la isla, en las coordenadas de su sede.
+fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+
+/// Maqueta para la foto de la tarjeta.
+fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
+    crate::booth::plain_poster(kit, SPORT.color, kids)
+}

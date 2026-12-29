@@ -1,0 +1,13 @@
+target/
+# Lo que guarda el juego junto al ejecutable.
+avatars.json
+progress.json
+records.json
+settings.json
+michaels-plus.log
+# La música la pone cada cual: aquí no entra ninguna canción.
+music/
+*.mp3
+*.ogg
+*.flac
+*.wav

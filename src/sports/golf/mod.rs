@@ -1,0 +1,77 @@
+//! Golf.
+
+use bevy::prelude::*;
+
+use crate::avatar::AvatarSpec;
+use crate::booth::View;
+use crate::catalog::*;
+use crate::geo::hex;
+use crate::kit::Kit;
+use crate::motion::Gesture;
+
+pub static SPORT: SportDef = SportDef {
+    sport: Sport::Golf,
+    slug: "golf",
+    title: "Golf",
+    text: "Dieciocho hoyos en las terrazas, con vistas al volcán.",
+    color: hex(0x5fbf2f),
+    activities: &[
+        Spec {
+            id: ActivityId::Golf,
+            slug: "golf",
+            title: "Golf",
+            text: "Tres, nueve o dieciocho hoyos entre terrazas, arena y acantilados. Elige palo, mira el viento y dale con cabeza.",
+            minutes: "8-45",
+            players: (1, 8),
+            humans: 8,
+            pace: Pace::Turns,
+            options: Options { title: "Hoyos", list: &["3 hoyos", "9 hoyos", "18 hoyos"], default: 0 },
+            gesture: Gesture::Golf,
+            lesson: [
+                Step {
+                    sensors: "Agarra el móvil como un palo, apuntando al suelo.",
+                    touch: "Pon el dedo en la bola.",
+                    keys: "Pulsa sobre la bola, o mantén tu tecla.",
+                },
+                Step {
+                    sensors: "Lleva el palo atrás: la barra enseña la fuerza.",
+                    touch: "Arrastra hacia atrás para cargar el golpe.",
+                    keys: "Arrastra hacia atrás para cargar.",
+                },
+                Step {
+                    sensors: "Golpea hacia delante. Si giras la muñeca, la bola se curva.",
+                    touch: "Suelta para golpear.",
+                    keys: "Suelta para golpear.",
+                },
+            ],
+            mark: Mark { name: "Golpes sobre el par", unit: "golpes", digits: 0, lower: true },
+            solo: [5.0, 1.0, -4.0],
+            badges: [
+                Badge { title: "Bajo par", text: "Acaba un recorrido por debajo del par.", test: Test::Mark(-1.0) },
+                Badge { title: "Hoyo en uno", text: "Emboca desde la salida.", test: Test::Stat("ace", 1.0) },
+                Badge { title: "Pajarería", text: "Haz tres hoyos seguidos bajo par.", test: Test::Stat("birdies_row", 3.0) },
+                Badge { title: "Caminante", text: "Juega 100 hoyos en total.", test: Test::Total("holes", 100.0) },
+                Badge { title: "Más alto que Elsa", text: "Gana a Elsa Eagle.", test: Test::Champion },
+            ],
+            ready: false,
+        },
+    ],
+    champion: Champion {
+        name: "Elsa Eagle",
+        line: "«Dale suave. No, más suave.»",
+        look: || AvatarSpec::guest("golf", "Elsa Eagle", 13),
+    },
+    plugin,
+    venue,
+    poster,
+};
+
+fn plugin(_app: &mut App) {}
+
+/// Instalaciones fijas en la isla, en las coordenadas de su sede.
+fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+
+/// Maqueta para la foto de la tarjeta.
+fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
+    crate::booth::plain_poster(kit, SPORT.color, kids)
+}

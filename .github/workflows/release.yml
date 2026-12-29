@@ -1,0 +1,110 @@
+name: Windows portable
+
+# Cada push a `main` prueba, fotografía y compila. Publicar una Release en GitHub (que ya crea su
+# tag) compila una sola vez y le adjunta el `.exe` y el zip. Por eso no se escuchan también los
+# tags: harían el mismo trabajo por duplicado.
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  ZIP: michaels-plus-windows-x86_64.zip
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias del sistema
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Pruebas
+        run: cargo test --locked
+
+  capturas:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias del sistema y Vulkan por software
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config mesa-vulkan-drivers
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilar
+        run: cargo test --locked --no-run
+      - name: Capturas de cada pantalla y cada deporte
+        run: cargo test --locked shots -- --ignored --nocapture
+        env:
+          SHOTS: ${{ github.workspace }}/capturas
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: capturas
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilar
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+
+      - name: Preparar MichaelsPlus.exe
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/michaels-plus.exe dist/MichaelsPlus.exe
+          Copy-Item README.md dist
+
+      - name: Comprobar que es autónomo
+        run: |
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find "**\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $deps = & $dumpbin /dependents dist/MichaelsPlus.exe
+          $deps
+          if ($deps -match "VCRUNTIME|MSVCP") { throw "El ejecutable necesita el runtime de Visual C++" }
+
+      # Arranca de verdad en una carpeta vacía y tiene que servir la página del mando.
+      - name: Comprobar que arranca
+        run: .github/arranque.ps1
+
+      - name: Empaquetar
+        run: Compress-Archive -Path dist/* -DestinationPath $env:ZIP -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: michaels-plus-windows-x86_64
+          path: dist
+          if-no-files-found: error
+
+      - name: Adjuntar a la Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/MichaelsPlus.exe
+            ${{ env.ZIP }}
+          fail_on_unmatched_files: true

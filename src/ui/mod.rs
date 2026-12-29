@@ -1,0 +1,618 @@
+//! Interfaz: acciones, flujo entre pantallas y redibujado.
+//!
+//! Cada pantalla es una función pura `datos -> nodos` (`screens.rs`, `overlays.rs`).
+//! Cuando cambia algo que se muestra se vuelve a dibujar, y `morph.rs` lleva las diferencias a lo
+//! que ya había: ni un panel se borra por un cambio de datos.
+
+mod corner;
+mod morph;
+pub mod nav;
+mod overlays;
+pub mod scenery;
+mod screens;
+pub mod studio;
+pub mod widgets;
+pub mod world;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+
+use crate::avatar::{AvatarLibrary, AvatarSpec, Field};
+use crate::booth::Photos;
+use crate::catalog::{ActivityId, Sport};
+use crate::motion::Trackers;
+use crate::music::{Music, Settings};
+use crate::network::NetInfo;
+use crate::play::Match;
+use crate::progress::{Progress, Records, skill};
+use crate::state::*;
+use crate::training::Drill;
+use studio::Studio;
+use widgets::{CANVAS, Ui};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum UiAction {
+    /// "Aceptar" sin ningún botón enfocado: lo natural de cada pantalla.
+    Default,
+    Back,
+    Goto(Screen),
+    Open(Overlay),
+    CloseOverlay,
+    /// Elegir un deporte: enseña sus actividades o, si solo tiene una, la prepara.
+    PickSport(Sport),
+    PickActivity(ActivityId),
+    /// Índice en `Spec::options`.
+    SetOption(usize),
+    SetPlayers(usize),
+    SeatAvatar(usize, String),
+    EditFor(usize),
+    SetDifficulty(Difficulty),
+    SetDaytime(Daytime),
+    /// Jugar o no contra el campeón o la campeona del deporte.
+    SetChampion(bool),
+    PickDrill(Drill),
+    Start,
+    NextNetwork,
+    /// Conexión de los móviles: normal o cifrada, que es la que da acceso a sus sensores.
+    SetSecure(bool),
+    /// Página siguiente o anterior de récords o perfiles; da la vuelta.
+    Page(i8),
+    /// Sensibilidad de los gestos de un asiento, un punto más o menos.
+    Sensitivity(usize, i8),
+    StudioPick(String),
+    StudioStep(Field, i32),
+    StudioSet(Field, u8),
+    StudioRandom,
+    StudioNew,
+    StudioSave,
+    StudioDelete,
+    StudioName,
+    /// Revancha: la misma actividad, desde el principio y sin tutorial.
+    Again,
+    /// ¡A jugar!: cierra el tutorial.
+    Begin,
+    /// Volver a ver el tutorial, desde la pausa. La partida empieza de nuevo.
+    Lesson,
+    /// Dejar la partida y volver a elegir.
+    ExitToMenu,
+    /// Volumen de todo: alto, medio o silencio.
+    CycleVolume,
+    /// Elegir la carpeta de música con el selector de Windows.
+    PickMusicFolder,
+    /// Escribir su ruta a mano; otra vez, aceptarla.
+    TypeMusicFolder,
+    RescanMusic,
+    ForgetMusic,
+    /// Bajar o subir un punto la música o los efectos.
+    MusicVolume(i8),
+    SfxVolume(i8),
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct Activate(pub UiAction);
+
+/// Preferencias volátiles de la interfaz.
+#[derive(Resource, Default)]
+pub struct UiPrefs {
+    pub page: usize,
+    /// Quiere medirse con el campeón del deporte.
+    pub champion: bool,
+}
+
+/// Todo lo que atiende a los botones y redibuja la interfaz.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct UiFlow;
+
+/// Raíz de la pantalla de menú que se está viendo.
+#[derive(Component)]
+pub struct ScreenRoot;
+
+pub struct UiPlugin;
+
+impl Plugin for UiPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Activate>()
+            .init_resource::<UiPrefs>()
+            .init_resource::<nav::Focus>()
+            .init_resource::<Studio>()
+            .add_plugins(scenery::SceneryPlugin)
+            .add_systems(
+                Update,
+                (
+                    fit_canvas,
+                    nav::assign_layers,
+                    nav::navigate,
+                    studio::typing,
+                    flow,
+                    pause_clock,
+                    draw_screen,
+                    draw_overlay,
+                    corner::draw,
+                    nav::glints,
+                    nav::springs,
+                )
+                    .chain()
+                    .in_set(UiFlow),
+            )
+            .add_systems(PostUpdate, world::place_labels.after(scenery::camera).before(bevy::ui::UiSystems::Layout));
+    }
+}
+
+fn fit_canvas(window: Single<&Window>, mut scale: ResMut<UiScale>) {
+    let s = (window.width() / CANVAS.x).min(window.height() / CANVAS.y).max(0.1);
+    if (scale.0 - s).abs() > 1e-4 {
+        scale.0 = s;
+    }
+}
+
+fn pause_clock(modal: Res<Modal>, screen: Res<State<Screen>>, mut time: ResMut<Time<Virtual>>) {
+    let stop = screen.get().in_game() && modal.is_some();
+    if stop != time.is_paused() {
+        if stop { time.pause() } else { time.unpause() }
+    }
+}
+
+/// Todo lo que las pantallas pueden mostrar.
+#[derive(SystemParam)]
+pub struct Data<'w> {
+    pub lobby: Res<'w, Lobby>,
+    pub seats: Res<'w, Seats>,
+    pub library: Res<'w, AvatarLibrary>,
+    pub records: Res<'w, Records>,
+    pub progress: Res<'w, Progress>,
+    pub trackers: Res<'w, Trackers>,
+    pub net: Res<'w, NetInfo>,
+    pub prefs: Res<'w, UiPrefs>,
+    pub studio: Res<'w, Studio>,
+    pub settings: Res<'w, Settings>,
+    pub music: Res<'w, Music>,
+    pub photos: Photos<'w>,
+}
+
+impl Data<'_> {
+    /// ¿Puede alguien de la sala retar al campeón del deporte elegido?
+    pub fn champion_open(&self) -> bool {
+        champion_open(&self.lobby, &self.seats, &self.progress)
+    }
+
+    /// El código QR de ahora. Solo se vuelve a dibujar si cambia la dirección.
+    fn qr(&mut self, last: &mut Option<(String, Handle<Image>)>) -> Option<Handle<Image>> {
+        let url = self.net.url()?;
+        if last.as_ref().is_none_or(|(u, _)| *u != url) {
+            *last = Some((url.clone(), self.photos.add_image(overlays::qr_image(&url))));
+        }
+        last.as_ref().map(|l| l.1.clone())
+    }
+
+    fn changed(&self) -> bool {
+        self.lobby.is_changed()
+            || self.seats.is_changed()
+            || self.library.is_changed()
+            || self.records.is_changed()
+            || self.progress.is_changed()
+            || self.net.is_changed()
+            || self.prefs.is_changed()
+            || self.studio.is_changed()
+            || self.settings.is_changed()
+    }
+}
+
+/// Lienzo 1280×720 centrado en la ventana.
+pub fn canvas(commands: &mut Commands, z: i32, body: impl FnOnce(&mut Ui)) -> Entity {
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            GlobalZIndex(z),
+        ))
+        .with_children(|p| {
+            p.spawn(Node { width: px(CANVAS.x), height: px(CANVAS.y), flex_shrink: 0.0, ..default() })
+                .with_children(body);
+        })
+        .id()
+}
+
+/// Cambia un dibujo por otro. Si enseñan lo mismo, el antiguo se retoca en su sitio; si no, se va
+/// y el nuevo entra con su animación.
+pub fn swap(commands: &mut Commands, old: impl Iterator<Item = Entity>, new: Entity, same: bool) {
+    let mut keep = same;
+    for e in old {
+        if keep {
+            morph::morph(commands, e, new);
+            keep = false;
+        } else {
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+fn draw_screen(
+    mut commands: Commands,
+    screen: Res<State<Screen>>,
+    mut data: Data,
+    old: Query<Entity, With<ScreenRoot>>,
+    time: Res<Time<Real>>,
+    (mut shown, mut beat, mut images): (Local<Option<Screen>>, Local<f32>, Local<Option<(String, Handle<Image>)>>),
+) {
+    let s = *screen.get();
+    let same = *shown == Some(s);
+    // La prueba de mando enseña datos que no paran.
+    let live = s == Screen::PadTest && time.elapsed_secs() - *beat > 0.15;
+    if live {
+        *beat = time.elapsed_secs();
+    }
+    if same && (s.in_game() || !(live || data.changed())) {
+        return;
+    }
+    *shown = Some(s);
+    if s.in_game() {
+        old.iter().for_each(|e| commands.entity(e).despawn());
+        return;
+    }
+    let qr = if s == Screen::Room { data.qr(&mut images) } else { None };
+    let root = canvas(&mut commands, 0, |p| screens::draw(p, s, qr, &mut data));
+    commands.entity(root).insert(ScreenRoot);
+    swap(&mut commands, old.iter(), root, same);
+}
+
+fn draw_overlay(
+    mut commands: Commands,
+    modal: Res<Modal>,
+    screen: Res<State<Screen>>,
+    mut data: Data,
+    mut images: Local<Option<(String, Handle<Image>)>>,
+    old: Query<Entity, With<nav::ModalRoot>>,
+    mut extra: ResMut<nav::Focus>,
+    mut shown: Local<Option<std::mem::Discriminant<Overlay>>>,
+) {
+    // El estado de la carpeta cambia solo mientras se busca en ella.
+    let music = matches!(modal.0, Some(Overlay::Music)) && data.music.is_changed();
+    if !modal.is_changed() && !data.changed() && !music {
+        return;
+    }
+    let kind = modal.0.as_ref().map(std::mem::discriminant);
+    let same = *shown == kind;
+    if !same {
+        extra.action = None;
+    }
+    *shown = kind;
+    let Some(o) = modal.0 else {
+        old.iter().for_each(|e| commands.entity(e).despawn());
+        return;
+    };
+    let qr = data.qr(&mut images);
+    let root = overlays::draw(&mut commands, o, screen.get().in_game(), qr, &mut data);
+    swap(&mut commands, old.iter(), root, same);
+}
+
+#[derive(SystemParam)]
+struct Flow<'w> {
+    screen: Res<'w, State<Screen>>,
+    next: ResMut<'w, NextState<Screen>>,
+    modal: ResMut<'w, Modal>,
+    lobby: ResMut<'w, Lobby>,
+    seats: ResMut<'w, Seats>,
+    session: ResMut<'w, Session>,
+    library: ResMut<'w, AvatarLibrary>,
+    net: ResMut<'w, NetInfo>,
+    prefs: ResMut<'w, UiPrefs>,
+    studio: ResMut<'w, Studio>,
+    focus: ResMut<'w, nav::Focus>,
+    game: ResMut<'w, Match>,
+    settings: ResMut<'w, Settings>,
+    progress: Res<'w, Progress>,
+}
+
+impl Flow<'_> {
+    fn go(&mut self, s: Screen) {
+        self.modal.0 = None;
+        self.focus.action = None;
+        self.next.set(s);
+    }
+
+    /// Cierra la ventana. En partida, el QR y la música vuelven a la pausa desde la que se
+    /// abrieron.
+    fn close(&mut self) {
+        if self.modal.0 == Some(Overlay::MusicPrompt) {
+            self.settings.music_prompt_shown = true;
+        }
+        let paused = self.screen.get().in_game() && matches!(self.modal.0, Some(Overlay::Qr | Overlay::Music));
+        self.modal.0 = paused.then_some(Overlay::Pause);
+    }
+
+    fn fit(&mut self) {
+        Lobby::fit(&mut self.lobby.reborrow(), &mut self.seats.reborrow());
+    }
+
+    /// De dónde se viene al preparar una partida.
+    fn origin(&self) -> Screen {
+        match self.lobby.drill {
+            Some(_) => Screen::Training,
+            None if self.lobby.sport.def().activities.len() == 1 => Screen::Sports,
+            None => Screen::Activities,
+        }
+    }
+
+    fn back(&mut self) {
+        let s = *self.screen.get();
+        if self.modal.is_some() {
+            self.close();
+            return;
+        }
+        match s {
+            Screen::Title => {}
+            Screen::Room => self.go(Screen::Title),
+            Screen::Avatars => self.go(Screen::Room),
+            Screen::Sports => self.go(Screen::Avatars),
+            Screen::Activities | Screen::Training | Screen::Fitness | Screen::Profile | Screen::Records | Screen::Options => self.go(Screen::Sports),
+            Screen::Setup => {
+                let to = self.origin();
+                self.go(to);
+            }
+            Screen::PadTest => self.go(Screen::Options),
+            Screen::Studio => self.go(Screen::Avatars),
+            Screen::Match => self.modal.0 = Some(Overlay::Pause),
+        }
+    }
+}
+
+/// ¿Hay alguien con nivel para retar al campeón del deporte elegido?
+pub fn champion_open(lobby: &Lobby, seats: &Seats, progress: &Progress) -> bool {
+    let spec = lobby.activity.spec();
+    let duel = lobby.drill.is_none() && lobby.players > lobby.people(seats);
+    duel && spec.badges.iter().any(|b| matches!(b.test, crate::catalog::Test::Champion)) && (0..MAX_PLAYERS).any(|i| seats.human(i) && progress.skill(&seats.0[i].spec.id, lobby.sport) >= skill::RIVAL)
+}
+
+fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
+    for Activate(action) in events.read() {
+        let screen = *f.screen.get();
+        match action.clone() {
+            UiAction::Default => match (screen, f.modal.0) {
+                (_, Some(_)) => f.close(),
+                (Screen::Title, _) => f.go(Screen::Room),
+                (Screen::Room, _) => f.go(Screen::Avatars),
+                (Screen::Avatars, _) => f.go(Screen::Sports),
+                (Screen::Setup, _) => start(&mut f),
+                (s, _) if !s.in_game() => f.focus.first = true,
+                _ => {}
+            },
+            UiAction::Back => f.back(),
+            UiAction::Goto(Screen::Studio) => {
+                let first = f.library.avatars[0].clone();
+                *f.studio = Studio { draft: first, seat: None, ..default() };
+                f.go(Screen::Studio);
+            }
+            UiAction::Goto(s) => {
+                f.prefs.page = 0;
+                f.go(s);
+            }
+            UiAction::Open(o) => f.modal.0 = Some(o),
+            UiAction::CloseOverlay => f.close(),
+            UiAction::PickSport(s) => {
+                f.lobby.sport = s;
+                match s.def().activities {
+                    [only] => pick(&mut f, only.id),
+                    _ => f.go(Screen::Activities),
+                }
+            }
+            UiAction::PickActivity(id) => pick(&mut f, id),
+            UiAction::PickDrill(d) => {
+                if d.info().ready {
+                    f.lobby.choose(d.info().activity);
+                    f.lobby.drill = Some(d);
+                    start(&mut f);
+                } else {
+                    f.modal.0 = Some(Overlay::Soon);
+                }
+            }
+            UiAction::SetOption(k) => f.lobby.option = f.lobby.activity.spec().option(k),
+            UiAction::SetPlayers(n) => {
+                // Nunca menos que la gente que hay: `fit` sube el total si hace falta.
+                f.lobby.players = n;
+                f.fit();
+            }
+            UiAction::SeatAvatar(i, id) => {
+                if let Some(a) = f.library.avatars.iter().find(|a| a.id == id).cloned() {
+                    f.seats.0[i].spec = a;
+                }
+                f.modal.0 = None;
+            }
+            UiAction::EditFor(i) => {
+                *f.studio = Studio { draft: fresh(&f.seats.0[i].spec), seat: Some(i), ..default() };
+                f.go(Screen::Studio);
+            }
+            UiAction::SetDifficulty(d) => f.lobby.difficulty = d,
+            UiAction::SetDaytime(d) => f.lobby.daytime = d,
+            UiAction::SetChampion(on) => f.prefs.champion = on,
+            UiAction::Start => start(&mut f),
+            UiAction::NextNetwork => {
+                f.net.selected = (f.net.selected + 1) % f.net.ips.len().max(1);
+            }
+            UiAction::SetSecure(on) => f.net.secure = on,
+            UiAction::Page(d) => {
+                let n = screens::pages(*f.screen.get(), &f.seats) as i32;
+                f.prefs.page = (f.prefs.page as i32 + d as i32).rem_euclid(n) as usize;
+            }
+            UiAction::Sensitivity(i, by) => {
+                let id = f.seats.0[i].spec.id.clone();
+                f.settings.tune(&id, by);
+            }
+            UiAction::StudioPick(id) => {
+                if let Some(a) = f.library.avatars.iter().find(|a| a.id == id).cloned() {
+                    f.studio.draft = a;
+                    f.studio.naming = false;
+                }
+            }
+            UiAction::StudioStep(field, d) => f.studio.draft.step(field, d),
+            UiAction::StudioSet(field, v) => f.studio.draft.set(field, v),
+            UiAction::StudioRandom => {
+                let (id, name) = (f.studio.draft.id.clone(), f.studio.draft.name.clone());
+                f.studio.draft = AvatarSpec { id, name, ..AvatarSpec::random(&mut rand::rng()) };
+            }
+            UiAction::StudioNew => {
+                f.studio.draft = fresh(&AvatarSpec { name: "Nuevo".into(), ..AvatarSpec::random(&mut rand::rng()) });
+                f.studio.naming = true;
+            }
+            UiAction::StudioName => f.studio.naming = !f.studio.naming,
+            UiAction::StudioSave => {
+                f.studio.naming = false;
+                f.studio.draft.sanitize();
+                let a = f.studio.draft.clone();
+                if f.library.upsert(a.clone()) {
+                    // Quien ya lo llevaba puesto estrena los cambios.
+                    f.seats.0.iter_mut().filter(|s| s.spec.id == a.id).for_each(|s| s.spec = a.clone());
+                    f.studio.message = "¡Guardado!";
+                    if let Some(i) = f.studio.seat {
+                        f.seats.0[i].spec = a;
+                        f.go(Screen::Avatars);
+                    }
+                } else {
+                    f.studio.message = "No caben más avatares: borra alguno";
+                }
+            }
+            UiAction::StudioDelete => {
+                let id = f.studio.draft.id.clone();
+                if f.library.avatars.len() > 1 && !id.starts_with("pre-") {
+                    f.library.avatars.retain(|a| a.id != id);
+                    f.studio.draft = f.library.avatars[0].clone();
+                    f.studio.message = "Avatar borrado";
+                }
+            }
+            UiAction::CycleVolume => f.settings.sound = f.settings.sound.next(),
+            UiAction::ExitToMenu => {
+                let to = if f.lobby.drill.is_some() { Screen::Training } else { Screen::Sports };
+                f.go(to);
+            }
+            a @ (UiAction::Again | UiAction::Lesson) if screen.in_game() => {
+                f.game.again = a == UiAction::Again;
+                f.go(Screen::Match);
+            }
+            UiAction::Again | UiAction::Lesson => {}
+            // Los atienden la música y el tutorial.
+            UiAction::PickMusicFolder | UiAction::TypeMusicFolder | UiAction::RescanMusic | UiAction::ForgetMusic | UiAction::MusicVolume(_) | UiAction::SfxVolume(_) => {}
+            UiAction::Begin => {}
+        }
+    }
+}
+
+/// Copia de un avatar con identidad nueva.
+fn fresh(base: &AvatarSpec) -> AvatarSpec {
+    AvatarSpec { id: format!("pc-{:08x}", rand::random::<u32>()), ..base.clone() }
+}
+
+fn pick(f: &mut Flow, id: ActivityId) {
+    if !id.spec().ready {
+        f.modal.0 = Some(Overlay::Soon);
+        return;
+    }
+    f.lobby.choose(id);
+    f.fit();
+    f.go(Screen::Setup);
+}
+
+fn start(f: &mut Flow) {
+    f.fit();
+    *f.session = Session::start(&f.lobby, &f.seats);
+    let mut game = Match::new(f.lobby.activity, f.lobby.option);
+    game.drill = f.lobby.drill;
+    if f.prefs.champion && champion_open(&f.lobby, &f.seats, &f.progress) {
+        // El campeón ocupa el primer sitio de CPU.
+        game.champion = f.session.players.iter().position(|p| p.cpu);
+        if let Some(i) = game.champion {
+            f.session.players[i].spec = (f.lobby.sport.def().champion.look)();
+        }
+    }
+    *f.game = game;
+    f.go(Screen::Match);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app() -> App {
+        let mut app = App::new();
+        let library = AvatarLibrary::default();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .init_state::<Screen>()
+            .insert_resource(Seats::new(&library))
+            .insert_resource(library)
+            .init_resource::<Lobby>()
+            .init_resource::<Session>()
+            .init_resource::<Modal>()
+            .init_resource::<NetInfo>()
+            .init_resource::<UiPrefs>()
+            .init_resource::<Studio>()
+            .init_resource::<nav::Focus>()
+            .init_resource::<Match>()
+            .init_resource::<Settings>()
+            .init_resource::<Progress>()
+            .add_message::<Activate>()
+            .add_systems(Update, flow);
+        app
+    }
+
+    fn go(app: &mut App, a: UiAction, expected: Screen) {
+        app.world_mut().write_message(Activate(a.clone()));
+        app.update();
+        app.update();
+        assert_eq!(*app.world().resource::<State<Screen>>().get(), expected, "{a:?}");
+    }
+
+    /// Recorre el flujo completo portada → sala → menú → partida, y vuelta.
+    #[test]
+    fn menu_flow_reaches_the_game() {
+        let mut app = app();
+        let app = &mut app;
+        go(app, UiAction::Default, Screen::Room);
+        go(app, UiAction::Default, Screen::Avatars);
+        go(app, UiAction::EditFor(0), Screen::Studio);
+        go(app, UiAction::StudioSave, Screen::Avatars);
+        go(app, UiAction::Default, Screen::Sports);
+        go(app, UiAction::Default, Screen::Sports); // solo enfoca
+        go(app, UiAction::PickSport(Sport::Bowling), Screen::Activities);
+        go(app, UiAction::PickActivity(ActivityId::TenFrames), Screen::Setup);
+        go(app, UiAction::SetPlayers(3), Screen::Setup);
+        go(app, UiAction::Back, Screen::Activities);
+        go(app, UiAction::PickActivity(ActivityId::TenFrames), Screen::Setup);
+        go(app, UiAction::Default, Screen::Match);
+        go(app, UiAction::Back, Screen::Match); // pausa
+        go(app, UiAction::Open(Overlay::Qr), Screen::Match);
+        go(app, UiAction::CloseOverlay, Screen::Match);
+        assert_eq!(app.world().resource::<Modal>().0, Some(Overlay::Pause), "vuelve a la pausa");
+        go(app, UiAction::Again, Screen::Match);
+        assert!(app.world().resource::<Match>().again && app.world().resource::<Modal>().is_none());
+        go(app, UiAction::Lesson, Screen::Match);
+        assert!(!app.world().resource::<Match>().again);
+        go(app, UiAction::ExitToMenu, Screen::Sports);
+        assert_eq!(app.world().resource::<Session>().len(), 3);
+        assert_eq!(app.world().resource::<AvatarLibrary>().avatars.len(), 17);
+        for s in [Screen::Records, Screen::Profile, Screen::Training, Screen::Options] {
+            go(app, UiAction::Goto(s), s);
+            go(app, UiAction::Back, Screen::Sports);
+        }
+        go(app, UiAction::Goto(Screen::PadTest), Screen::PadTest);
+        go(app, UiAction::Back, Screen::Options);
+    }
+
+    #[test]
+    fn the_champion_only_plays_with_people_good_enough() {
+        let mut app = app();
+        app.world_mut().resource_mut::<UiPrefs>().champion = true;
+        app.world_mut().resource_mut::<Lobby>().choose(ActivityId::TenFrames);
+        go(&mut app, UiAction::Start, Screen::Match);
+        assert_eq!(app.world().resource::<Match>().champion, None);
+        let id = app.world().resource::<Seats>().0[0].spec.id.clone();
+        let line = [(Sport::Bowling.def().slug.to_string(), vec![skill::RIVAL])].into();
+        app.world_mut().resource_mut::<Progress>().profiles.insert(id, crate::progress::Profile { skill: line, ..default() });
+        go(&mut app, UiAction::Start, Screen::Match);
+        assert_eq!(app.world().resource::<Match>().champion, Some(1));
+        assert_eq!(app.world().resource::<Session>().name(1), Sport::Bowling.def().champion.name);
+    }
+}

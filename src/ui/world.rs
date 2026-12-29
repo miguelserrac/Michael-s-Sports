@@ -1,0 +1,163 @@
+//! Etiquetas de interfaz ancladas a puntos del mundo 3D.
+
+use std::cmp::Reverse;
+
+use bevy::{ecs::entity::EntityHashMap, prelude::*};
+
+use super::scenery::MainCamera;
+use super::widgets::*;
+
+/// Coloca el nodo centrado sobre un punto del mundo (o sobre una entidad).
+#[derive(Component, Clone, PartialEq)]
+pub struct WorldLabel {
+    pub at: Vec3,
+    /// Si se indica, `at` es un desplazamiento respecto a esa entidad.
+    pub follow: Option<Entity>,
+}
+
+impl WorldLabel {
+    pub fn point(at: Vec3) -> Self {
+        Self { at, follow: None }
+    }
+
+    pub fn over(e: Entity, height: f32) -> Self {
+        Self { at: Vec3::Y * height, follow: Some(e) }
+    }
+}
+
+/// Alto a partir del cual un rótulo es un cartel, y no un nombre que deba hacer sitio.
+const NAME_HEIGHT: f32 = 46.0;
+/// Donde empiezan, a la derecha, los botones de la esquina, y hasta dónde bajan.
+const CORNER: Vec2 = Vec2::new(1160.0, 74.0);
+/// Lo más que se levanta un nombre: más arriba ya no se sabría de quién es.
+const MAX_LIFT: f32 = 84.0;
+
+/// Cuánto hay que levantar cada nombre para que no pise a los demás. Los de más abajo se
+/// quedan en su sitio; quien ya estaba levantado (`lifted`) lo sigue estando, para que dos
+/// que van a la par no se turnen.
+pub fn stack(names: &[(Rect, bool)]) -> Vec<f32> {
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    order.sort_by_key(|&i| (Reverse((names[i].0.max.y - if names[i].1 { 14.0 } else { 0.0 }) as i32), i));
+    let mut lifts = vec![0.0; names.len()];
+    let mut placed: Vec<Rect> = Vec::with_capacity(names.len());
+    for i in order {
+        let mut r = names[i].0;
+        // Cada vuelta lo pone justo encima de uno de los que pisa: como mucho, uno por colocado.
+        for _ in 0..placed.len() {
+            let Some(hit) = placed.iter().find(|p| {
+                p.min.x < r.max.x && r.min.x < p.max.x && p.min.y < r.max.y - 0.5 && r.min.y < p.max.y - 0.5
+            }) else {
+                break;
+            };
+            let up = r.max.y - hit.min.y;
+            r.min.y -= up;
+            r.max.y -= up;
+        }
+        let lift = (names[i].0.max.y - r.max.y).min(MAX_LIFT);
+        lifts[i] = lift;
+        placed.push(Rect { min: names[i].0.min - Vec2::Y * lift, max: names[i].0.max - Vec2::Y * lift });
+    }
+    lifts
+}
+
+pub fn place_labels(
+    mut commands: Commands,
+    camera: Single<(&Camera, &Transform), With<MainCamera>>,
+    targets: Query<&Transform, Without<MainCamera>>,
+    scale: Res<UiScale>,
+    window: Single<&Window>,
+    time: Res<Time<Real>>,
+    mut lifts: Local<EntityHashMap<f32>>,
+    mut labels: Query<(Entity, &WorldLabel, &mut Node, &ComputedNode, &mut Visibility, Has<ChildOf>)>,
+) {
+    let (mut who, mut names) = (vec![], vec![]);
+    let (camera, view) = *camera;
+    let view = GlobalTransform::from(*view);
+    // Los rótulos hijos de un lienzo se miden desde su esquina, no desde la ventana.
+    let margin = (window.size() / scale.0 - CANVAS) / 2.0;
+    for (e, l, mut node, size, mut vis, nested) in &mut labels {
+        let base = match l.follow.map(|f| targets.get(f)) {
+            Some(Ok(t)) => t.translation,
+            Some(Err(_)) => {
+                commands.entity(e).despawn();
+                continue;
+            }
+            None => Vec3::ZERO,
+        };
+        let shown = match camera.world_to_viewport(&view, base + l.at) {
+            // En el primer fotograma aún no hay tamaño con que centrar.
+            Ok(p) if size.size().x > 0.0 => {
+                let half = size.size() * size.inverse_scale_factor() / 2.0;
+                let mut p = p / scale.0 - half - if nested { margin } else { Vec2::ZERO };
+                let off = if nested { Vec2::ZERO } else { margin };
+                // Los nombres no se meten debajo de los botones de la esquina.
+                if l.follow.is_some() && p.x + half.x * 2.0 - off.x > CORNER.x && (0.0..CORNER.y).contains(&(p.y - off.y + half.y)) {
+                    p.y = off.y + CORNER.y - half.y;
+                }
+                (node.left, node.top) = (px(p.x), px(p.y));
+                if l.follow.is_some() && half.y * 2.0 < NAME_HEIGHT {
+                    who.push((e, p.y));
+                    // El contorno y la sombra ocupan más que la letra: se dejan solapar un poco.
+                    let r = Rect::from_corners(p + half * Vec2::new(0.06, 0.24), p + half * Vec2::new(1.94, 1.76));
+                    names.push((r, lifts.get(&e).is_some_and(|l| *l > 4.0)));
+                }
+                true
+            }
+            _ => false,
+        };
+        let v = if shown { Visibility::Inherited } else { Visibility::Hidden };
+        vis.set_if_neq(v);
+    }
+    let ease = 1.0 - (-12.0 * time.delta_secs()).exp();
+    let before = std::mem::take(&mut *lifts);
+    for (&(e, top), goal) in who.iter().zip(stack(&names)) {
+        // Uno nuevo sale ya colocado; los demás se deslizan.
+        let lift = before.get(&e).map_or(goal, |&l| l + (goal - l) * ease);
+        lifts.insert(e, lift);
+        if let Ok((_, _, mut node, ..)) = labels.get_mut(e) {
+            node.top = px(top - lift);
+        }
+    }
+}
+
+/// Rótulo flotante: texto con contorno grueso y rebote de entrada.
+pub fn tag(commands: &mut Commands, label: WorldLabel, text: &str, size: f32, fill: Color, outline: Color) -> Entity {
+    commands
+        .spawn((
+            Node { position_type: PositionType::Absolute, ..default() },
+            label,
+            Visibility::Hidden,
+            super::nav::Spring::from(0.3),
+        ))
+        .with_children(|p| {
+            stroked(p, text, Stroke { size, fill, outline, width: size * 0.06, shadow: Some(alpha(NIGHT, 0.45)) })
+        })
+        .id()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_never_cover_each_other() {
+        let name = |x: f32, y: f32| (Rect::new(x, y, x + 80.0, y + 18.0), false);
+        // Separados, nadie se mueve.
+        assert_eq!(stack(&[name(0.0, 100.0), name(90.0, 100.0), name(0.0, 130.0)]), [0.0; 3]);
+        // Amontonados: el de más abajo se queda y los demás suben lo justo.
+        let pile = [name(0.0, 100.0), name(20.0, 104.0), name(40.0, 96.0), name(300.0, 100.0)];
+        let lifts = stack(&pile);
+        assert_eq!((lifts[1], lifts[3]), (0.0, 0.0));
+        let moved: Vec<Rect> = pile.iter().zip(&lifts).map(|((r, _), l)| Rect { min: r.min - Vec2::Y * *l, max: r.max - Vec2::Y * *l }).collect();
+        for (i, a) in moved.iter().enumerate() {
+            for b in &moved[i + 1..] {
+                assert!(a.intersect(*b).height() <= 0.5 || a.intersect(*b).width() <= 0.0, "{a:?} {b:?}");
+            }
+        }
+        // Y nunca tanto como para perder a su dueño.
+        assert!(stack(&[name(0.0, 100.0); 8]).iter().all(|l| *l <= MAX_LIFT));
+        // Dos a la par no se turnan: quien ya estaba arriba, sigue arriba.
+        let (a, b) = (name(0.0, 100.0).0, name(10.0, 98.0).0);
+        assert!(stack(&[(a, true), (b, false)])[0] > 0.0 && stack(&[(a, true), (b, false)])[1] == 0.0);
+    }
+}

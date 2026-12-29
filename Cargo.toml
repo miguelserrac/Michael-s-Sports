@@ -1,0 +1,85 @@
+[package]
+name = "michaels-plus"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Juego deportivo 3D de código abierto para 1 a 8 jugadores que usan el móvil como mando de movimiento"
+publish = false
+
+[[bin]]
+name = "michaels-plus"
+path = "src/main.rs"
+
+[dependencies]
+bevy = { version = "=0.18.1", default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "reflect_auto_register",
+    "bevy_winit",
+    "x11",
+    "bevy_state",
+    "bevy_color",
+    "bevy_mesh",
+    "bevy_camera",
+    "bevy_light",
+    "bevy_image",
+    "bevy_render",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_text",
+    "bevy_ui",
+    "bevy_ui_render",
+    "bevy_log",
+    "png",
+    # Los efectos se sintetizan en memoria (`audio.rs`); los demás formatos son para la carpeta
+    # de música de cada cual (`music.rs`). Todos los descodificadores son Rust puro.
+    "bevy_audio",
+    "wav",
+    "mp3",
+    "vorbis",
+    "flac",
+] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+tokio = { version = "1", features = ["rt", "net", "sync", "time", "macros"] }
+# TCP keepalive en las conexiones de los móviles. Es la misma que ya usa `tokio`.
+socket2 = "0.6"
+# HTTPS local para los sensores del móvil. Con `ring` no hace falta ninguna herramienta extra
+# para compilar en Windows ni ninguna DLL para ejecutarse.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+time = { version = "0.3", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+# La misma que usa Bevy por debajo: comprueba que una canción se puede leer antes de ponerla.
+rodio = { version = "0.20", default-features = false }
+crossbeam-channel = "0.5"
+local-ip-address = "0.6"
+qrcode = { version = "0.14", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand = "0.9"
+# Contornos de las letras de la fuente incluida, para pintarlas en las texturas (la rueda de la
+# suerte). Es la misma que ya trae Bevy por debajo.
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+
+# Selector nativo de carpetas para la música. Solo en Windows: en Linux pediría GTK, y allí la
+# ruta se escribe o se pega.
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.15", default-features = false }
+# Pegar la ruta con Ctrl+V.
+arboard = { version = "3", default-features = false }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"

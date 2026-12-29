@@ -1,0 +1,42 @@
+# Progreso de la v0.1.0
+
+Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas y la arquitectura, en `../CLAUDE.md`.
+
+## Plan
+
+| Ola | Qué | Estado |
+| --- | --- | --- |
+| 1. Base | Copia y limpieza de Michael's Party, contrato común, protocolo de sensores, menús, `release.yml` | Hecha |
+| 2. Cimientos | Red y sensores · Isla Brisa y gráficos · Avatares y animación · Interfaz y progresión | En marcha |
+| 3. Primeros deportes | Bolos, Tenis y Tiro con arco | Pendiente |
+| 4. Resto | Raqueta y combate · Campo · Equipo · Agua · Ruta y aire | Pendiente |
+| 5. Extras | Entrenamiento, test de forma, insignias, público | Pendiente |
+| 6. Auditoría | Código, capturas, jugabilidad, reconexión; corregir y repetir | Pendiente |
+
+## Hecho
+
+- Base limpia de Michael's Party (sin minijuegos, tablero ni modos de fiesta) con otro nombre, archivos y textos.
+- Contrato común (`play/`): tutorial, centrar, cuenta atrás, juego, resultados, revancha, repeticiones, marcador, podio.
+- Gestos detectados en el PC con tests de trazas sintéticas; mando táctil y teclado dan los mismos gestos.
+- Fichas de los 15 deportes y las 24 actividades, con sus 120 insignias y 15 campeones; 15 retos de entrenamiento.
+- Habilidad, insignias y récords, con sus fórmulas en módulos puros con tests.
+- Menús nuevos en la tele y en el móvil 1.
+- Una primera bolera sencilla, que valida el contrato de punta a punta. La ola 3 la rehace entera.
+
+## Pendiente
+
+Lo que diga la tabla. Mientras una actividad no esté terminada, sale como «Próximamente».
+
+## Decisiones
+
+1. **24 actividades, no 27.** La tabla del encargo suma 24 si Piragüismo, Moto de agua y Ciclismo cuentan como una actividad cada uno, con «velocidad/ruta/eslalon» o «versus» como opción dentro de ella. Así salen las 24 actividades y las 120 insignias que se piden.
+2. **Se trabaja en `main`**, como pide el encargo.
+3. **La isla es un solo mundo en metros.** Para jugar, se mueve la isla de modo que la sede quede en el origen, mirando a −Z: cada deporte se programa sin saber dónde está.
+4. **Perfil = avatar.** La habilidad, las insignias y las medallas son del avatar que se usa.
+5. **Habilidad**: rivales CPU de 300, 800 y 1300 puntos; el campeón, 1850, y aparece a partir de 1500. Las actividades en solitario puntúan por umbrales (500, 1000 y 2000). Los retos de entrenamiento dan medallas, no habilidad.
+6. **Puertos** 7878 (HTTP) y 7443 (HTTPS), como la base.
+7. **Actions arranca el `.exe`** en Windows y comprueba que sirve la página del mando: compilar no basta.
+
+## Qué debe probar el autor en el salón
+
+Se completa al final.

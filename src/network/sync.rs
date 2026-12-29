@@ -1,0 +1,923 @@
+//! Puente entre el servidor y el juego: aplica lo que llega de los móviles y les
+//! envía la vista que toca cuando cambia.
+
+use std::collections::HashMap;
+
+use bevy::prelude::*;
+
+use super::outbox::{End, Outbox};
+use super::protocol::*;
+use super::server::NetEvent;
+use super::{Inbox, NetInfo};
+use super::protocol::Button;
+use super::menu::{Menu, screen_name};
+use crate::avatar::{AvatarLibrary, AvatarSpec};
+use crate::input::Nav;
+use crate::motion::{Act, Control, Controls, Gesture, Listening, Move, Sample, Side, Source, Trackers, touch};
+use crate::music::{Music, Settings};
+use crate::play::court::Centered;
+use crate::play::{Match, Phase};
+use crate::progress::Progress;
+use crate::state::*;
+use crate::ui::{Activate, UiAction, UiPrefs};
+
+/// Segundos entre dos reacciones de la misma persona.
+const EMOTE_PAUSE: f32 = 2.0;
+
+/// Margen para volver tras un corte antes de que la CPU coja el mando, en partida y fuera.
+const GRACE_PLAYING: f32 = 10.0;
+const GRACE_MENU: f32 = 4.0;
+/// Separación mínima entre dos envíos de lo que cambia sin parar: los textos y
+/// el depósito de un mando. Unos 12 por segundo; lo demás sale en el acto.
+const FLOW_GAP: f32 = 0.08;
+
+struct Conn {
+    out: Outbox,
+    /// Lo último que se le ha mandado, para no repetir.
+    view: Option<(PhoneView, Vec<Button>)>,
+    view_at: f32,
+    /// Asiento que se le ha dicho que tiene. Al juntar la mesa puede cambiar.
+    seat: Option<usize>,
+}
+
+impl Conn {
+    fn send(&self, m: ServerMsg) {
+        self.out.send(&m);
+    }
+}
+
+/// Cuando se mandan las vistas: quien las escriba, que lo haga antes.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SendViews;
+
+#[derive(Resource, Default)]
+struct Conns(HashMap<u64, Conn>);
+
+/// Vista de cada asiento durante la partida. La rellenan los deportes y su marco;
+/// en los menús se calcula aquí.
+#[derive(Resource, Default)]
+pub struct PhoneViews(pub [Option<PhoneView>; MAX_PLAYERS]);
+
+/// Hace vibrar el móvil de un asiento.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct Buzz(pub usize, pub Haptic);
+
+/// Un jugador ha mandado una reacción: índice de `EMOTES`.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct Emote(pub usize, pub usize);
+
+/// Un asiento ha estrenado avatar: el pedestal lo celebra con un saltito.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct AvatarChanged(pub usize);
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Conns>()
+        .init_resource::<PhoneViews>()
+        .add_message::<AvatarChanged>()
+        .add_message::<Buzz>()
+        .add_message::<Emote>()
+        .add_message::<Centered>()
+        .add_systems(PreUpdate, (receive, fit_lobby, welcome).chain().before(crate::input::keyboard))
+        .add_systems(PostUpdate, (menu_views, send_views, send_buzz, send_library).chain().in_set(SendViews));
+}
+
+/// El móvil que manda en los menús: el del jugador 1 o, si falta, el primero conectado.
+pub fn host(seats: &Seats) -> Option<usize> {
+    seats.0.iter().position(Seat::online)
+}
+
+fn new_token() -> String {
+    format!("{:032x}", rand::random::<u128>())
+}
+
+/// Identificador del avatar propio de un móvil. No revela el token completo.
+fn own_avatar_id(token: &str) -> String {
+    format!("m-{}", &token[..token.len().min(10)])
+}
+
+fn receive(
+    inbox: Res<Inbox>,
+    mut conns: ResMut<Conns>,
+    mut seats: ResMut<Seats>,
+    mut library: ResMut<AvatarLibrary>,
+    (mut controls, mut trackers, listening, settings): (ResMut<Controls>, ResMut<Trackers>, Res<Listening>, Res<Settings>),
+    screen: Res<State<Screen>>,
+    session: Res<Session>,
+    modal: Res<Modal>,
+    time: Res<Time<Real>>,
+    mut quiet: Local<[f32; MAX_PLAYERS]>,
+    mut nav: MessageWriter<Nav>,
+    (mut moves, mut centered): (MessageWriter<Move>, MessageWriter<Centered>),
+    mut actions: MessageWriter<Activate>,
+    (mut emotes, mut changed): (MessageWriter<Emote>, MessageWriter<AvatarChanged>),
+) {
+    let now = time.elapsed_secs();
+    while let Ok(event) = inbox.0.try_recv() {
+        let (conn, msg) = match event {
+            NetEvent::Open { conn, out } => {
+                conns.0.insert(conn, Conn { out, view: None, view_at: 0.0, seat: None });
+                continue;
+            }
+            NetEvent::Closed { conn } => {
+                conns.0.remove(&conn);
+                // Solo cuenta si era la conexión activa de alguien: una vieja que muere tarde
+                // no echa a la que la sustituyó.
+                if let Some(i) = seats.bypass_change_detection().hold(conn, now) {
+                    info!("Jugador {}: se ha cortado su conexión (conn_id={conn}); se le guarda el sitio", i + 1);
+                    // Sin móvil no queda nada pulsado ni inclinado.
+                    controls.0[i] = Control::default();
+                }
+                continue;
+            }
+            NetEvent::Msg { conn, msg } => (conn, msg),
+        };
+        if let ClientMsg::Hello { token, hidden } = msg {
+            // Se saluda una vez por conexión, y las ya sustituidas no tienen nada que decir.
+            if !conns.0.contains_key(&conn) || seats.by_conn(conn).is_some() {
+                continue;
+            }
+            let valid = token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit());
+            let token = if valid { token } else { new_token() };
+            let previous = seats.conn_of(&token);
+            // Los `conn_id` solo crecen: un saludo rezagado de una conexión anterior no le
+            // quita el sitio a la buena. Tampoco una pestaña olvidada a la que está en la mano.
+            if let Some(active) = previous.filter(|p| *p > conn || hidden) {
+                info!("conn_id={conn} llega {}: sigue activa conn_id={active}", if hidden { "de una pestaña que no se ve" } else { "con retraso" });
+                drop_conn(&mut conns, conn, End::Replaced);
+                continue;
+            }
+            let back = seats.0.iter().any(|s| s.phone.as_ref().is_some_and(|p| p.token == token));
+            let Some(i) = seats.join(conn, &token) else {
+                if let Some(c) = conns.0.get(&conn) {
+                    c.send(ServerMsg::Full);
+                }
+                info!("Sin asientos para conn_id={conn}");
+                drop_conn(&mut conns, conn, End::Full);
+                continue;
+            };
+            if let Some(old) = previous {
+                info!("Jugador {}: conn_id={old} sustituida por conn_id={conn} con el mismo player_token", i + 1);
+                drop_conn(&mut conns, old, End::Replaced);
+            }
+            // Quien vuelve conserva lo que llevaba puesto; quien estrena sitio recupera el
+            // avatar que se hizo otro día.
+            if !back && let Some(a) = library.avatars.iter().find(|a| a.id == own_avatar_id(&token)) {
+                seats.0[i].spec = a.clone();
+            }
+            info!("Jugador {} {} (conn_id={conn})", i + 1, if back { "ha vuelto con su player_token" } else { "conectado" });
+            changed.write(AvatarChanged(i));
+            continue;
+        }
+        let Some(i) = seats.by_conn(conn) else { continue };
+        match msg {
+            ClientMsg::Hello { .. } => unreachable!(),
+            ClientMsg::Avatar { mut avatar } => {
+                let token = seats.0[i].phone.as_ref().map(|p| p.token.clone()).unwrap_or_default();
+                avatar.id = own_avatar_id(&token);
+                avatar.sanitize();
+                // Quien ya llevara este mismo avatar también estrena los cambios.
+                let worn: Vec<usize> = (0..MAX_PLAYERS).filter(|j| *j == i || seats.0[*j].spec.id == avatar.id).collect();
+                for j in worn {
+                    seats.0[j].spec = avatar.clone();
+                    changed.write(AvatarChanged(j));
+                }
+                library.upsert(avatar);
+            }
+            ClientMsg::Choose { id } => {
+                if let Some(a) = library.avatars.iter().find(|a| a.id == id) {
+                    seats.0[i].spec = a.clone();
+                    changed.write(AvatarChanged(i));
+                }
+            }
+            ClientMsg::Nav { dir } => {
+                if host(&seats) == Some(i) {
+                    nav.write(match dir {
+                        NavDir::Up => Nav::Up,
+                        NavDir::Down => Nav::Down,
+                        NavDir::Left => Nav::Left,
+                        NavDir::Right => Nav::Right,
+                        NavDir::Ok => Nav::Ok,
+                        NavDir::Back => Nav::Back,
+                    });
+                }
+            }
+            ClientMsg::Action { id } => {
+                // Solo valen los botones que ese móvil tiene ahora mismo en pantalla.
+                let offered = conns.0.get(&conn).and_then(|c| c.view.as_ref()).and_then(|(view, tools)| {
+                    view.buttons().into_iter().chain(tools).find(|b| b.id == id && !b.soon).and_then(|b| b.action.clone())
+                });
+                if let Some(a) = offered.filter(|_| host(&seats) == Some(i)) {
+                    actions.write(Activate(a));
+                }
+            }
+            ClientMsg::Emote { id } => {
+                let watching = conns.0.get(&conn).and_then(|c| c.view.as_ref()).is_some_and(|v| v.0.cheers());
+                let playing = screen.get().in_game() && watching && i < session.len() && modal.is_none();
+                if playing && (id as usize) < EMOTES.len() && now >= quiet[i] {
+                    quiet[i] = now + EMOTE_PAUSE;
+                    emotes.write(Emote(i, id as usize));
+                }
+            }
+            ClientMsg::Ready { ready } => seats.0[i].ready = ready,
+            ClientMsg::Center => {
+                centered.write(Centered(i));
+            }
+            ClientMsg::Motion { s } => {
+                let sensitivity = settings.sensitivity(&seats.0[i].spec.id);
+                let gesture = listening.0[i].filter(|_| modal.is_none());
+                let mut did = vec![];
+                for m in s.iter().take(MAX_BATCH).filter_map(sample) {
+                    trackers.0[i].feed(m, gesture, sensitivity, &mut controls.0[i], &mut did);
+                }
+                moves.write_batch(did.into_iter().map(|act| Move { seat: i, act }));
+            }
+            // Soltar vale siempre: nadie se queda con el botón pulsado.
+            ClientMsg::Grip { on: false, touch } => {
+                let c = &mut controls.0[i];
+                let was = std::mem::take(&mut c.grip);
+                if was && !touch && let Some(g) = listening.0[i].filter(|g| g.releases()) {
+                    let act = if g == Gesture::Bow { bow(c) } else { trackers.0[i].release(settings.sensitivity(&seats.0[i].spec.id)) };
+                    moves.write(Move { seat: i, act });
+                }
+                controls.0[i].draw = 0.0;
+            }
+            other => {
+                let Some(g) = listening.0[i].filter(|_| modal.is_none()) else { continue };
+                let c = &mut controls.0[i];
+                let act = match other {
+                    ClientMsg::Grip { touch, .. } => {
+                        c.grip = true;
+                        if touch {
+                            c.source = Source::Touch;
+                        }
+                        Some(Act::Grab)
+                    }
+                    ClientMsg::Swipe { x, y, v, c: curve } => {
+                        c.source = Source::Touch;
+                        let act = if g == Gesture::Bow { Some(bow(c)) } else { touch::swipe(g, touch::Swipe { way: Vec2::new(x, y), speed: v, curve }) };
+                        c.draw = 0.0;
+                        act
+                    }
+                    ClientMsg::Drag { x, y } => {
+                        touch::drag(g, Vec2::new(x, y), c);
+                        None
+                    }
+                    ClientMsg::Stick { x, y } => {
+                        touch::stick(Vec2::new(x, y), c);
+                        None
+                    }
+                    ClientMsg::Stroke { right } => {
+                        let side = if right { Side::Right } else { Side::Left };
+                        Some(if g == Gesture::Punch { Act::Swing(crate::motion::Swing::new(0.75).side(side.sign())) } else { Act::Stroke(side, 0.75) })
+                    }
+                    ClientMsg::Hop => Some(Act::Hop(0.8)),
+                    // Solo cuentan las teclas del mando que tiene ahora en la mano.
+                    ClientMsg::Key { id } => conns.0.get(&conn).and_then(|c| c.view.as_ref()).is_some_and(|v| v.0.accepts(id)).then_some(Act::Key(id)),
+                    _ => None,
+                };
+                if let Some(act) = act {
+                    moves.write(Move { seat: i, act });
+                }
+            }
+        }
+    }
+    let grace = if screen.get().in_game() { GRACE_PLAYING } else { GRACE_MENU };
+    for i in seats.bypass_change_detection().release(now, grace) {
+        info!("Jugador {} desconectado: no ha vuelto en {grace} s", i + 1);
+        seats.set_changed();
+    }
+}
+
+/// Muestras que se admiten en un mensaje.
+const MAX_BATCH: usize = 32;
+
+/// De los ejes del W3C a los de la escena: lo que en el móvil es «arriba de la pantalla» (y) es
+/// aquí −Z, y lo que sale de la pantalla (z), +Y. Descarta lo que no sean números.
+fn sample(m: &[f32; 11]) -> Option<Sample> {
+    if !m.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let turn = |x: f32, y: f32, z: f32| Vec3::new(x, z, -y);
+    let v = turn(m[1], m[2], m[3]);
+    let q = Quat::from_xyzw(v.x, v.y, v.z, m[4]);
+    (q.length_squared() > 0.25).then(|| Sample {
+        t: m[0],
+        q: q.normalize(),
+        spin: turn(m[5], m[6], m[7]).clamp_length_max(60.0),
+        accel: turn(m[8], m[9], m[10]).clamp_length_max(200.0),
+    })
+}
+
+/// Soltar la cuerda del arco: cuenta cuánto se ha tensado.
+fn bow(c: &Control) -> Act {
+    let draw = c.draw.max((c.held / 0.9).min(1.0));
+    if draw < 0.25 { Act::Drop } else { Act::Throw(crate::motion::Swing::new(draw)) }
+}
+
+fn drop_conn(conns: &mut Conns, conn: u64, end: End) {
+    if let Some(c) = conns.0.remove(&conn) {
+        c.out.close(end);
+    }
+}
+
+/// Da a cada móvil su asiento al llegar y cada vez que cambia de sitio.
+fn welcome(net: Res<NetInfo>, seats: Res<Seats>, library: Res<AvatarLibrary>, mut conns: ResMut<Conns>) {
+    for (i, seat) in seats.0.iter().enumerate() {
+        let Some(phone) = &seat.phone else { continue };
+        let Some(c) = phone.conn.and_then(|id| conns.bypass_change_detection().0.get_mut(&id)) else { continue };
+        if c.seat != Some(i) {
+            c.seat = Some(i);
+            // Con otro número cambian el color y puede que el papel: se le manda todo.
+            c.view = None;
+            c.send(ServerMsg::Welcome { seat: i, color: PLAYER_HEX[i], token: phone.token.clone(), fields: field_infos(), look: look_info(), secure: net.secure_port });
+            c.send(avatars_msg(&seat.spec, &library));
+        }
+    }
+}
+
+fn avatars_msg(mine: &AvatarSpec, library: &AvatarLibrary) -> ServerMsg {
+    ServerMsg::Avatars { mine: mine.clone(), library: library.avatars.clone() }
+}
+
+fn menu_views(
+    screen: Res<State<Screen>>,
+    lobby: Res<Lobby>,
+    seats: Res<Seats>,
+    library: Res<AvatarLibrary>,
+    prefs: Res<UiPrefs>,
+    settings: Res<Settings>,
+    (music, progress, trackers): (Option<Res<Music>>, Option<Res<Progress>>, Res<Trackers>),
+    net: Res<NetInfo>,
+    session: Res<Session>,
+    modal: Res<Modal>,
+    mut views: ResMut<PhoneViews>,
+) {
+    let host = host(&seats);
+    let boss = host.map_or(String::new(), |h| seats.0[h].spec.name.clone());
+    let menu = || Menu { screen: *screen.get(), overlay: modal.0, lobby: &lobby, seats: &seats, library: &library, prefs: &prefs, settings: &settings, progress: progress.as_deref(), music: music.as_ref().map_or(String::new(), |m| m.status()), secure: net.secure() }.view();
+    let wait = |title: &str, text: String, edit: bool| PhoneView::Wait { title: title.into(), text, edit };
+    for i in 0..MAX_PLAYERS {
+        if !seats.0[i].online() {
+            continue;
+        }
+        let is_host = host == Some(i);
+        if screen.get().in_game() {
+            // Lo demás lo escriben los deportes y su marco.
+            if modal.is_some() {
+                views.0[i] = Some(if is_host { menu() } else { wait("Pausa", format!("{boss} ha parado la partida un momento."), false) });
+            } else if i >= session.len() {
+                views.0[i] = Some(wait("¡Partida en marcha!", "Entrarás en la próxima. Mientras tanto, ¡anima!".into(), true));
+            }
+            continue;
+        }
+        views.0[i] = Some(match screen.get() {
+            Screen::PadTest if modal.is_none() => PhoneView::Test {
+                title: "Prueba de mando".into(),
+                text: if trackers.live(i) { "La tele copia tu móvil. Muévelo y mira.".into() } else { "No llegan datos de los sensores.".into() },
+                buttons: if is_host { vec![Button::new("back", "Volver", UiAction::Back).style("gris")] } else { vec![] },
+            },
+            _ if is_host => menu(),
+            Screen::Room | Screen::Avatars | Screen::Setup => PhoneView::Lobby {
+                title: "¡Estás dentro!".into(),
+                text: format!("{boss} está preparando la partida. {}", seats.summary(lobby.players)),
+                ready: seats.0[i].ready,
+            },
+            s => wait("¡Estás dentro!", format!("{boss} está en {}.", screen_name(*s)), true),
+        });
+    }
+}
+
+/// Atajos del anfitrión durante la partida.
+fn tools(game: &Match) -> Vec<Button> {
+    let mut v = vec![Button::new("pause", "Pausa", UiAction::Open(Overlay::Pause)).style("gris")];
+    if !matches!(game.phase, Phase::Tutorial | Phase::Results) {
+        v.push(Button::new("again", "Repetir", UiAction::Again).style("azul"));
+        v.push(Button::new("menu", "Menú", UiAction::ExitToMenu).style("gris"));
+    }
+    v
+}
+
+fn send_views(screen: Res<State<Screen>>, game: Res<Match>, modal: Res<Modal>, seats: Res<Seats>, views: Res<PhoneViews>, time: Res<Time<Real>>, mut conns: ResMut<Conns>) {
+    let clock = time.elapsed_secs();
+    let host = host(&seats);
+    for (i, (seat, view)) in seats.0.iter().zip(&views.0).enumerate() {
+        let conn = seat.phone.as_ref().and_then(|p| p.conn).and_then(|id| conns.0.get_mut(&id));
+        let (Some(c), Some(v)) = (conn, view) else { continue };
+        let tools = if host == Some(i) && modal.is_none() && screen.get().in_game() { tools(&game) } else { vec![] };
+        let now = (v.clone(), tools);
+        if c.view.as_ref() == Some(&now) {
+            continue;
+        }
+        // Lo que se queda esperando no se pierde: en cuanto toca, sale lo último que haya.
+        let flow = c.view.as_ref().is_some_and(|(v, tools)| now.0.only_text_changed(v) && *tools == now.1);
+        if flow && clock - c.view_at < FLOW_GAP {
+            continue;
+        }
+        c.send(ServerMsg::View { view: now.0.clone(), tools: now.1.clone() });
+        (c.view, c.view_at) = (Some(now), clock);
+    }
+}
+
+fn send_buzz(mut events: MessageReader<Buzz>, seats: Res<Seats>, conns: Res<Conns>) {
+    for Buzz(i, kind) in events.read() {
+        if let Some(c) = seats.0.get(*i).and_then(|s| s.phone.as_ref()).and_then(|p| p.conn).and_then(|id| conns.0.get(&id)) {
+            c.send(ServerMsg::Buzz { pattern: kind.pattern() });
+        }
+    }
+}
+
+/// Reenvía la biblioteca cuando cambia, para que todos vean los avatares nuevos.
+/// Y a cada uno el suyo cuando se lo cambian desde la tele.
+fn send_library(library: Res<AvatarLibrary>, seats: Res<Seats>, conns: Res<Conns>, mut worn: Local<[AvatarSpec; MAX_PLAYERS]>) {
+    for (seat, worn) in seats.0.iter().zip(worn.iter_mut()) {
+        if !library.is_changed() && *worn == seat.spec {
+            continue;
+        }
+        *worn = seat.spec.clone();
+        if let Some(c) = seat.phone.as_ref().and_then(|p| p.conn).and_then(|id| conns.0.get(&id)) {
+            c.send(avatars_msg(&seat.spec, &library));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossbeam_channel::Sender;
+    use crate::network::outbox::{Mail, outbox};
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+
+    fn app() -> (App, Sender<NetEvent>) {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let library = AvatarLibrary::default();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .init_state::<Screen>()
+            .insert_resource(Seats::new(&library))
+            .insert_resource(library)
+            .init_resource::<Lobby>()
+            .init_resource::<Session>()
+            .init_resource::<Modal>()
+            .init_resource::<UiPrefs>()
+            .init_resource::<Settings>()
+            .add_message::<Activate>()
+            .add_message::<Nav>()
+            .init_resource::<Match>()
+            .init_resource::<Progress>()
+            .init_resource::<NetInfo>()
+            .insert_resource(Inbox(rx));
+        crate::motion::plugin(&mut app);
+        plugin(&mut app);
+        (app, tx)
+    }
+
+    fn connect(tx: &Sender<NetEvent>, conn: u64, token: &str) -> Mail {
+        let (out, rx) = outbox();
+        tx.send(NetEvent::Open { conn, out }).unwrap();
+        tx.send(NetEvent::Msg { conn, msg: ClientMsg::Hello { token: token.into(), hidden: false } }).unwrap();
+        rx
+    }
+
+    fn drain(rx: &mut Mail) -> Vec<serde_json::Value> {
+        std::iter::from_fn(|| rx.try_next().and_then(Result::ok))
+            .map(|s| serde_json::from_str(&s).unwrap())
+            .collect()
+    }
+
+    /// Deja pasar el tiempo real de golpe.
+    fn wait(app: &mut App, seconds: f32) {
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(seconds)));
+        app.update();
+        app.insert_resource(TimeUpdateStrategy::Automatic);
+    }
+
+    #[test]
+    fn hello_seats_the_phone_and_sends_its_view() {
+        let (mut app, tx) = app();
+        let mut a = connect(&tx, 1, "");
+        let mut b = connect(&tx, 2, "");
+        app.update();
+        let (a, b) = (drain(&mut a), drain(&mut b));
+        assert_eq!(a[0]["t"], "welcome");
+        assert_eq!((a[0]["seat"].as_u64(), b[0]["seat"].as_u64()), (Some(0), Some(1)));
+        assert_eq!(a[0]["token"].as_str().unwrap().len(), 32);
+        assert_eq!(a[1]["library"].as_array().unwrap().len(), 16);
+        let view = |v: &[serde_json::Value]| v.iter().rev().find(|m| m["t"] == "view").unwrap()["view"]["screen"].clone();
+        assert_eq!((view(&a), view(&b)), ("menu".into(), "wait".into()));
+    }
+
+    #[test]
+    fn views_are_sent_only_when_they_change() {
+        let (mut app, tx) = app();
+        let mut a = connect(&tx, 1, "");
+        app.update();
+        app.update();
+        drain(&mut a);
+        app.update();
+        app.update();
+        assert!(drain(&mut a).is_empty());
+    }
+
+    #[test]
+    fn saved_avatar_is_kept_for_that_phone() {
+        let (mut app, tx) = app();
+        let token = "0123456789abcdef0123456789abcdef";
+        let _a = connect(&tx, 1, token);
+        let avatar = AvatarSpec { name: "Begoña".into(), hair: 77, id: "pre-1".into(), ..default() };
+        tx.send(NetEvent::Msg { conn: 1, msg: ClientMsg::Avatar { avatar } }).unwrap();
+        app.update();
+        let lib = app.world().resource::<AvatarLibrary>();
+        assert_eq!(lib.avatars.len(), 17, "no pisa los predefinidos");
+        assert_eq!(lib.avatars[0].name, "Paquito");
+        let spec = &app.world().resource::<Seats>().0[0].spec;
+        assert_eq!(spec.name, "Begoña");
+        assert!((spec.hair as usize) < crate::avatar::spec::HAIR_NAMES.len());
+
+        // Al reconectar recupera asiento y avatar aunque la baja llegue tarde.
+        let _b = connect(&tx, 2, token);
+        tx.send(NetEvent::Closed { conn: 1 }).unwrap();
+        app.update();
+        let seats = app.world().resource::<Seats>();
+        assert!(seats.0[0].online() && !seats.0[1].online());
+        assert_eq!(seats.0[0].spec.name, "Begoña");
+    }
+
+    fn msg(tx: &Sender<NetEvent>, conn: u64, msg: ClientMsg) {
+        tx.send(NetEvent::Msg { conn, msg }).unwrap();
+    }
+
+    fn last_view(v: &[serde_json::Value]) -> serde_json::Value {
+        v.iter().rev().find(|m| m["t"] == "view").expect("sin vista").clone()
+    }
+
+    fn enter(app: &mut App, s: Screen, players: usize) {
+        let mut lobby = app.world_mut().resource_mut::<Lobby>();
+        lobby.players = players;
+        let session = Session::start(app.world().resource::<Lobby>(), app.world().resource::<Seats>());
+        app.insert_resource(session);
+        app.world_mut().resource_mut::<NextState<Screen>>().set(s);
+        app.update();
+    }
+
+    /// Recargar la página o perder la señal a mitad de partida no cambia nada: el mismo
+    /// `player_token` devuelve el mismo sitio, el mismo avatar y la vista que tocaba.
+    #[test]
+    fn player_token_brings_back_the_same_seat_and_avatar_mid_game() {
+        let (mut app, tx) = app();
+        let mut phones: Vec<_> = (0..3).map(|i| connect(&tx, i, "")).collect();
+        app.update();
+        let token = drain(&mut phones[1])[0]["token"].as_str().unwrap().to_string();
+        // Lleva un avatar elegido de la biblioteca, no el suyo.
+        msg(&tx, 1, ClientMsg::Avatar { avatar: AvatarSpec { name: "Mío".into(), ..default() } });
+        msg(&tx, 1, ClientMsg::Choose { id: "pre-7".into() });
+        app.update();
+        enter(&mut app, Screen::Match, 3);
+        app.world_mut().resource_mut::<PhoneViews>().0[1] = Some(PhoneView::Watch { title: "Turno de Ana".into(), text: "".into() });
+        app.update();
+
+        tx.send(NetEvent::Closed { conn: 1 }).unwrap();
+        app.update();
+        let playing = |app: &App| {
+            let (seats, session) = (app.world().resource::<Seats>(), app.world().resource::<Session>());
+            seats.0[1].online() && !session.automatic(seats, 1)
+        };
+        wait(&mut app, GRACE_PLAYING - 1.0);
+        assert!(playing(&app), "un microcorte no mete a la CPU");
+        wait(&mut app, 1.5);
+        assert!(!playing(&app), "pero nadie se queda parado esperando");
+        assert_eq!(app.world().resource::<Session>().len(), 3, "nadie sale de la partida");
+
+        let mut again = connect(&tx, 9, &token);
+        app.update();
+        let got = drain(&mut again);
+        assert_eq!((got[0]["t"].as_str(), got[0]["seat"].as_u64(), got[0]["token"].as_str()), (Some("welcome"), Some(1), Some(token.as_str())));
+        assert_eq!(got[1]["mine"]["id"], "pre-7");
+        assert_eq!(last_view(&got)["view"]["screen"], "watch", "vuelve justo a donde estaba");
+        let seats = app.world().resource::<Seats>();
+        assert_eq!((seats.0[1].spec.id.as_str(), seats.by_conn(9)), ("pre-7", Some(1)));
+    }
+
+    #[test]
+    fn menu_buttons_act_only_when_offered_and_only_for_the_host() {
+        let (mut app, tx) = app();
+        let (mut a, _b) = (connect(&tx, 1, ""), connect(&tx, 2, ""));
+        app.update();
+        let v = last_view(&drain(&mut a));
+        assert_eq!((v["view"]["screen"].as_str(), v["view"]["groups"][0]["buttons"][0]["id"].as_str()), (Some("menu"), Some("enter")));
+        for (conn, id) in [(1, "enter"), (2, "enter"), (1, "begin"), (1, "rm -rf"), (1, "avatar")] {
+            msg(&tx, conn, ClientMsg::Action { id: id.into() });
+        }
+        app.update();
+        let acts: Vec<_> = app.world_mut().resource_mut::<Messages<Activate>>().drain().map(|a| a.0).collect();
+        assert_eq!(acts, [UiAction::Goto(Screen::Room)]);
+    }
+
+    #[test]
+    fn begin_button_starts_the_match_from_the_host_phone() {
+        let (mut app, tx) = app();
+        let (_a, mut b) = (connect(&tx, 1, ""), connect(&tx, 2, ""));
+        app.update();
+        enter(&mut app, Screen::Match, 2);
+        for i in 0..2 {
+            let buttons = if i == 0 { vec![Button::new("begin", "¡Comenzar!", UiAction::Begin).style("grande")] } else { vec![] };
+            app.world_mut().resource_mut::<PhoneViews>().0[i] = Some(PhoneView::Lesson { title: "Bolos".into(), steps: vec![], gesture: Gesture::Bowl, strap: true, buttons });
+        }
+        app.update();
+        let v = last_view(&drain(&mut b));
+        assert_eq!((v["view"]["screen"].as_str(), v["view"]["buttons"].as_array().map(Vec::len)), (Some("lesson"), Some(0)));
+        for conn in [2, 1] {
+            msg(&tx, conn, ClientMsg::Action { id: "begin".into() });
+        }
+        app.update();
+        let acts: Vec<_> = app.world_mut().resource_mut::<Messages<Activate>>().drain().map(|a| a.0).collect();
+        assert_eq!(acts, [UiAction::Begin], "solo cuenta el del anfitrión");
+    }
+
+    #[test]
+    fn only_those_watching_can_cheer_and_not_all_the_time() {
+        let (mut app, tx) = app();
+        let (_a, _b) = (connect(&tx, 1, ""), connect(&tx, 2, ""));
+        app.update();
+        let send = |conn, id| msg(&tx, conn, ClientMsg::Emote { id });
+        send(1, 0);
+        app.update();
+        assert!(app.world().resource::<Messages<Emote>>().is_empty(), "en los menús no hay a quién ponérselo");
+        enter(&mut app, Screen::Match, 2);
+        app.world_mut().resource_mut::<PhoneViews>().0[0] = Some(PhoneView::Watch { title: "".into(), text: "".into() });
+        pad(&mut app, 1, true, Pad::new(Gesture::Bowl));
+        for (conn, id) in [(1, 1), (1, 2), (2, 3), (1, 9)] {
+            send(conn, id);
+        }
+        app.update();
+        let got: Vec<_> = app.world_mut().resource_mut::<Messages<Emote>>().drain().collect();
+        assert_eq!(got, [Emote(0, 1)]);
+    }
+
+    /// Reconectar deprisa con el mismo `player_token`: la conexión nueva manda, la vieja se
+    /// cierra, y nada de lo que la vieja diga o haga después toca al jugador.
+    #[test]
+    fn a_new_conn_id_replaces_the_old_one_for_good() {
+        let (mut app, tx) = app();
+        let token = "0123456789abcdef0123456789abcdef";
+        let old = connect(&tx, 1, token);
+        app.update();
+        enter(&mut app, Screen::Match, 2);
+        let new = connect(&tx, 2, token);
+        app.update();
+        let last = std::iter::from_fn(|| old.try_next()).find(Result::is_err);
+        assert_eq!(last, Some(Err(End::Replaced)), "la vieja se cierra con su motivo");
+
+        // Un saludo rezagado, una pulsación y, por fin, su muerte.
+        msg(&tx, 1, ClientMsg::Hello { token: token.into(), hidden: false });
+        msg(&tx, 1, ClientMsg::Center);
+        tx.send(NetEvent::Closed { conn: 1 }).unwrap();
+        app.update();
+        wait(&mut app, GRACE_PLAYING * 3.0);
+        let seats = app.world().resource::<Seats>();
+        assert_eq!((seats.online(), seats.by_conn(2)), (1, Some(0)));
+        assert!(app.world().resource::<Messages<Centered>>().is_empty());
+        assert!(std::iter::from_fn(|| new.try_next()).all(|m| m.is_ok()), "la nueva sigue abierta");
+        // Y sigue mandando.
+        msg(&tx, 2, ClientMsg::Center);
+        app.update();
+        assert_eq!(app.world().resource::<Messages<Centered>>().len(), 1);
+    }
+
+    /// Los saludos pueden llegar cambiados de orden si el de la conexión vieja iba de camino.
+    #[test]
+    fn a_late_hello_from_an_older_connection_is_turned_away() {
+        let (mut app, tx) = app();
+        let token = "0123456789abcdef0123456789abcdef";
+        let new = connect(&tx, 8, token);
+        let old = connect(&tx, 7, token);
+        app.update();
+        assert_eq!(app.world().resource::<Seats>().by_conn(8), Some(0));
+        assert_eq!(old.try_next(), Some(Err(End::Replaced)));
+        assert!(matches!(new.try_next(), Some(Ok(_))));
+    }
+
+    /// Una pestaña olvidada que reconecta sola no le quita el mando a la que se está usando,
+    /// pero sí recupera su sitio si no lo tiene nadie.
+    #[test]
+    fn a_hidden_tab_does_not_steal_the_seat() {
+        let (mut app, tx) = app();
+        let token = "0123456789abcdef0123456789abcdef";
+        let _in_hand = connect(&tx, 1, token);
+        let hidden = |conn| {
+            let (out, mail) = outbox();
+            tx.send(NetEvent::Open { conn, out }).unwrap();
+            msg(&tx, conn, ClientMsg::Hello { token: token.into(), hidden: true });
+            mail
+        };
+        let forgotten = hidden(2);
+        app.update();
+        assert_eq!(app.world().resource::<Seats>().by_conn(1), Some(0));
+        assert_eq!(forgotten.try_next(), Some(Err(End::Replaced)));
+        tx.send(NetEvent::Closed { conn: 1 }).unwrap();
+        let _back = hidden(3);
+        app.update();
+        assert_eq!(app.world().resource::<Seats>().by_conn(3), Some(0));
+    }
+
+    /// Un marcador que cambia en cada fotograma no sale 60 veces por segundo; encender o
+    /// apagar el mando, sí al momento.
+    #[test]
+    fn running_texts_are_throttled_but_controls_are_not() {
+        let (mut app, tx) = app();
+        let mut a = connect(&tx, 1, "");
+        app.update();
+        enter(&mut app, Screen::Match, 1);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+        let mut show = |text: String, enabled| {
+            app.world_mut().resource_mut::<PhoneViews>().0[0] = Some(PhoneView::Pad { title: "".into(), text, enabled, pad: Pad::new(Gesture::Bowl) });
+            app.update();
+            drain(&mut a)
+        };
+        show("".into(), true);
+        let sent: usize = (0..60).map(|k| show(format!("{k} km"), true).len()).sum();
+        assert!((8..=15).contains(&sent), "{sent} en un segundo");
+        assert_eq!(show("59 km".into(), false).len(), 1);
+        // El último valor siempre acaba llegando.
+        show("fin".into(), false);
+        let rest: Vec<_> = (0..6).flat_map(|_| show("fin".into(), false)).collect();
+        assert_eq!(last_view(&rest)["view"]["text"], "fin");
+    }
+
+    #[test]
+    fn buzz_reaches_only_its_phone() {
+        let (mut app, tx) = app();
+        let (mut a, mut b) = (connect(&tx, 1, ""), connect(&tx, 2, ""));
+        app.update();
+        drain(&mut a);
+        drain(&mut b);
+        app.world_mut().write_message(Buzz(1, Haptic::Turn));
+        app.world_mut().write_message(Buzz(6, Haptic::Turn));
+        app.update();
+        assert!(drain(&mut a).is_empty());
+        assert_eq!(drain(&mut b)[0]["t"], "buzz");
+    }
+
+    #[test]
+    fn avatars_reach_every_phone_wherever_they_change() {
+        let (mut app, tx) = app();
+        let (mut a, mut b) = (connect(&tx, 1, ""), connect(&tx, 2, ""));
+        app.update();
+        drain(&mut a);
+        drain(&mut b);
+        // Desde un móvil.
+        msg(&tx, 1, ClientMsg::Avatar { avatar: AvatarSpec { name: "Nuevo".into(), hat: 3, ..default() } });
+        app.update();
+        for rx in [&mut a, &mut b] {
+            let got = drain(rx);
+            let m = got.iter().find(|m| m["t"] == "avatars").expect("sin avatares");
+            assert!(m["library"].as_array().unwrap().iter().any(|x| x["name"] == "Nuevo" && x["hat"] == 3));
+        }
+        // Desde la tele, a quien se lo han cambiado.
+        app.world_mut().resource_mut::<Seats>().0[1].spec.name = "Tele".into();
+        app.update();
+        assert!(drain(&mut a).iter().all(|m| m["t"] != "avatars"));
+        assert_eq!(drain(&mut b)[0]["mine"]["name"], "Tele");
+    }
+
+    #[test]
+    fn only_the_host_navigates_and_strangers_are_ignored() {
+        let (mut app, tx) = app();
+        let _a = connect(&tx, 1, "");
+        let _b = connect(&tx, 2, "");
+        let nav = |conn| NetEvent::Msg { conn, msg: ClientMsg::Nav { dir: NavDir::Ok } };
+        for conn in [1, 2, 99] {
+            tx.send(nav(conn)).unwrap();
+        }
+        app.update();
+        assert_eq!(app.world().resource::<Messages<Nav>>().len(), 1);
+    }
+
+    #[test]
+    fn ninth_phone_is_told_it_is_full() {
+        let (mut app, tx) = app();
+        let _keep: Vec<_> = (0..8).map(|i| connect(&tx, i, "")).collect();
+        let mut extra = connect(&tx, 8, "");
+        app.update();
+        assert_eq!(drain(&mut extra)[0]["t"], "full");
+    }
+
+    /// El total sube solo si no cabe la gente, y nunca hay más CPU de la cuenta.
+    #[test]
+    fn a_new_phone_always_fits_in_the_lobby() {
+        let (mut app, tx) = app();
+        app.world_mut().resource_mut::<NextState<Screen>>().set(Screen::Setup);
+        app.world_mut().resource_mut::<Lobby>().players = 2;
+        let _keep: Vec<_> = (0..3).map(|i| connect(&tx, i, "")).collect();
+        app.update();
+        assert_eq!(app.world().resource::<Lobby>().players, 3);
+        let session = Session::start(app.world().resource::<Lobby>(), app.world().resource::<Seats>());
+        assert!(session.players.iter().all(|p| !p.cpu));
+    }
+
+    /// Al irse alguien y encoger la mesa, quien cambia de sitio recibe su número nuevo.
+    #[test]
+    fn moving_seats_tells_the_phone() {
+        let (mut app, tx) = app();
+        app.world_mut().resource_mut::<NextState<Screen>>().set(Screen::Setup);
+        let mut phones: Vec<_> = (0..3).map(|i| connect(&tx, i, "")).collect();
+        app.update();
+        drain(&mut phones[2]);
+        tx.send(NetEvent::Closed { conn: 0 }).unwrap();
+        app.world_mut().resource_mut::<Lobby>().players = 2;
+        app.update();
+        assert!(drain(&mut phones[2]).iter().all(|m| m["t"] != "welcome"), "aún puede volver");
+        wait(&mut app, GRACE_MENU + 0.5);
+        app.world_mut().resource_mut::<Lobby>().players = 2;
+        app.update();
+        let got = drain(&mut phones[2]);
+        let hello = got.iter().find(|m| m["t"] == "welcome").expect("sin aviso");
+        assert_eq!((hello["seat"].as_u64(), hello["color"].as_str()), (Some(1), Some(PLAYER_HEX[1])));
+    }
+
+    fn pad(app: &mut App, i: usize, enabled: bool, pad: Pad) {
+        app.world_mut().resource_mut::<PhoneViews>().0[i] = Some(PhoneView::Pad { title: "".into(), text: "".into(), enabled, pad });
+        app.update();
+    }
+
+    fn moves(app: &mut App) -> Vec<(usize, Act)> {
+        app.world_mut().resource_mut::<Messages<Move>>().drain().map(|m| (m.seat, m.act)).collect()
+    }
+
+    /// Sensores y mando táctil acaban en lo mismo, y solo cuentan con el mando encendido.
+    #[test]
+    fn sensors_and_touch_reach_the_game_the_same_way() {
+        let (mut app, tx) = app();
+        let _keep = [connect(&tx, 1, ""), connect(&tx, 2, "")];
+        app.update();
+        enter(&mut app, Screen::Match, 2);
+        msg(&tx, 2, ClientMsg::Swipe { x: 0.1, y: 0.6, v: 3.0, c: 0.0 });
+        app.update();
+        assert!(moves(&mut app).is_empty(), "sin mando no hay gestos");
+        for i in 0..2 {
+            pad(&mut app, i, true, Pad::new(Gesture::Racket));
+            app.world_mut().resource_mut::<Listening>().0[i] = Some(Gesture::Racket);
+        }
+        // Un golpe hacia la izquierda: el móvil gira sobre su vertical (z del W3C).
+        let s: Vec<[f32; 11]> = (0..30).map(|k| {
+            let t = k as f32 / 60.0;
+            [t, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 14.0 * (-((t - 0.25) / 0.08).powi(2)).exp(), 0.0, 0.0, 0.0]
+        }).collect();
+        msg(&tx, 1, ClientMsg::Motion { s });
+        msg(&tx, 1, ClientMsg::Motion { s: vec![[f32::NAN; 11], [9.0; 11]] });
+        msg(&tx, 2, ClientMsg::Swipe { x: -0.5, y: 0.1, v: 3.0, c: 0.0 });
+        app.update();
+        let got = moves(&mut app);
+        assert_eq!(got.len(), 2, "{got:?}");
+        for (i, act) in got {
+            let Act::Swing(s) = act else { panic!("{act:?}") };
+            assert!(s.side < -0.8 && s.power > 0.7, "{i}: {s:?}");
+        }
+        let c = app.world().resource::<Controls>();
+        assert_eq!((c.0[0].source, c.0[1].source), (Source::Sensors, Source::Touch));
+        assert!(app.world().resource::<Trackers>().live(0) && !app.world().resource::<Trackers>().live(1));
+    }
+
+    #[test]
+    fn the_grip_is_released_when_the_phone_goes_away() {
+        let (mut app, tx) = app();
+        let _a = connect(&tx, 1, "");
+        app.update();
+        enter(&mut app, Screen::Match, 1);
+        pad(&mut app, 0, true, Pad::new(Gesture::Bowl).grip("Coger"));
+        app.world_mut().resource_mut::<Listening>().0[0] = Some(Gesture::Bowl);
+        msg(&tx, 1, ClientMsg::Grip { on: true, touch: false });
+        app.update();
+        assert!(app.world().resource::<Controls>().0[0].grip);
+        assert_eq!(moves(&mut app), [(0, Act::Grab)]);
+        // Soltar sin gesto anula el lanzamiento.
+        msg(&tx, 1, ClientMsg::Grip { on: false, touch: false });
+        msg(&tx, 1, ClientMsg::Grip { on: true, touch: false });
+        app.update();
+        assert_eq!(moves(&mut app), [(0, Act::Drop), (0, Act::Grab)]);
+        tx.send(NetEvent::Closed { conn: 1 }).unwrap();
+        app.update();
+        assert!(!app.world().resource::<Controls>().0[0].grip);
+    }
+
+    #[test]
+    fn keys_only_count_on_the_pad_in_hand() {
+        let (mut app, tx) = app();
+        let _a = connect(&tx, 1, "");
+        app.update();
+        enter(&mut app, Screen::Match, 1);
+        app.world_mut().resource_mut::<Listening>().0[0] = Some(Gesture::Golf);
+        let key = |app: &mut App, id| {
+            msg(&tx, 1, ClientMsg::Key { id });
+            app.update();
+            moves(app)
+        };
+        assert!(key(&mut app, 0).is_empty(), "sin mando no hay teclas");
+        let clubs = || Pad::new(Gesture::Golf).keys(vec![PadKey::new("Madera"), PadKey::new("Putt").off(true)]);
+        pad(&mut app, 0, false, clubs());
+        assert!(key(&mut app, 0).is_empty(), "apagado no cuenta");
+        pad(&mut app, 0, true, clubs());
+        assert_eq!(key(&mut app, 0), [(0, Act::Key(0))]);
+        assert!(key(&mut app, 1).is_empty() && key(&mut app, 2).is_empty());
+    }
+}
