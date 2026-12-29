@@ -5,9 +5,13 @@ use std::sync::LazyLock;
 use bevy::prelude::*;
 
 use super::relief::{self, BAY, BAY_R, Pad, noise, smooth};
+use crate::catalog::Sport;
 
 /// El faro, en la punta este.
 pub const LIGHTHOUSE: Vec3 = Vec3::new(672.0, 20.0, 212.0);
+
+/// El embarcadero: ángulo en la bahía y largo.
+pub const PIER: (f32, f32) = (-0.60, 48.0);
 
 /// Una casa del pueblo o un chiringuito del paseo, con la fachada (+Z) hacia la bahía.
 pub struct House {
@@ -48,6 +52,22 @@ pub(super) fn pads() -> Vec<Pad> {
     let mut v: Vec<Pad> = houses().iter().map(|h| Pad { at: h.at.xz(), yaw: h.yaw, half: Vec2::new(5.0, 5.0), y: h.at.y, blend: 7.0 }).collect();
     v.push(Pad { at: LIGHTHOUSE.xz(), yaw: 0.0, half: Vec2::splat(11.0), y: LIGHTHOUSE.y, blend: 22.0 });
     v
+}
+
+/// Sitio del paseo donde caben farolas y bancos: fuera de las pistas y del embarcadero.
+pub(super) fn open_square(p: Vec2) -> bool {
+    p.distance(shore(PIER.0, 0.0).0) > 5.0
+        && [Sport::Bowling, Sport::TableTennis].iter().all(|s| {
+            let v = super::venue(*s);
+            v.center().xz().distance(p) > v.flat.max_element() + 1.5
+        })
+}
+
+/// Metro de la carretera en el que cruza el río.
+pub(super) fn crossing() -> f32 {
+    let (road, river) = (super::road(), super::river());
+    let gap = |s: f32| { let p = road.at(s).pos; river.nearest(p).1.abs() };
+    (0..(road.length() / 2.0) as usize).map(|k| k as f32 * 2.0).min_by(|a, b| gap(*a).total_cmp(&gap(*b))).unwrap_or(0.0)
 }
 
 /// Caminos: extremos, media anchura y firme (0,5 tierra, 1 adoquín).

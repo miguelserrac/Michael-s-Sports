@@ -166,6 +166,12 @@ fn along(path: &[Framing], k: f32) -> Framing {
 #[derive(Component)]
 pub struct SceneRoot;
 
+/// Fondo de los menús. Las capturas de la isla lo apagan para mover ellas la cámara.
+#[derive(Resource, Default)]
+pub struct Backdrop {
+    pub off: bool,
+}
+
 #[derive(Resource, Default, PartialEq, Clone, Copy)]
 enum Scenery {
     #[default]
@@ -201,9 +207,10 @@ impl Plugin for SceneryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CameraRig>()
             .init_resource::<Scenery>()
+            .init_resource::<Backdrop>()
             .insert_resource(ClearColor(hex(0xe6eaff)))
             .add_systems(Startup, setup)
-            .add_systems(Update, (menu_backdrop, menu_cast, floating, landing).chain())
+            .add_systems(Update, (menu_backdrop, menu_cast, floating, landing).chain().run_if(|b: Res<Backdrop>| !b.off))
             .add_systems(PostUpdate, camera.before(TransformSystems::Propagate));
     }
 }
@@ -213,7 +220,7 @@ fn setup(mut commands: Commands) {
         MainCamera,
         IsDefaultUiCamera,
         Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection { fov: 0.62, far: 480.0, ..default() }),
+        Projection::Perspective(PerspectiveProjection { fov: 0.62, far: 9000.0, ..default() }),
         Tonemapping::None,
         Msaa::Sample4,
         Transform::default(),

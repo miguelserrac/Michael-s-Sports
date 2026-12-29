@@ -32,10 +32,17 @@
 //! - **Puntos de interés**: `sights::SIGHTS`, ochenta, con nombre, frase, sitio y horario.
 //! - **Calidad**: `quality::Quality` (Baja, Media, Alta), guardada en los ajustes.
 
+mod build;
 mod curve;
+mod flora;
+mod life;
 pub mod links;
+pub mod quality;
 mod relief;
+mod scene;
+pub mod sights;
 mod town;
+pub mod views;
 
 use std::sync::LazyLock;
 
@@ -45,10 +52,9 @@ pub use curve::{Curve, Spot};
 pub use relief::{Soil, height, normal, soil};
 
 use crate::catalog::Sport;
-use crate::geo::*;
 use crate::kit::Kit;
 use crate::sky;
-use crate::textures::Tex;
+use crate::textures::{data_map, float_map};
 
 /// Sobre qué está una sede.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -164,6 +170,15 @@ pub fn bay() -> (Vec3, f32) {
     (Vec3::new(0.0, 0.0, 195.0), 175.0)
 }
 
+/// Altura del mar en un punto de la isla: la misma cuenta que hace el sombreador. En la orilla y
+/// fuera de la bahía está quieto. `t` es `Time::elapsed_secs_wrapped`.
+pub fn swell(x: f32, z: f32, t: f32) -> f32 {
+    let q = Vec2::new(x, z);
+    let wave = |dir: Vec2, amp: f32, speed: f32| amp * (q.dot(dir) + t * speed).sin();
+    let all = wave(Vec2::new(0.129, 0.346), 0.085, 1.90) + wave(Vec2::new(-0.457, 0.343), 0.050, 2.37) + wave(Vec2::new(0.872, 0.417), 0.026, 3.08);
+    all * relief::smooth(0.3, 2.4, -height(x, z)) * relief::smooth(272.0, 236.0, q.distance(relief::BAY))
+}
+
 /// Raíz de la isla. Su transformación cambia con `settle`.
 #[derive(Component)]
 pub struct Isle;
@@ -179,6 +194,11 @@ pub struct Ground {
 impl Ground {
     fn frame(&self) -> Transform {
         self.view.or(self.sport.map(venue)).map_or(Transform::IDENTITY, |v| v.transform())
+    }
+
+    /// Origen y giro de la sede activa en la isla.
+    pub fn origin(&self) -> (Vec3, f32) {
+        self.view.or(self.sport.map(venue)).map_or((Vec3::ZERO, 0.0), |v| (v.at, v.yaw))
     }
 
     /// De coordenadas del mundo (las de la sede activa) a coordenadas de la isla.
@@ -203,6 +223,13 @@ impl Ground {
         height(p.x, p.z) - self.frame().translation.y
     }
 
+    /// Altura del agua de la bahía en un punto del mundo, con sus olas. `t` es
+    /// `Time::elapsed_secs_wrapped`.
+    pub fn swell(&self, x: f32, z: f32, t: f32) -> f32 {
+        let p = self.to_island(Vec3::new(x, 0.0, z));
+        swell(p.x, p.z, t) - self.frame().translation.y
+    }
+
     /// Normal del terreno en un punto del mundo.
     pub fn normal(&self, x: f32, z: f32) -> Vec3 {
         let p = self.to_island(Vec3::new(x, 0.0, z));
@@ -212,24 +239,22 @@ impl Ground {
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Ground>().add_systems(Startup, spawn);
+    quality::plugin(app);
+    life::plugin(app);
 }
 
-fn spawn(mut kit: Kit) {
+fn spawn(mut kit: Kit, renderer: Option<Res<bevy::render::renderer::RenderDevice>>) {
     let root = kit.root(Transform::IDENTITY);
     kit.commands.entity(root).insert((Isle, Visibility::Hidden));
     let mut kids = vec![];
-    let mut g = Geo::new();
-    const R: f32 = 470.0;
-    g.tex(Tex::Plain).surface(220, 220, false, |u, v| {
-        let (x, z) = ((u * 2.0 - 1.0) * R, (1.0 - v * 2.0) * R);
-        Vec3::new(x, height(x, z), z)
-    }, |p, n| {
-        let sand = 1.0 - ((p.y - 1.2) / 2.2).clamp(0.0, 1.0);
-        let rock = ((0.86 - n.y) * 6.0).clamp(0.0, 1.0);
-        mix(mix(hex(0x6fbf4a), hex(0xf0d9a0), sand), hex(0x8a7a6c), rock)
-    });
-    kids.push(kit.toy(g, Transform::IDENTITY));
-    kids.push(crate::decor::water(&mut kit, 0.0, Vec2::splat(1500.0), 420.0));
+    // Sin tarjeta gráfica (las partidas de prueba) no hay nada que ver.
+    if renderer.is_some() {
+        scene::spawn(&mut kit, &mut kids);
+        build::spawn(&mut kit, &mut kids);
+        flora::spawn(&mut kit, &mut kids);
+        life::spawn(&mut kit, &mut kids);
+        kids.extend(sky::spawn(&mut kit));
+    }
     for s in Sport::ALL {
         let mut own = vec![];
         (s.def().venue)(&mut kit, &mut own);
@@ -238,9 +263,13 @@ fn spawn(mut kit: Kit) {
         kids.push(at);
     }
     kit.adopt(root, &kids);
-    sky::spawn(&mut kit, hex(0xd9f1ff), hex(0x3f9ff0)).into_iter().for_each(|e| {
-        kit.commands.entity(root).add_child(e);
-    });
+}
+
+/// Mapas para el sombreador: alturas con su normal y ceniza (y, bajo el agua, la espuma que
+/// levanta lo que hay plantado en ella), y tipos de suelo.
+pub fn maps() -> (Image, Image) {
+    static DATA: LazyLock<(Vec<Vec4>, Vec<u8>)> = LazyLock::new(relief::maps);
+    (float_map(DATA.0.clone(), relief::N), data_map(DATA.1.clone(), relief::SOIL))
 }
 
 /// Coloca la isla para un deporte, o la deja en su sitio con `None`, y la enseña.

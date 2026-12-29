@@ -166,7 +166,9 @@ fn wild(p: Vec2) -> (f32, f32) {
             let shelf = FALL_TOP + (a - 24.0).max(0.0) * 0.55 + 1.6 * mid;
             let wall = smooth(17.0 + 2.5 * mid + l.abs() * 0.10, 24.0 + 2.5 * mid + l.abs() * 0.34, a);
             let wide = smooth(66.0, 26.0, l.abs() + 6.0 * mid);
-            land = lerp(land, shelf.min(land.max(shelf)), wall * wide * smooth(95.0, 55.0, a));
+            land = lerp(land, shelf, wall * wide * smooth(95.0, 55.0, a));
+            // El arroyo que baja hasta el borde.
+            land -= 1.5 * smooth(6.5, 3.0, l.abs()) * smooth(17.0, 23.0, a);
         }
     }
 
@@ -276,13 +278,16 @@ impl Pad {
 }
 
 /// Explanadas de las sedes en tierra, más las del faro y las casas.
-fn pads() -> Vec<Pad> {
-    let mut v = courts().map(|s| {
-        let v = venue(s);
-        Pad { at: v.center().xz(), yaw: v.yaw, half: v.flat, y: v.at.y - 0.05, blend: 20.0 }
-    }).into_iter().collect::<Vec<_>>();
-    v.extend(town::pads());
-    v
+pub(super) fn pads() -> &'static [Pad] {
+    static PADS: LazyLock<Vec<Pad>> = LazyLock::new(|| {
+        let mut v = courts().map(|s| {
+            let v = venue(s);
+            Pad { at: v.center().xz(), yaw: v.yaw, half: v.flat, y: v.at.y - 0.05, blend: 20.0 }
+        }).into_iter().collect::<Vec<_>>();
+        v.extend(town::pads());
+        v
+    });
+    &PADS
 }
 
 /// Deportes con explanada propia en tierra. El golf sale del propio campo.
@@ -469,6 +474,20 @@ fn build() -> Land {
     });
 
     Land { height: h, ash, soil }
+}
+
+/// Datos para el sombreador, listos para subir a la tarjeta gráfica.
+pub(super) fn maps() -> (Vec<Vec4>, Vec<u8>) {
+    let l = land();
+    let mut relief = vec![Vec4::ZERO; N * N];
+    let posts = super::build::posts();
+    rows(&mut relief, N, |i, j| {
+        let p = Vec2::new(i as f32, j as f32) * STEP - HALF;
+        let (y, n) = (l.height[j * N + i], normal(p.x, p.y));
+        let foam = if y < 0.0 { posts.iter().map(|(c, r)| smooth(r + 2.6, r + 0.4, p.distance(*c))).fold(0.0, f32::max) } else { l.ash[j * N + i] };
+        Vec4::new(y, n.x, n.z, foam)
+    });
+    (relief, l.soil.iter().flatten().copied().collect())
 }
 
 /// Ángulo de un punto en la elipse de la bahía, con el norte en 0.
