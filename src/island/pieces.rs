@@ -1040,12 +1040,25 @@ pub(super) fn stork_nest() -> Geo {
     g
 }
 
-pub(super) fn balloon() -> Geo {
+/// Globo aerostático con cesta para dos, de unos 12 m de alto.
+pub fn hot_air_balloon(colors: [Color; 2]) -> Geo {
     let mut g = Geo::new();
+    let mut top = Geo::new();
+    envelope(&mut top, [colors[0], colors[1], colors[0], colors[1]]);
+    g.append(&top, Transform::from_xyz(0.0, 1.4, 0.0).with_scale(Vec3::splat(0.62)));
+    // La cesta es más ancha y baja que la del otro: que se vea a los pasajeros.
+    for (x, z) in [(-1.15, -0.65), (1.15, -0.65), (-1.15, 0.65), (1.15, 0.65)] { pole(&mut g, Tex::Linen, [x, 0.9, z], [x * 0.5, 3.6, z * 0.6], 0.025, IRON); }
+    g.tex(Tex::Thatch).rounded_box(Vec3::Y * 0.42, Vec3::new(1.2, 0.52, 0.7), 0.14, TIMBER);
+    g.tex(Tex::Leather).rounded_box(Vec3::Y * 0.96, Vec3::new(1.27, 0.08, 0.77), 0.07, hex(0x8a5a3c));
+    g
+}
+
+/// La lona, a gajos, con la boca a 3,4 m.
+fn envelope(g: &mut Geo, colors: [Color; 4]) {
     const N: usize = 16;
     let shape = |w: f32| { let a = w * PI; (7.0 * a.sin().max(0.0).powf(0.85) * (0.72 + 0.28 * w).min(1.0) + 0.9 * (1.0 - w).powi(4), 8.0 - 8.3 * a.cos()) };
     for k in 0..N {
-        let c = [CORAL, LIME, SUN, LIME][k % 4];
+        let c = colors[k % 4];
         g.tex(Tex::Linen).surface(3, 16, false, |u, w| {
             let a = -(k as f32 + u) / N as f32 * TAU;
             let (r, y) = shape(w);
@@ -1053,6 +1066,11 @@ pub(super) fn balloon() -> Geo {
             Vec3::new(a.cos() * r, y + 3.4, a.sin() * r)
         }, move |_, _| c);
     }
+}
+
+pub(super) fn balloon() -> Geo {
+    let mut g = Geo::new();
+    envelope(&mut g, [CORAL, LIME, SUN, LIME]);
     for (_, a, _) in around(4, 1.0) { pole(&mut g, Tex::Linen, [a.cos() * 0.8, 1.0, a.sin() * 0.8], [a.cos() * 0.95, 3.6, a.sin() * 0.95], 0.03, IRON); }
     g.tex(Tex::Thatch).rounded_box(Vec3::Y * 0.4, Vec3::new(0.85, 0.65, 0.85), 0.15, TIMBER);
     g.tex(Tex::Leather).rounded_box(Vec3::Y * 1.05, Vec3::new(0.92, 0.09, 0.92), 0.08, hex(0x8a5a3c));

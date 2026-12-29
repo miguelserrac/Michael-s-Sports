@@ -119,7 +119,7 @@ pub static SIGHTS: [Sight; 80] = [
     s("Mercadillo de Brisa", "Todo a un euro, menos lo que cuesta dos.", [-214.0, 2.0, -24.0], 20.0, Always, 6.0, Set(market, -0.9, 1.0)),
     s("Pozo de los Deseos", "Acepta monedas, no devuelve cambio.", [-157.0, 2.0, -72.0], 18.0, Always, 3.0, Set(well, -0.6, 1.0)),
     s("Huerto de los Tomates", "Se ruega no mirarlos fijamente: se ponen rojos.", [-201.0, 1.5, -66.0], 18.0, Always, 6.0, Set(vegetable_patch, -0.7, 1.0)),
-    s("Fuente de las Olas", "Tres pisos de agua y ninguno alquilado.", [-8.0, 3.0, -86.0], 20.0, Always, 5.0, Scene(fountain)),
+    s("Fuente de las Olas", "Tres pisos de agua y ninguno alquilado.", [-19.0, 3.0, -89.0], 20.0, Always, 5.0, Scene(fountain)),
     s("Embarcadero Viejo", "Cruje, pero con cariño.", [-103.0, 4.0, 22.0], 24.0, Always, 0.0, There),
     s("Heladería Polo Sur", "Treinta sabores, y uno de ellos es sorpresa.", [-118.0, 2.0, -51.0], 18.0, Always, 4.0, Set(ice_cream_stand, -0.45, 1.0)),
     s("Chiringuito La Medusa", "El zumo pica un poco. Avisados estáis.", [152.0, 2.0, -31.0], 18.0, Always, 4.0, Set(beach_bar, 0.6, 1.0)),

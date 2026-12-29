@@ -1,20 +1,19 @@
 //! Cámara principal, luces y el escenario 3D vivo que hay detrás de todos los menús.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
-use bevy::asset::RenderAssetUsages;
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::studio::Studio;
 use crate::avatar::{Anim, AvatarAnim, AvatarSpec, spec};
+use crate::catalog::Sport;
 use crate::geo::*;
+use crate::island::{self, views};
 use crate::kit::Kit;
 use crate::network::AvatarChanged;
 use crate::props;
-use crate::sky::{Look, Mood};
+use crate::sky::Mood;
 use crate::state::*;
 
 #[derive(Component)]
@@ -183,14 +182,6 @@ enum Scenery {
 #[derive(Component)]
 struct Cast;
 
-#[derive(Component)]
-struct Float {
-    base: Vec3,
-    amp: f32,
-    speed: f32,
-    phase: f32,
-}
-
 /// Avatar de un pedestal de la sala; `drop` es su altura de caída.
 #[derive(Component)]
 struct OnPedestal {
@@ -198,7 +189,6 @@ struct OnPedestal {
     floor: f32,
     drop: f32,
     velocity: f32,
-    mirrored: bool,
 }
 
 pub struct SceneryPlugin;
@@ -208,10 +198,10 @@ impl Plugin for SceneryPlugin {
         app.init_resource::<CameraRig>()
             .init_resource::<Scenery>()
             .init_resource::<Backdrop>()
-            .insert_resource(ClearColor(hex(0xe6eaff)))
+            .insert_resource(ClearColor(hex(0xbfe3f7)))
             .add_systems(Startup, setup)
-            .add_systems(Update, (menu_backdrop, menu_cast, floating, landing).chain().run_if(|b: Res<Backdrop>| !b.off))
-            .add_systems(PostUpdate, camera.before(TransformSystems::Propagate));
+            .add_systems(Update, (menu_backdrop, menu_cast, landing).chain().run_if(|b: Res<Backdrop>| !b.off))
+            .add_systems(PostUpdate, (camera, escort).chain().before(TransformSystems::Propagate));
     }
 }
 
@@ -258,145 +248,131 @@ pub fn lens(projection: &mut Projection, fov: f32, aspect: f32) {
     }
 }
 
-/// Fondo de los menús: un cielo suave de lavanda a melocotón con grandes manchas de luz.
-fn backdrop_image() -> Image {
-    const W: u32 = 512;
-    const H: u32 = 256;
-    let spots = [
-        (Vec2::new(0.26, 0.72), 0.20, hex(0x9db4ff)), (Vec2::new(0.78, 0.8), 0.22, hex(0xc7a8ff)), (Vec2::new(0.6, 0.5), 0.17, hex(0xffc1cf)),
-        (Vec2::new(0.12, 0.42), 0.15, hex(0xa6e6e2)), (Vec2::new(0.92, 0.45), 0.16, hex(0xffd7a8)), (Vec2::new(0.45, 0.95), 0.2, hex(0xa9d4ff)),
-    ];
-    let mut data = Vec::with_capacity((W * H * 4) as usize);
-    for y in 0..H {
-        let v = 1.0 - y as f32 / (H - 1) as f32;
-        for x in 0..W {
-            let stops = [(0.0, hex(0xf7f8ff)), (0.3, hex(0xf0f1ff)), (0.55, hex(0xdadfff)), (1.0, hex(0xc3cdff))];
-            let i = stops.iter().rposition(|s| s.0 <= v).unwrap_or(0).min(stops.len() - 2);
-            let mut c = mix(stops[i].1, stops[i + 1].1, (v - stops[i].0) / (stops[i + 1].0 - stops[i].0));
-            for (at, r, tint) in spots {
-                let d = (Vec2::new(x as f32 / W as f32, v) - at) * Vec2::new(1.0, 0.55);
-                c = mix(c, tint, 0.75 * (-d.length_squared() / (r * r)).exp());
-            }
-            data.extend(c.to_srgba().to_u8_array());
-        }
+/// Encuadre de cada pantalla sobre la isla, en las coordenadas de la plaza de los menús.
+fn shot(screen: Screen, sport: Sport, crowd: usize, t: f32) -> Framing {
+    // Las que enseñan avatares, en la plaza misma.
+    match screen {
+        Screen::Avatars if crowd > 5 => return (Vec3::new(0.0, 4.6, 16.6), Vec3::new(0.0, 1.45, 0.0), 0.5),
+        Screen::Avatars => return (Vec3::new(0.0, 2.1, 10.4), Vec3::new(0.0, 1.12, 0.0), 0.5),
+        Screen::Studio => return (Vec3::new(0.0, 1.5, 8.6), Vec3::new(0.0, 0.88, 0.0), 0.44),
+        _ => {}
     }
-    Image::new(
-        Extent3d { width: W, height: H, depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    )
+    let (eye, look, fov) = match screen {
+        // Portada: vuelo lento de lado a lado por delante de la bahía, siempre con el volcán al fondo.
+        Screen::Title => {
+            let a = 1.05 * (t * 0.045).sin();
+            let r = 560.0 + 90.0 * (t * 0.031).cos();
+            (Vec3::new(a.sin() * r, 128.0 + 44.0 * (t * 0.057).sin(), 150.0 + a.cos() * r), Vec3::new(-10.0, 58.0, 0.0), 0.74)
+        }
+        Screen::Activities | Screen::Setup => {
+            let v = views::court(sport);
+            let at = island::venue(sport).transform();
+            (at.transform_point(v.0), at.transform_point(v.1), v.2)
+        }
+        _ => views::named(match screen {
+            Screen::Room => "embarcadero",
+            Screen::Sports => "bahia",
+            Screen::Training => "polideportivo",
+            Screen::Fitness => "playa",
+            Screen::Profile => "faro",
+            Screen::Records => "ruinas",
+            Screen::Options => "puente",
+            _ => "paseo",
+        }),
+    };
+    let home = island::plaza().at;
+    (eye - home, look - home, fov)
 }
 
-fn unlit(kit: &mut Kit, c: Color) -> Handle<StandardMaterial> {
-    let alpha_mode = if c.alpha() < 1.0 { AlphaMode::Blend } else { AlphaMode::Opaque };
-    kit.materials.add(StandardMaterial { base_color: c, unlit: true, alpha_mode, ..default() })
+/// Vuelo entre dos encuadres: levanta el morro, gira por el camino corto y no roza el monte.
+fn journey(from: Framing, to: Framing) -> (Vec<Framing>, f32) {
+    const LEGS: usize = 8;
+    let home = island::plaza().at;
+    let far = from.0.distance(to.0);
+    let turn = |f: Framing| Transform::from_translation(f.0).looking_at(f.1, Vec3::Y).rotation;
+    let (qa, qb) = (turn(from), turn(to));
+    let path = (0..=LEGS).map(|k| {
+        if k == 0 { return from }
+        if k == LEGS { return to }
+        let t = k as f32 / LEGS as f32;
+        let mut eye = from.0.lerp(to.0, t) + Vec3::Y * 0.18 * far.min(500.0) * (t * PI).sin();
+        eye.y = eye.y.max(island::height(eye.x + home.x, eye.z + home.z) - home.y + 9.0);
+        let reach = from.0.distance(from.1) * (1.0 - t) + to.0.distance(to.1) * t;
+        (eye, eye + qa.slerp(qb, t) * Vec3::NEG_Z * reach, from.2 + (to.2 - from.2) * t)
+    });
+    (path.collect(), 1.1 + 1.3 * (far / 500.0).min(1.0))
 }
 
+/// La isla detrás de los menús: la coloca al salir de un partido y lleva la cámara de un encuadre
+/// a otro según la pantalla. La luz es la del momento del día elegido.
 fn menu_backdrop(
-    mut kit: Kit,
+    mut commands: Commands,
+    time: Res<Time<Real>>,
     screen: Res<State<Screen>>,
+    lobby: Res<Lobby>,
+    seats: Res<Seats>,
     mut scenery: ResMut<Scenery>,
     old: Query<Entity, With<SceneRoot>>,
     mut rig: ResMut<CameraRig>,
-    mut clear: ResMut<ClearColor>,
     mut mood: ResMut<Mood>,
+    mut clock: Local<f32>,
+    mut shown: Local<Option<(Screen, Option<Sport>, bool)>>,
 ) {
     let want = if screen.get().in_game() { Scenery::None } else { Scenery::Menu };
-    if *scenery == want {
-        return;
-    }
+    let entering = *scenery != want;
     *scenery = want;
     if want == Scenery::None {
+        *shown = None;
         return;
     }
-    old.iter().for_each(|e| kit.commands.entity(e).despawn());
-    clear.0 = hex(0xe6eaff);
-    mood.cut(Look::MENU);
-    rig.cut = true;
-    let root = kit.root(Transform::IDENTITY);
-    kit.commands.entity(root).insert(SceneRoot);
-    let mut kids = Vec::new();
-
-    let image = kit.images.add(backdrop_image());
-    let sky = kit.materials.add(StandardMaterial { base_color_texture: Some(image), unlit: true, ..default() });
-    let quad = kit.meshes.add(Rectangle::new(96.0, 34.0));
-    kids.push(
-        kit.commands
-            .spawn((Mesh3d(quad), MeshMaterial3d(sky), Transform::from_xyz(0.0, 11.0, -26.0), NotShadowCaster))
-            .id(),
-    );
-
-    // Columnas en semicírculo, más altas hacia los lados.
-    let mut columns = Geo::new();
-    for i in 0..27 {
-        let t = i as f32 / 26.0 * 2.0 - 1.0;
-        let a = t * 1.25;
-        let r = 17.0 + 3.0 * (i as f32 * 2.7).sin();
-        let h = 1.7 + 6.2 * t.abs().powf(1.3) + 1.7 * (i as f32 * 1.9).sin().abs();
-        let w = 0.5 + 0.42 * (i as f32 * 3.3).cos().abs();
-        // Torres redondas de caramelo, cada una de su color y con una bola encima.
-        let tint = [hex(0xb9a6ff), hex(0xffb3d1), hex(0xa4c8ff), hex(0xffd3a1), hex(0xa5e6d3)][i * 2 % 5];
-        let at = Vec3::new(a.sin() * r, -1.0, 3.0 - a.cos() * r);
-        let mut tower = Geo::new();
-        tower.cylinder(at, w * 1.15, h + 1.0, 0.22, Color::WHITE);
-        tower.torus(at + Vec3::Y * (h * 0.8 + 1.0), w * 1.15, 0.1, Color::WHITE);
-        if i % 3 != 1 {
-            tower.sphere(at + Vec3::Y * (h + 1.0 + w * 0.62), w * 0.7, Color::WHITE);
-        }
-        // Se funden con el suelo blanco por abajo.
-        tower.paint(|p, _| mix(hex(0xf6f7ff), tint, ((p.y - 0.1) / 4.2).clamp(0.0, 0.85)));
-        columns.append(&tower, Transform::IDENTITY);
+    let screen = *screen.get();
+    if entering {
+        old.iter().for_each(|e| commands.entity(e).despawn());
+        commands.queue(|world: &mut World| island::settle_at(world, island::plaza()));
+        mood.cut(lobby.daytime.look());
     }
-    let matte = kit.mats.toy.clone();
-    let c = kit.geo(columns, &matte, Transform::IDENTITY);
-    kit.commands.entity(c).insert(NotShadowCaster);
-    kids.push(c);
-
-    // Suelo: una base opaca muy abajo y la lámina pulida que tapa a medias los reflejos.
-    let mut base = Geo::new();
-    base.cylinder(Vec3::NEG_Y * 6.0, 70.0, 0.1, 0.01, Color::WHITE);
-    let glow = kit.mats.glow.clone();
-    kids.push(kit.geo(base, &glow, Transform::IDENTITY));
-    let mut floor = Geo::new();
-    floor.lathe(Vec3::ZERO, &[(26.0, 0.0), (0.0, 0.0)], 64, hex(0xf3f5fd));
-    let fm = kit.mats.floor.clone();
-    kids.push(kit.geo(floor, &fm, Transform::IDENTITY));
-    let mut lines = Geo::new();
-    for r in [9.2f32, 9.7, 13.4] {
-        lines.lathe(Vec3::Y * 0.012, &[(r + 0.07, 0.0), (r, 0.0)], 96, hex(0xd3d9ff));
+    let look = lobby.daytime.look();
+    if mood.want != look {
+        mood.want = look;
     }
-    kids.push(kit.geo(lines, &glow, Transform::from_xyz(0.0, 0.0, 1.0)));
-
-    // Aros de luz flotando al fondo.
-    let halo = unlit(&mut kit, Color::srgba(1.0, 1.0, 1.0, 0.62));
-    for i in 0..7 {
-        let f = i as f32;
-        let r = 0.7 + 0.55 * (f * 1.7).sin().abs();
-        let mut g = Geo::new();
-        g.torus_oriented(Vec3::ZERO, Quat::from_rotation_x(PI / 2.0), r, 0.06, Color::WHITE);
-        let base = Vec3::new(-11.0 + f * 3.7, 6.3 + 1.6 * (f * 2.3).cos(), -12.0 - (f * 1.3).sin() * 2.0);
-        let e = kit.geo(g, &halo, Transform::from_translation(base));
-        kit.commands.entity(e).insert((NotShadowCaster, Float { base, amp: 0.5, speed: 0.25 + 0.05 * f, phase: f }));
-        kids.push(e);
+    // El vuelo de la portada espera a que la cámara llegue.
+    if screen == Screen::Title && rig.flight.is_none() {
+        *clock += time.delta_secs().min(0.1);
     }
-    // Y globos entre las torres.
-    for i in 0..9usize {
-        let f = i as f32;
-        let mesh = kit.cached_kind("globo de menú", i % 8, || crate::decor::balloon(lighten(PLAYER_COLORS[i % 8], 0.18)));
-        let base = Vec3::new(-10.4 + f * 2.6, 4.2 + 2.0 * (f * 1.9).sin(), -9.5 - 2.0 * (f * 2.7).cos());
-        let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(matte.clone()), Transform::from_translation(base).with_scale(Vec3::splat(1.25)), NotShadowCaster, Float { base, amp: 0.6, speed: 0.16 + 0.02 * f, phase: f * 1.3 }));
-        kids.push(e.id());
+    let crowd = seats.span();
+    let to = shot(screen, lobby.sport, crowd, *clock);
+    let place = (screen, matches!(screen, Screen::Activities | Screen::Setup).then_some(lobby.sport), crowd > 5 && screen == Screen::Avatars);
+    // De las actividades a la preparación no se mueve nada: es la misma sede.
+    let same = shown.is_some_and(|s| s == place || (s.1.is_some() && s.1 == place.1));
+    rig.speed = 3.0;
+    if entering {
+        rig.cut_to(to.0, to.1, to.2);
+    } else if !same {
+        let (path, seconds) = journey(rig.now, to);
+        rig.fly(path, seconds);
+    } else {
+        rig.aim(to.0, to.1, to.2);
     }
-    kit.adopt(root, &kids);
+    *shown = Some(place);
+    if screen != Screen::Title && (entering || !same) {
+        // Nunca del todo quieta: un vaivén que apenas se nota.
+        rig.drift(0.03, 0.0);
+    }
 }
 
-fn floating(time: Res<Time<Real>>, mut q: Query<(&Float, &mut Transform)>) {
+/// Va con la cámara: sitio en su propio marco (derecha, arriba y adelante) y fase del vaivén.
+#[derive(Component)]
+struct Escort(Vec3, f32);
+
+fn escort(time: Res<Time<Real>>, cam: Single<&Transform, With<MainCamera>>, mut q: Query<(&Escort, &mut Transform), Without<MainCamera>>) {
     let t = time.elapsed_secs();
-    for (f, mut at) in &mut q {
-        let a = t * f.speed * TAU * 0.5 + f.phase;
-        at.translation = f.base + Vec3::new((a * 0.7).cos() * 0.35, a.sin(), 0.0) * f.amp;
+    for (e, mut at) in &mut q {
+        let side = Vec3::new((t * 0.31 + e.1).sin() * 0.7, (t * 0.47 + e.1).sin() * 0.55, (t * 0.23 + e.1).cos() * 0.8);
+        let flat = Quat::from_rotation_y(cam.rotation.to_euler(EulerRot::YXZ).0);
+        let p = e.0 + side;
+        // Sin copiar el cabeceo de la cámara: un globo cuelga siempre recto.
+        at.translation = cam.translation + cam.rotation * Vec3::new(p.x, p.y, -p.z);
+        at.rotation = flat * Quat::from_rotation_z(0.03 * (t * 0.6 + e.1).sin());
     }
 }
 
@@ -434,7 +410,6 @@ fn menu_cast(
     old: Query<Entity, With<Cast>>,
     mut jumps: MessageReader<AvatarChanged>,
     mut have: Local<Want>,
-    mut rig: ResMut<CameraRig>,
 ) {
     let want = match screen.get() {
         Screen::Title => Want::Title,
@@ -452,18 +427,9 @@ fn menu_cast(
         }
         return;
     }
-    rig.speed = 3.0;
-    match &want {
-        Want::Podiums(p, _) if p.len() > 5 => rig.aim(Vec3::new(0.0, 4.6, 16.6), Vec3::new(0.0, 1.45, 0.0), 0.5),
-        Want::Podiums(..) => rig.aim(Vec3::new(0.0, 2.1, 10.4), Vec3::new(0.0, 1.12, 0.0), 0.5),
-        Want::Studio(_) => rig.aim(Vec3::new(0.0, 1.5, 8.6), Vec3::new(0.0, 0.88, 0.0), 0.44),
-        _ => rig.aim(Vec3::new(0.0, 2.3, 13.0), Vec3::new(0.0, 2.7, 0.0), 0.62),
-    }
     if *have == want {
         return;
     }
-    // Nunca del todo quieta: un vaivén que apenas se nota.
-    rig.drift(0.03, 0.0);
     let before = std::mem::replace(&mut *have, want.clone());
     old.iter().for_each(|e| kit.commands.entity(e).despawn());
     match want {
@@ -510,16 +476,7 @@ fn pedestal_actor(kit: &mut Kit, at: Vec3, slot: usize, spec: &AvatarSpec, color
     let floor = at.y + H;
     let tilt = Quat::from_rotation_y(-at.x * 0.045);
     let e = kit.avatar_playing(spec, Transform::from_xyz(at.x, floor + drop, at.z).with_rotation(tilt), Anim::Idle, slot as f32 * 1.3);
-    kit.commands.entity(e).insert((Cast, OnPedestal { slot, floor, drop, velocity: 0.0, mirrored: false }));
-    if at.y < 0.1 {
-        let m = Transform::from_xyz(at.x, -floor - drop, at.z).with_rotation(tilt).with_scale(Vec3::new(1.0, -1.0, 1.0));
-        let e = crate::avatar::build::spawn(kit, spec, m, true);
-        kit.commands.entity(e).insert((
-            Cast,
-            AvatarAnim::new(Anim::Idle, slot as f32 * 1.3),
-            OnPedestal { slot, floor, drop, velocity: 0.0, mirrored: true },
-        ));
-    }
+    kit.commands.entity(e).insert((Cast, OnPedestal { slot, floor, drop, velocity: 0.0 }));
 }
 
 /// Los avatares recién llegados caen en su pedestal y lo celebran.
@@ -543,46 +500,28 @@ fn landing(
         } else {
             a.play(if seats.0[p.slot].ready { Anim::Wave } else { Anim::Idle });
         }
-        let y = p.floor + p.drop;
-        t.translation.y = if p.mirrored { -y } else { y };
+        t.translation.y = p.floor + p.drop;
     }
 }
 
+/// Los avatares de la portada: en la cesta de tres globos que vuelan con la cámara.
 fn title_cast(kit: &mut Kit) {
     let cast = spec::presets();
-    // x, y, z, radio, color del aro, gesto
-    let stars: [(f32, f32, f32, f32, u32, Anim); 8] = [
-        (-6.6, 5.6, -2.0, 1.35, 0xbdf5c8, Anim::Jump),
-        (-5.0, 1.75, 1.5, 1.5, 0xff9be0, Anim::Party),
-        (-2.35, 1.5, 0.5, 0.78, 0xffb3e4, Anim::Cheer),
-        (3.4, 6.7, -2.5, 0.95, 0xbfe6ff, Anim::Wave),
-        (0.95, 1.5, 0.5, 0.78, 0xffd99a, Anim::Wave),
-        (5.4, 2.0, 1.2, 1.4, 0xc9c2ff, Anim::Jump),
-        (6.6, 5.5, -2.0, 1.4, 0xbdf5c8, Anim::HoldHands),
-        (-4.45, 6.75, -3.0, 0.85, 0xffdca6, Anim::Party),
+    let rides: [(Vec3, [Color; 2], &[(usize, Anim)]); 3] = [
+        (Vec3::new(-11.6, -5.6, 26.0), [hex(0xff6f61), hex(0xffd23f)], &[(1, Anim::Wave), (0, Anim::Cheer)]),
+        (Vec3::new(11.8, -5.0, 26.0), [hex(0x2fb8ac), Color::WHITE], &[(5, Anim::Cheer), (7, Anim::Wave)]),
+        (Vec3::new(20.5, 2.6, 58.0), [hex(0x7a5cc8), hex(0xff9ed2)], &[(3, Anim::Wave), (6, Anim::Party)]),
     ];
-    for (i, (x, y, z, r, c, anim)) in stars.into_iter().enumerate() {
-        let base = Vec3::new(x, y, z);
-        let root = kit.root(Transform::from_translation(base));
-        kit.commands.entity(root).insert((
-            Cast,
-            Float { base, amp: 0.2, speed: 0.22 + 0.03 * i as f32, phase: i as f32 * 1.9 },
-        ));
-        let mut g = Geo::new();
-        // Aro plano, como una pegatina de luz.
-        g.lathe(Vec3::ZERO, &[(r, 0.0), (r * 0.8, 0.0)], 64, Color::WHITE);
-        let m = unlit(kit, hex(c).with_alpha(0.72));
-        let ring = kit.geo(g, &m, Transform::from_xyz(0.0, 0.0, -0.55).with_rotation(Quat::from_rotation_x(PI / 2.0)));
-        kit.commands.entity(ring).insert(NotShadowCaster);
-        let a = kit.avatar_playing(
-            &cast[i],
-            Transform::from_xyz(0.0, -0.8 * r / 1.2, 0.0)
-                .with_rotation(Quat::from_euler(EulerRot::YXZ, -x * 0.07, 0.0, (i as f32 * 2.1).sin() * 0.22))
-                .with_scale(Vec3::splat(r / 1.18)),
-            anim,
-            i as f32 * 0.7,
-        );
-        kit.adopt(root, &[ring, a]);
+    for (i, (at, colors, who)) in rides.into_iter().enumerate() {
+        let root = kit.root(Transform::from_translation(Vec3::NEG_Y * 500.0));
+        kit.commands.entity(root).insert((Cast, Escort(at, i as f32 * 2.1)));
+        let mut kids = vec![kit.toy(island::hot_air_balloon(colors), Transform::IDENTITY)];
+        for (k, (n, anim)) in who.iter().enumerate() {
+            let x = k as f32 * 1.1 - 0.55;
+            let at = Transform::from_xyz(x, 0.32, 0.1).with_rotation(Quat::from_rotation_y(-0.3 * x - at.x * 0.016)).with_scale(Vec3::splat(1.15));
+            kids.push(kit.avatar_playing(&cast[*n], at, *anim, (i * 2 + k) as f32 * 0.9));
+        }
+        kit.adopt(root, &kids);
     }
 }
 
@@ -634,6 +573,30 @@ mod tests {
         let mid = rig.now.0;
         rig.aim(Vec3::ZERO, Vec3::X, 0.5);
         assert!(rig.step(1.0 / 60.0).0.distance(mid) < 0.5 && rig.flight.is_none());
+    }
+
+    /// Ningún encuadre de los menús, ni el vuelo de uno a otro, se mete en el monte.
+    #[test]
+    fn menus_never_fly_through_the_ground() {
+        const SCREENS: [Screen; 13] = [Screen::Title, Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Training, Screen::Fitness, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio, Screen::Setup];
+        let home = island::plaza().at;
+        let clear = |p: Vec3| p.y + home.y - island::height(p.x + home.x, p.z + home.z).max(0.0);
+        for a in SCREENS {
+            for b in SCREENS {
+                let (from, to) = (shot(a, Sport::Tennis, 4, 0.0), shot(b, Sport::Disc, 4, 60.0));
+                let (path, _) = journey(from, to);
+                for k in 0..=80 {
+                    let p = along(&path, k as f32 / 80.0);
+                    assert!(p.0.is_finite() && p.1.is_finite() && clear(p.0) > 1.2, "de {a:?} a {b:?}, en {k}: a {} m del suelo", clear(p.0));
+                }
+            }
+        }
+        for s in Sport::ALL {
+            assert!(clear(shot(Screen::Setup, s, 1, 0.0).0) > 1.2, "{s:?}");
+        }
+        for k in 0..400 {
+            assert!(clear(shot(Screen::Title, Sport::Air, 1, k as f32).0) > 40.0);
+        }
     }
 
     #[test]

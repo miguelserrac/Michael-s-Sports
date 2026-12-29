@@ -25,6 +25,7 @@ pub(super) const WARM: Color = hex(0xffcf82);
 pub(super) fn spawn(kit: &mut Kit, kids: &mut Kids) {
     town(kit, kids);
     promenade_front(kit, kids);
+    plaza(kit, kids);
     pier(kit, kids);
     bridge(kit, kids);
     brook_bridge(kit, kids);
@@ -289,6 +290,46 @@ fn promenade_front(kit: &mut Kit, kids: &mut Kids) {
             set(kit, kids, "banco", 0, 0.0, 130.0, put(p.x, 3.04, p.z, yaw, 1.0), crate::decor::bench);
         }
     }
+}
+
+/// La plaza de los avatares: un sol de mosaico en el suelo, jardineras y guirnaldas de luces.
+fn plaza(kit: &mut Kit, kids: &mut Kids) {
+    let mut g = Geo::new();
+    g.tex(Tex::Paving).lathe(Vec3::Y * 0.02, &[(7.4, -0.3), (7.4, 0.0), (0.0, 0.0)], 56, hex(0xf3dcb4));
+    g.tex(Tex::Tiles);
+    for (y, a, b, c) in [(0.032, 7.3f32, 6.9f32, hex(0x2f9fa8)), (0.032, 4.9, 4.7, hex(0x2f9fa8))] { g.lathe(Vec3::Y * y, &[(a, 0.0), (b, 0.0)], 56, c); }
+    g.lathe(Vec3::Y * 0.036, &[(2.3, 0.0), (0.0, 0.0)], 40, hex(0xffc94d));
+    for k in 0..16 {
+        let (a, w) = (k as f32 / 16.0 * TAU, 0.17);
+        let at = |a: f32, r: f32| Vec3::new(a.cos() * r, 0.034, a.sin() * r);
+        let tip = at(a, if k % 2 == 0 { 4.5 } else { 3.6 });
+        quad(&mut g, [at(a + w, 2.4), tip, tip, at(a - w, 2.4)], if k % 2 == 0 { hex(0xff8a5c) } else { hex(0xffc94d) });
+    }
+    // Cuatro postes con farolillos de lado a lado, y flores al pie.
+    let posts = [(-6.6f32, -3.4f32), (6.6, -3.4), (-8.6, 3.0), (8.6, 3.0)].map(|(x, z)| Vec3::new(x, 0.0, z));
+    for (k, p) in posts.into_iter().enumerate() {
+        g.tex(Tex::Masonry).lathe(p, &[(0.95, -0.3), (1.0, 0.5), (0.84, 0.52), (0.8, 0.4), (0.0, 0.46)], 18, STONE);
+        g.tex(Tex::Wood).lathe(p, &[(0.09, 0.3), (0.07, 5.2), (0.0, 5.3)], 8, LIME);
+        for i in 0..11 {
+            let a = i as f32 * 2.4;
+            let q = p + Vec3::new(a.cos(), 0.0, a.sin()) * 0.23 * (i as f32).sqrt();
+            g.tex(Tex::Leaf).ellipsoid_res(q + Vec3::Y * 0.52, Vec3::new(0.24, 0.2, 0.24), hex(0x5aa845), 7, 5);
+            g.tex(Tex::Plain).ellipsoid_res(q + Vec3::Y * 0.7, Vec3::splat(0.12), [hex(0xff6f91), hex(0xffd23f), Color::WHITE, hex(0xff8a3d)][(i + k) % 4], 7, 5);
+        }
+    }
+    let top = |k: usize| posts[k] + Vec3::Y * 5.1;
+    for (a, b) in [(0, 1), (0, 2), (1, 3)] {
+        for i in 0..=14 {
+            let t = i as f32 / 14.0;
+            let at = |t: f32| top(a).lerp(top(b), t) - Vec3::Y * 3.2 * t * (1.0 - t);
+            if i < 14 {
+                let (p, q) = (at(t), at(t + 1.0 / 14.0));
+                g.tex(Tex::Plain).block_q((p + q) / 2.0, Quat::from_rotation_arc(Vec3::X, (q - p).normalize()), Vec3::new(p.distance(q) / 2.0, 0.015, 0.015), IRON);
+            }
+            g.tex(Tex::Dusk).ellipsoid_res(at(t) - Vec3::Y * 0.16, Vec3::new(0.12, 0.15, 0.12), [WARM, hex(0xff9f8a), hex(0x9fe8ff)][i % 3], 8, 6);
+        }
+    }
+    kids.push(kit.toy(g, Transform::from_translation(town::PLAZA)));
 }
 
 /// Muro del muelle con su albardilla y sus bolardos, del ángulo `a` al `b`.

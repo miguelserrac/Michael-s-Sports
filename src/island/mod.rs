@@ -30,6 +30,8 @@
 //! - **Golf y disco**: `links::holes()`, dieciocho hoyos con tee, calle, green, búnkeres y par, ya
 //!   modelados y segados en el terreno.
 //! - **Puntos de interés**: `sights::SIGHTS`, ochenta, con nombre, frase, sitio y horario.
+//! - **Menús**: `plaza()` es el marco de los menús; los encuadres de cada pantalla están en
+//!   `views` y la cámara los recorre en `ui::scenery`.
 //! - **Calidad**: `quality::Quality` (Baja, Media, Alta), guardada en los ajustes.
 
 mod build;
@@ -49,6 +51,7 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 
+pub use pieces::hot_air_balloon;
 pub use curve::{Curve, Spot};
 pub use relief::{Soil, height, normal, soil};
 
@@ -178,6 +181,11 @@ pub fn swell(x: f32, z: f32, t: f32) -> f32 {
     let wave = |dir: Vec2, amp: f32, speed: f32| amp * (q.dot(dir) + t * speed).sin();
     let all = wave(Vec2::new(0.129, 0.346), 0.085, 1.90) + wave(Vec2::new(-0.457, 0.343), 0.050, 2.37) + wave(Vec2::new(0.872, 0.417), 0.026, 3.08);
     all * relief::smooth(0.3, 2.4, -height(x, z)) * relief::smooth(272.0, 236.0, q.distance(relief::BAY))
+}
+
+/// Marco de los menús: la plaza del paseo en el origen, con el volcán y la cascada detrás.
+pub fn plaza() -> Venue {
+    Venue { at: town::PLAZA, yaw: 0.0, flat: Vec2::splat(7.0), ahead: 0.0, footing: Footing::Land }
 }
 
 /// Raíz de la isla. Su transformación cambia con `settle`.
