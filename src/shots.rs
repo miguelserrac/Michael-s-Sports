@@ -188,6 +188,7 @@ fn avatars(s: &mut Studio) {
             .collect()
     });
     crate::avatar::sheet::sheets(s);
+    crate::gear::sheets(s);
 }
 
 #[test]

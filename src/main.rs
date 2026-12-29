@@ -17,6 +17,7 @@ mod booth;
 mod catalog;
 mod deck;
 mod decor;
+mod gear;
 mod geo;
 mod input;
 mod island;
@@ -100,6 +101,7 @@ fn build(app: &mut App, data: Option<PathBuf>) {
         .add_plugins((
             input::InputPlugin,
             avatar::AvatarPlugin,
+            gear::plugin,
             network::NetworkPlugin(data.as_ref().and_then(|_| network::private_dir())),
             booth::BoothPlugin,
             ui::UiPlugin,
