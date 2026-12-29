@@ -612,6 +612,12 @@ impl AvatarAnim {
         f.translation + f.rotation * Vec3::Z * d
     }
 
+    /// Giro de las bielas que lleva ahora, lo mande el deporte o vaya a su ritmo: es lo que hay que
+    /// copiar en `gear::Ride::crank`.
+    pub fn crank_now(&self) -> f32 {
+        self.crank.unwrap_or(self.t * TAU * 1.15)
+    }
+
     /// Dónde está el balón al botar (`Dribble`), respecto al avatar.
     pub fn ball(&self) -> Option<Vec3> {
         (self.anim == Anim::Dribble && self.doing.is_none()).then(|| {
@@ -706,7 +712,7 @@ impl AvatarAnim {
             scale,
             lean: self.leaning.go(self.lean.clamp(Vec2::NEG_ONE, Vec2::ONE).extend(0.0), 11.0, dt).xy(),
             aim: self.aiming.go(self.aim.extend(0.0), 18.0, dt).xy(),
-            crank: self.crank.unwrap_or(self.t * TAU * 1.15),
+            crank: self.crank_now(),
         };
         let base = stance(self.anim, &ctx);
         let mut pose = match self.doing {

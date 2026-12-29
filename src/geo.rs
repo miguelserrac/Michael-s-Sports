@@ -113,6 +113,24 @@ impl Geo {
         self
     }
 
+    /// Lo mismo visto en un espejo: la pieza de la otra mano.
+    pub fn mirror(&mut self) -> &mut Self {
+        self.pos.iter_mut().chain(&mut self.nor).for_each(|p| p.x = -p.x);
+        self.idx.chunks_mut(3).for_each(|t| t.swap(1, 2));
+        self
+    }
+
+    /// Todo son números y las normales miden 1.
+    #[cfg(test)]
+    pub fn sound(&self) -> bool {
+        self.pos.iter().all(|p| p.is_finite()) && self.nor.iter().all(|n| (n.length() - 1.0).abs() < 0.01)
+    }
+
+    #[cfg(test)]
+    pub fn color_sum(&self) -> [f32; 3] {
+        self.col.iter().fold([0.0; 3], |s, c| std::array::from_fn(|k| s[k] + c[k]))
+    }
+
     #[cfg(test)]
     pub fn normal(&self, i: usize) -> Vec3 {
         self.nor[i]
