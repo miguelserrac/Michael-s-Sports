@@ -34,22 +34,7 @@ const FORMATS: [&str; 4] = ["mp3", "ogg", "wav", "flac"];
 /// Menor y mayor sensibilidad de los gestos.
 pub const SENSITIVITY: (f32, f32) = (0.4, 2.5);
 
-/// Calidad de la imagen: quien pinta la isla decide qué quita y qué pone con cada una.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Quality {
-    Low,
-    #[default]
-    Medium,
-    High,
-}
-
-impl Quality {
-    pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
-
-    pub fn label(self) -> &'static str {
-        ["Baja", "Media", "Alta"][self as usize]
-    }
-}
+pub use crate::island::quality::Quality;
 
 /// Ajustes, en `settings.json`.
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -65,12 +50,13 @@ pub struct Settings {
     pub sound: Volume,
     /// Sensibilidad de los gestos de cada avatar: 1 es lo normal.
     pub sensitivity: BTreeMap<String, f32>,
+    /// Calidad de los gráficos.
     pub quality: Quality,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { music_folder: None, music_prompt_shown: false, music_volume: 0.65, sfx_volume: 0.85, sound: Volume::High, sensitivity: BTreeMap::new(), quality: Quality::Medium }
+        Self { music_folder: None, music_prompt_shown: false, music_volume: 0.65, sfx_volume: 0.85, sound: Volume::High, sensitivity: BTreeMap::new(), quality: default() }
     }
 }
 

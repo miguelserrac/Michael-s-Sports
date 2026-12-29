@@ -27,10 +27,13 @@ pub struct Mats {
     /// Igual que `toy`, para reflejos (geometría volteada en Y).
     pub mirror: Handle<Surface>,
     pub terrain: Handle<Surface>,
-    /// Mar: el rojo de cada vértice es la profundidad.
     pub sea: Handle<Surface>,
-    pub waterfall: Handle<Surface>,
+    /// Agua que corre: el río y la cascada.
+    pub river: Handle<Surface>,
     pub lava: Handle<Surface>,
+    pub sky: Handle<Surface>,
+    /// Redes de portería, tenis o canasta: `Tex::Net`, por las dos caras y con los huecos abiertos.
+    pub net: Handle<Surface>,
     /// Esmalte satinado para bolas, peanas y relojes.
     pub satin: Handle<StandardMaterial>,
     /// Sin iluminación, para fondos, brillos y confeti.
@@ -46,6 +49,18 @@ impl Mats {
     /// Superficie mate con un dibujo propio, para mallas con `Geo::map_uv`.
     pub fn painted(&self, image: Handle<Image>, mirrored: bool) -> Surface {
         self.maker.prop(mirrored, Some(image))
+    }
+
+    /// Lo mismo, barnizado: `roughness` de 0,3 (pulido) a 1 (mate).
+    pub fn varnished(&self, image: Handle<Image>, roughness: f32) -> Surface {
+        let mut s = self.maker.prop(false, Some(image));
+        s.base.perceptual_roughness = roughness;
+        s
+    }
+
+    /// Los materiales que cambian con la hora y con la sede.
+    pub fn outdoors(&self) -> [&Handle<Surface>; 8] {
+        [&self.toy, &self.mirror, &self.terrain, &self.sea, &self.river, &self.lava, &self.sky, &self.net]
     }
 }
 
@@ -184,14 +199,19 @@ pub fn install_assets(app: &mut App) {
         fonts.insert(id, font).expect("identificador de fuente fijo");
     }
 
-    let maker = Maker(world.resource_mut::<Assets<Image>>().add(textures::atlas()));
+    let (relief, soil) = crate::island::maps();
+    let mut images = world.resource_mut::<Assets<Image>>();
+    let maker = Maker { atlas: images.add(textures::atlas()), relief: images.add(relief), soil: images.add(soil) };
     let mut f = world.resource_mut::<Assets<Surface>>();
     let mut of = |k| f.add(maker.surface(k, StandardMaterial::default()));
-    let [toy, terrain, sea, waterfall, lava] = [Kind::Prop, Kind::Terrain, Kind::Water, Kind::Waterfall, Kind::Lava].map(&mut of);
+    let [toy, terrain, sea, lava] = [Kind::Prop, Kind::Terrain, Kind::Water, Kind::Lava].map(&mut of);
+    let river = f.add(maker.surface(Kind::River, StandardMaterial { cull_mode: None, ..default() }));
+    let sky = f.add(maker.surface(Kind::Sky, StandardMaterial { unlit: true, fog_enabled: false, cull_mode: None, ..default() }));
+    let net = f.add(maker.surface(Kind::Net, StandardMaterial { cull_mode: None, double_sided: true, ..default() }));
     let mirror = f.add(maker.prop(true, None));
     let mut m = world.resource_mut::<Assets<StandardMaterial>>();
     let mats = Mats {
-        toy, mirror, terrain, sea, waterfall, lava,
+        toy, mirror, terrain, sea, river, lava, sky, net,
         satin: m.add(StandardMaterial { perceptual_roughness: 0.6, reflectance: 0.25, ..default() }),
         glow: m.add(StandardMaterial { unlit: true, fog_enabled: false, ..default() }),
         glass: m.add(StandardMaterial {

@@ -205,6 +205,7 @@ fn avatars(s: &mut Studio) {
 fn shots() {
     let mut s = Studio::new();
     s.run(0.5);
+    island(&mut s);
     avatars(&mut s);
     posters(&mut s);
     menus(&mut s);
@@ -272,6 +273,39 @@ fn views(s: &mut Studio) {
         s.snap(&name);
         s.act(UiAction::ExitToMenu);
         s.run(0.3);
+    }
+}
+
+/// Vistas de la isla, sin interfaz: `isla-<nombre>`, y con `TIME=1` o `TIME=2`, al atardecer o de
+/// noche (`isla-<nombre>-1`…).
+fn island(s: &mut Studio) {
+    use crate::island::{self, views::VIEWS};
+    let time = std::env::var("TIME").ok().and_then(|t| t.parse::<usize>().ok()).unwrap_or(0) % 3;
+    if !VIEWS.iter().any(|v| s.wants(&format!("isla-{}", v.name))) || s.only.is_none() {
+        return;
+    }
+    s.act(UiAction::Goto(Screen::Title));
+    s.run(0.2);
+    let world = s.app.world_mut();
+    let ui: Vec<Entity> = world.query_filtered::<Entity, (With<Node>, Without<ChildOf>)>().iter(world).collect();
+    ui.into_iter().for_each(|e| { world.despawn(e); });
+    let actors: Vec<Entity> = world.query_filtered::<Entity, With<crate::ui::scenery::SceneRoot>>().iter(world).collect();
+    actors.into_iter().for_each(|e| { world.despawn(e); });
+    world.resource_mut::<crate::ui::scenery::Backdrop>().off = true;
+    for v in VIEWS {
+        let name = format!("isla-{}", v.name);
+        if !s.wants(&name) {
+            continue;
+        }
+        let world = s.app.world_mut();
+        world.resource_mut::<crate::sky::Mood>().cut(Daytime::ALL[time].look());
+        match v.at {
+            Some(sport) => island::settle(world, Some(sport)),
+            None => island::settle(world, None),
+        }
+        world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(v.eye.into(), v.look.into(), v.fov);
+        s.run(0.3);
+        s.snap(&if time == 0 { name } else { format!("{name}-{time}") });
     }
 }
 
