@@ -481,44 +481,6 @@ pub fn window(p: &mut Ui, x: f32, y: f32, w: f32, h: f32, body: impl FnOnce(&mut
     });
 }
 
-/// Panel de cristal con cabecera de color (los del menú principal).
-pub fn block(p: &mut Ui, r: [f32; 4], color: Color, header: f32, delay: f32, body: impl FnOnce(&mut Ui)) {
-    frame(p, r, color, header, Spring::pop(delay), body);
-}
-
-/// El mismo panel, que además se pulsa entero.
-pub fn block_button(p: &mut Ui, r: [f32; 4], color: Color, header: f32, delay: f32, action: UiAction, body: impl FnOnce(&mut Ui)) {
-    let more = (Spring::pop(delay), Outline::new(px(4.0), px(2.0), Color::NONE), Focusable::new(action), Interaction::None);
-    frame(p, r, color, header, more, |p| {
-        body(p);
-        glint(p, 19.0);
-    });
-}
-
-fn frame(p: &mut Ui, r: [f32; 4], color: Color, header: f32, more: impl Bundle, body: impl FnOnce(&mut Ui)) {
-    let [x, y, w, h] = r;
-    p.spawn((
-        Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::all(px(22.0)), ..at(x, y, w, h) },
-        vertical(alpha(mix(color, Color::WHITE, 0.62), 0.9), alpha(mix(color, Color::WHITE, 0.88), 0.86)),
-        BorderColor::all(Color::WHITE),
-        bevel(false),
-        raised(mix(color, VIOLET, 0.4), 0.75),
-        more,
-    ))
-    .with_children(|p| {
-        let inner = w - 2.0 * BEVEL;
-        p.spawn((
-            Node { border: UiRect::bottom(px(2.0)), border_radius: BorderRadius::px(19.0, 19.0, 0.0, 0.0), ..at(0.0, 0.0, inner, header) },
-            jelly(color),
-            BorderColor::all(darken(color, 0.22)),
-            // Sombra de la cabecera sobre el panel.
-            BoxShadow::new(alpha(darken(color, 0.55), 0.4), px(0.0), px(3.0), px(-3.0), px(7.0)),
-        ))
-        .with_children(|p| reflect(p, BorderRadius::px(17.0, 17.0, 10.0, 10.0), percent(46.0), 0.6));
-        body(p);
-    });
-}
-
 /// Miniatura del fotomatón que llena justo `w`×`h`: se recorta la propia foto, y no un nodo más
 /// grande que asoma, porque el recorte de Bevy es siempre un rectángulo y dejaría picos.
 pub fn cover(image: Handle<Image>, w: f32, h: f32) -> ImageNode {

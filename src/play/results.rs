@@ -1,48 +1,98 @@
-//! Resultados: podio, tabla, lo ganado y qué hacer después.
+//! Resultados: podio y tabla, y después, de dos en dos, lo que ha ganado cada persona: su línea
+//! sube o baja, caen las insignias y se celebran los récords y los ascensos.
 
 use bevy::prelude::*;
 
-use super::{Match, Phase, ranking};
+use super::{Match, Phase, decimal, ranking};
 use crate::audio::{Sfx, sfx};
 use crate::booth::Photos;
+use crate::geo::*;
 use crate::kit::Kit;
 use crate::network::{Button, PhoneView};
 use crate::podium;
-use crate::progress::{Progress, Records, settle};
+use crate::progress::skill::rank;
+use crate::progress::{Gain, MEDALS, Progress, Records, settle};
 use crate::state::*;
+use crate::ui::anim::{Chime, Clock, Leaving, dismiss, entrance};
+use crate::ui::icons::Icon;
+use crate::ui::nav::Spring;
+use crate::ui::people::{METALS, badge_color, capital, chart, counter, rank_color, rank_name};
 use crate::ui::scenery::{CameraRig, SceneRoot};
+use crate::ui::screens::pager;
 use crate::ui::widgets::*;
-use crate::ui::{UiAction, canvas};
+use crate::ui::{UiAction, UiPrefs, canvas};
 
 /// Lo que se deja ver el final de la jugada antes de la tabla.
 const HOLD: f32 = 1.2;
+/// Lo que se quedan la tabla y cada página antes de pasar solas a la siguiente.
+const TABLE: f32 = 5.0;
+const PAGE: f32 = 7.0;
+/// Lo que tarda en moverse la línea, y lo que dura: `Clock` de `chart`.
+const WAIT: f32 = 0.7;
+const LINE: f32 = 1.4;
+/// Donde empieza lo de la derecha: por encima están los botones de la esquina.
+const TOP: f32 = 70.0;
 
+/// Página que se ve y desde cuándo.
 #[derive(Component)]
-pub struct Board;
+pub struct Board {
+    page: usize,
+    t: f32,
+    /// Queda por estallar el confeti de un ascenso.
+    party: bool,
+}
+
+/// Los botones, que no cambian de una página a otra.
+#[derive(Component)]
+pub struct Foot;
 
 pub fn plugin(_app: &mut App) {}
+
+/// La tabla y, en las partidas de verdad, dos personas por página.
+pub fn pages(game: &Match) -> usize {
+    if game.drill.is_some() { 1 } else { 1 + game.gains.len().div_ceil(2) }
+}
+
+/// Quiénes salen en una página, del mejor puesto al peor.
+fn cast<'a>(game: &'a Match, page: usize) -> Vec<&'a Gain> {
+    if page == 0 || game.drill.is_some() {
+        return vec![];
+    }
+    let mut v: Vec<&Gain> = game.gains.iter().collect();
+    v.sort_by_key(|g| (game.reports.get(g.player).map_or(9, |r| r.place), g.player));
+    v.into_iter().skip((page - 1) * 2).take(2).collect()
+}
 
 pub fn flow(
     mut kit: Kit,
     mut game: ResMut<Match>,
-    session: Res<Session>,
-    lobby: Res<Lobby>,
+    (session, seats, lobby): (Res<Session>, Res<Seats>, Res<Lobby>),
     mut progress: ResMut<Progress>,
     mut records: ResMut<Records>,
     mut rig: ResMut<CameraRig>,
+    mut prefs: ResMut<UiPrefs>,
     mut photos: Photos,
+    time: Res<Time>,
     scene: Query<Entity, With<SceneRoot>>,
-    old: Query<Entity, With<Board>>,
+    mut old: Query<(Entity, &mut Board), Without<Leaving>>,
+    foot: Query<(), With<Foot>>,
 ) {
     if game.phase != Phase::Results {
         return;
     }
     if !game.settled {
         game.settled = true;
-        game.gains = settle(&game, &session, &lobby, &mut progress, &mut records);
+        // A quien se ha ido, y lo ha acabado la CPU, ni se le suma ni se le resta.
+        let mut stayed = session.clone();
+        (0..session.len()).for_each(|i| stayed.players[i].cpu |= session.automatic(&seats, i));
+        game.gains = settle(&game, &stayed, &lobby, &mut progress, &mut records);
+        prefs.page = 0;
         sfx(&mut kit.commands, Sfx::Fanfare);
     }
-    if game.t >= HOLD && old.is_empty() {
+    if game.t < HOLD {
+        return;
+    }
+    if foot.is_empty() {
         let order = ranking(&game.reports);
         scene.iter().for_each(|e| kit.commands.entity(e).despawn());
         let root = super::fx::scene_root(&mut kit);
@@ -50,33 +100,301 @@ pub fn flow(
         kit.commands.queue(crate::island::hide);
         let winners = game.reports.iter().filter(|r| r.place == 1).count();
         podium::spawn(&mut kit, root, &session, &order, winners, &mut rig);
-        let rows: Vec<podium::Row> = order
-            .iter()
-            .map(|&i| podium::Row {
-                player: i,
-                place: game.reports[i].place,
-                detail: game.reports[i].detail.clone(),
-                extra: game.gains.iter().filter(|g| g.player == i).map(|g| g.short()).collect::<Vec<_>>().join(" · "),
-            })
-            .collect();
         let e = canvas(&mut kit.commands, 12, |p| {
-            podium::table(p, game.spec().title, &rows, &session, &mut photos);
-            btn("Revancha", CORAL, UiAction::Again, at(724.0, 628.0, 250.0, 70.0)).size(29.0).round().spawn(p);
-            btn("Otro deporte", SKY, UiAction::ExitToMenu, at(990.0, 628.0, 250.0, 70.0)).size(29.0).round().spawn(p);
+            let setup = if game.drill.is_some() { ("Otro reto", Screen::Training) } else { ("Cambiar ajustes", Screen::Setup) };
+            btn("Revancha", CORAL, UiAction::Again, at(630.0, 632.0, 214.0, 72.0)).size(29.0).round().spawn(p);
+            btn(setup.0, TEAL, UiAction::Goto(setup.1), at(856.0, 632.0, 226.0, 72.0)).size(23.0).round().spawn(p);
+            btn("Menú", SKY, UiAction::ExitToMenu, at(1094.0, 632.0, 146.0, 72.0)).size(26.0).round().spawn(p);
         });
-        kit.commands.entity(e).insert((Board, DespawnOnExit(Screen::Match)));
+        kit.commands.entity(e).insert((Foot, SceneRoot, DespawnOnExit(Screen::Match)));
+    }
+    let n = pages(&game);
+    let mut from = None;
+    if let Ok((e, mut b)) = old.single_mut() {
+        b.t += time.delta_secs();
+        if b.party && b.t > WAIT + LINE {
+            b.party = false;
+            for x in [-3.0, 0.0, 3.0] {
+                podium::confetti(&mut kit, Vec3::new(x, 1.0, 1.0), 40, false);
+            }
+        }
+        // Avanza sola hasta la última; quien va a mano manda.
+        if b.page == prefs.page && b.page + 1 < n && b.t > if b.page == 0 { TABLE } else { PAGE } {
+            prefs.page += 1;
+        }
+        if b.page == prefs.page {
+            return;
+        }
+        from = Some(b.page);
+        dismiss(&mut kit.commands, e, if prefs.page > b.page { -1.0 } else { 1.0 });
+    }
+    let page = prefs.page.min(n - 1);
+    let people = cast(&game, page);
+    let e = canvas(&mut kit.commands, 12, |p| {
+        match game.drill {
+            Some(_) => drill(p, &game, &progress, &session, &mut photos),
+            None if page == 0 => table(p, &game, &session, &mut photos),
+            None => {
+                let mut left = 0.0;
+                for (k, g) in people.iter().enumerate() {
+                    let y = if people.len() == 1 { 166.0 } else { TOP + 275.0 * k as f32 };
+                    climb(p, y, g, &game, &session, &progress, &mut photos);
+                    party(p, g, &mut left, &session, &mut photos);
+                }
+            }
+        }
+        if n > 1 {
+            pager(p, 40.0, 639.0, page, n);
+        }
+    });
+    let party = people.iter().any(|g| g.promotion().is_some());
+    kit.commands.entity(e).insert((Board { page, t: 0.0, party }, SceneRoot, DespawnOnExit(Screen::Match)));
+    entrance(&mut kit.commands, e, if from.is_some_and(|f| f > page) { -1.0 } else { 1.0 });
+}
+
+/// Sonido que espera su momento.
+fn chime(p: &mut Ui, wait: f32, s: Sfx) {
+    p.spawn((Node { display: Display::None, ..default() }, Clock::new(wait, 0.1), Chime(s)));
+}
+
+fn table(p: &mut Ui, game: &Match, session: &Session, photos: &mut Photos) {
+    let order = ranking(&game.reports);
+    let n = order.len();
+    // Con muchos, una sola línea por persona.
+    let slim = n > 6;
+    let h = if slim { 50.0 } else if n > 5 { 68.0 } else { 78.0 };
+    let total = 94.0 + n as f32 * (h + 6.0);
+    window(p, 700.0, ((620.0 - total) / 2.0).max(TOP), 548.0, total, |p| {
+        topbar(p, photos, 548.0, Icon::Sport(game.id.sport()), game.spec().title);
+        for (k, &i) in order.iter().enumerate() {
+            let (r, c) = (&game.reports[i], PLAYER_COLORS[i]);
+            let face = photos.portrait(&session.players[i].spec);
+            let first = r.place == 1;
+            p.spawn((
+                Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::all(px(18.0)), ..at(12.0, 82.0 + k as f32 * (h + 6.0), 518.0, h) },
+                if first { vertical(hex(0xfff6d2), hex(0xffd873)) } else { vertical(Color::WHITE, mix(c, Color::WHITE, 0.84)) },
+                BorderColor::all(Color::WHITE),
+                bevel(first),
+                raised(if first { GOLD } else { c }, 0.55),
+                Spring::pop(0.15 * (n - k) as f32),
+            ))
+            .with_children(|p| {
+                let tall = h - 2.0 * BEVEL;
+                line(p, [2.0, 0.0, 56.0, tall], &format!("{}º", r.place), h * 0.44, if first { hex(0x8f5600) } else { hex(0x56607c) }, JustifyContent::Center);
+                p.spawn(at(60.0, 4.0, tall - 8.0, tall - 8.0)).with_children(|p| portrait(p, tall - 8.0, c, face));
+                let gain = game.gains.iter().find(|g| g.player == i).map(|g| g.short()).unwrap_or_default();
+                let (x, w) = (64.0 + tall, 518.0 - tall - 82.0 - if gain.is_empty() { 0.0 } else { 84.0 });
+                if slim {
+                    line(p, [x, 0.0, w * 0.55, tall], session.name(i), 23.0, darken(c, 0.35), JustifyContent::Start);
+                    line(p, [x + w * 0.56, 0.0, w * 0.42, tall], &r.detail, 20.0, INK, JustifyContent::End);
+                } else {
+                    line(p, [x, 1.0, w, tall / 2.0], session.name(i), 24.0, darken(c, 0.35), JustifyContent::Start);
+                    line(p, [x, tall / 2.0 - 1.0, w, tall / 2.0 - 1.0], &r.detail, 20.0, INK, JustifyContent::Start);
+                }
+                if !gain.is_empty() {
+                    let up = !gain.starts_with(['-', '−']);
+                    p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::End, ..at(418.0, 0.0, 84.0, tall) }).with_children(|p| chip(p, gain, 21.0, if up { hex(0x0f8a62) } else { hex(0x6a7590) }, Color::WHITE));
+                }
+            });
+        }
+    });
+}
+
+/// Lo que cae en la tarjeta de alguien: icono, color, rótulo y sonido.
+fn prizes(g: &Gain) -> Vec<(Icon, Color, String, Sfx)> {
+    let mut v = vec![];
+    if g.record {
+        v.push((Icon::Trophy, GOLD, "¡Récord de la casa!".to_string(), Sfx::Record));
+    } else if g.personal {
+        v.push((Icon::Star, AMBER, "¡Tu mejor marca!".into(), Sfx::Good));
+    }
+    for &k in &g.badges {
+        let b = &g.activity.spec().badges[k];
+        v.push((Icon::badge(&b.test, k), badge_color(&b.test), b.title.into(), Sfx::Badge));
+    }
+    v
+}
+
+/// Tarjeta de una persona: su línea, su número y lo que se lleva.
+fn climb(p: &mut Ui, y: f32, g: &Gain, game: &Match, session: &Session, progress: &Progress, photos: &mut Photos) {
+    let (c, def) = (PLAYER_COLORS[g.player], g.sport.def());
+    let spec = &session.players[g.player].spec;
+    let face = photos.portrait(spec);
+    let line_ = progress.of(&spec.id).map_or(vec![g.after], |me| me.line(g.sport).to_vec());
+    let d = (g.after.round() - g.before.round()) as i32;
+    let ink = if d >= 0 { hex(0x0b7a56) } else { hex(0xb3323c) };
+    window(p, 700.0, y, 548.0, 270.0, |p| {
+        p.spawn(at(12.0, 8.0, 56.0, 56.0)).with_children(|p| portrait(p, 56.0, c, face));
+        line(p, [78.0, 6.0, 246.0, 32.0], &spec.name, 26.0, darken(c, 0.35), JustifyContent::Start);
+        let place = game.reports.get(g.player).map_or(0, |r| r.place);
+        line(p, [78.0, 37.0, 246.0, 28.0], &format!("{place}º en {}", def.title), 20.0, hex(0x4a5878), JustifyContent::Start);
+        p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::End, ..at(300.0, 8.0, 104.0, 56.0) }).with_children(|p| chip(p, if d == 0 { "Igual".into() } else { g.short() }, 24.0, if d == 0 { hex(0x5d6883) } else { ink }, Color::WHITE));
+        counter(p, [412.0, 4.0, 122.0, 62.0], g.before, g.after, WAIT, 42.0, INK);
+        chart(p, [12.0, 68.0, 518.0, 126.0], &line_, def.color, Some(WAIT));
+        let all = prizes(g);
+        if all.is_empty() {
+            let r = rank(g.after);
+            let text = match r.next() {
+                Some(n) => format!("A {} puntos de ser {}.", (n.from() - g.after).ceil(), rank_name(n)),
+                None => "¡Leyenda de Isla Brisa!".into(),
+            };
+            p.spawn((Node { border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(14.0)), ..at(12.0, 201.0, 518.0, 56.0) }, well(hex(0xeaf4f6)))).with_children(|p| line(p, [10.0, 0.0, 495.0, 53.0], &text, 23.0, INK, JustifyContent::Center));
+            return;
+        }
+        let shown = if all.len() > 3 { 2 } else { all.len() };
+        let more = all.len() - shown;
+        let slots = shown + usize::from(more > 0);
+        let w = (518.0 - 8.0 * (slots - 1) as f32) / slots as f32;
+        for (k, (icon, color, text, sound)) in all.into_iter().take(shown).enumerate() {
+            let wait = WAIT + LINE + 0.35 * k as f32;
+            let icon = photos.icon(icon);
+            p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(16.0)), ..at(12.0 + (w + 8.0) * k as f32, 199.0, w, 60.0) }, vertical(Color::WHITE, mix(color, Color::WHITE, 0.72)), BorderColor::all(color), Spring::enter(wait, vec2(0.0, -260.0)))).with_children(|p| {
+                medallion(p, 3.0, 5.0, 46.0, icon, color);
+                p.spawn(Node { align_items: AlignItems::Center, overflow: Overflow::clip(), ..at(54.0, 0.0, w - 58.0, 56.0) }).with_children(|p| {
+                    if slots < 3 {
+                        let (t, size) = fit(&text, w - 66.0, 23.0);
+                        label(p, t, size, INK);
+                    } else {
+                        p.spawn((Text::new(text), bold(20.0), TextColor(INK), bevy::text::LineHeight::RelativeToFont(1.05), Node { max_width: px(w - 58.0), ..default() }));
+                    }
+                });
+            });
+            chime(p, wait + 0.12, sound);
+        }
+        if more > 0 {
+            line(p, [12.0 + (w + 8.0) * shown as f32, 199.0, w, 60.0], &format!("y {more} más"), 23.0, INK, JustifyContent::Center);
+        }
+    });
+}
+
+/// Ascensos y retos, a lo grande y a la izquierda, sobre el podio. `used` es el alto ya ocupado.
+fn party(p: &mut Ui, g: &Gain, used: &mut f32, session: &Session, photos: &mut Photos) {
+    let name = session.name(g.player).to_string();
+    let wait = WAIT + LINE + 0.1;
+    if let Some(r) = g.promotion() {
+        let (c, icon) = (rank_color(r), photos.icon(Icon::Crown));
+        p.spawn((
+            Node { border: UiRect::all(px(5.0)), border_radius: BorderRadius::all(px(34.0)), ..at(36.0, 24.0 + *used, 630.0, 134.0) },
+            vertical(lighten(c, 0.18), darken(c, 0.22)),
+            BorderColor::all(Color::WHITE),
+            raised(c, 1.4),
+            Spring::enter(wait, vec2(0.0, 300.0)),
+        ))
+        .with_children(|p| {
+            medallion(p, 14.0, 14.0, 96.0, icon, darken(c, 0.3));
+            line(p, [130.0, 8.0, 474.0, 40.0], &format!("¡{name} asciende!"), 28.0, on(c), JustifyContent::Start);
+            p.spawn(Node { align_items: AlignItems::Center, ..at(130.0, 46.0, 474.0, 70.0) }).with_children(|p| stroked(p, rank_name(r), Stroke::light(56.0, darken(c, 0.6))));
+        });
+        chime(p, wait, Sfx::RankUp);
+        *used += 144.0;
+    }
+    if g.challenged() {
+        let who = &g.sport.def().champion;
+        let face = photos.portrait(&(who.look)());
+        p.spawn((at(36.0, 24.0 + *used, 630.0, 178.0), Spring::enter(wait + 0.9, vec2(-600.0, 0.0)))).with_children(|p| {
+            window(p, 0.0, 0.0, 630.0, 178.0, |p| {
+                p.spawn(at(14.0, 14.0, 140.0, 140.0)).with_children(|p| portrait(p, 140.0, GOLD, face));
+                line(p, [172.0, 6.0, 440.0, 40.0], &format!("¡{} te reta!", who.name), 30.0, INK, JustifyContent::Start);
+                p.spawn(at(172.0, 48.0, 440.0, 60.0)).with_children(|p| paragraph(p, who.line, 21.0, hex(0x3d4a68), 440.0));
+                btn("¡Acepto el reto!", CORAL, UiAction::Challenge, at(172.0, 112.0, 270.0, 52.0)).size(24.0).round().spawn(p);
+            });
+        });
+        chime(p, wait + 0.9, Sfx::Challenge);
+        *used += 188.0;
     }
 }
 
-/// Qué ve cada móvil en los resultados.
+/// Un reto de entrenamiento: la medalla y lo que falta para la siguiente.
+fn drill(p: &mut Ui, game: &Match, progress: &Progress, session: &Session, photos: &mut Photos) {
+    let Some((d, medal, better)) = game.gains.first().and_then(|g| g.drill).or(game.drill.map(|d| (d, 0, false))) else { return };
+    let info = d.info();
+    let mark = game.reports.first().and_then(|r| r.mark);
+    let icons = [Icon::Medal, Icon::Check, Icon::Star].map(|i| photos.icon(i));
+    window(p, 700.0, TOP, 548.0, 546.0, |p| {
+        topbar(p, photos, 548.0, Icon::drill(d), info.title);
+        let m = medal as usize;
+        p.spawn((at(30.0, 92.0, 150.0, 150.0), Spring::enter(0.5, vec2(0.0, -300.0)))).with_children(|p| medallion(p, 0.0, 0.0, 150.0, icons[0].clone(), METALS[m]));
+        chime(p, 0.6, if m > 0 { Sfx::Badge } else { Sfx::Good });
+        line(p, [200.0, 96.0, 326.0, 46.0], &if m > 0 { format!("¡{}!", capital(MEDALS[m])) } else { "¡Casi!".into() }, 40.0, INK, JustifyContent::Start);
+        line(p, [200.0, 144.0, 326.0, 36.0], game.reports.first().map_or("", |r| r.detail.as_str()), 25.0, darken(LAGOON, 0.35), JustifyContent::Start);
+        let old = session.players.first().and_then(|q| progress.of(&q.spec.id)).and_then(|me| me.bests.get(info.slug)).map(|b| b.0);
+        let text = match old {
+            _ if better => "¡Medalla nueva!".into(),
+            _ if game.gains.first().is_some_and(|g| g.personal) => "¡Tu mejor marca!".into(),
+            Some(b) => format!("Tu mejor marca: {}", decimal(b, 0)),
+            None => String::new(),
+        };
+        if !text.is_empty() {
+            p.spawn(at(200.0, 188.0, 34.0, 34.0)).with_children(|p| glyph(p, 34.0, icons[2].clone(), GOLD));
+            line(p, [242.0, 186.0, 290.0, 38.0], &text, 23.0, INK, JustifyContent::Start);
+        }
+        for (k, goal) in info.medals.iter().enumerate() {
+            let won = mark.is_some_and(|v| v >= *goal);
+            let c = METALS[k + 1];
+            p.spawn((Node { border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(16.0)), ..at(18.0, 258.0 + 69.0 * k as f32, 506.0, 62.0) }, well(if won { mix(c, Color::WHITE, 0.72) } else { hex(0xf1f5fa) }), Spring::pop(0.12 * k as f32))).with_children(|p| {
+                p.spawn(at(12.0, 9.0, 42.0, 42.0)).with_children(|p| glyph(p, 42.0, icons[0].clone(), c));
+                line(p, [68.0, 0.0, 180.0, 59.0], &capital(MEDALS[k + 1]), 25.0, INK, JustifyContent::Start);
+                line(p, [250.0, 0.0, 186.0, 59.0], &goal.to_string(), 27.0, INK, JustifyContent::End);
+                if won {
+                    p.spawn(at(452.0, 13.0, 34.0, 34.0)).with_children(|p| glyph(p, 34.0, icons[1].clone(), hex(0x0f8a62)));
+                }
+            });
+        }
+    });
+}
+
+/// Qué ve cada móvil en los resultados: lo suyo.
 pub fn phone(game: &Match, i: usize, host: bool) -> PhoneView {
     let r = game.reports.get(i).cloned().unwrap_or_default();
-    let gains = game.gains.iter().filter(|g| g.player == i).flat_map(|g| g.long()).collect();
+    let mine: Vec<&Gain> = game.gains.iter().filter(|g| g.player == i).collect();
+    let mut buttons = vec![];
+    if host {
+        buttons.push(Button::new("again", "Revancha", UiAction::Again).style("grande"));
+        if game.gains.iter().any(|g| g.challenged()) {
+            buttons.push(Button::new("challenge", "Aceptar el reto", UiAction::Challenge).style("verde"));
+        }
+        let (text, to) = if game.drill.is_some() { ("Otro reto", Screen::Training) } else { ("Cambiar ajustes", Screen::Setup) };
+        buttons.push(Button::new("setup", text, UiAction::Goto(to)).style("azul"));
+        if pages(game) > 1 {
+            buttons.push(Button::new("next", "Ver lo siguiente", UiAction::Page(1)).style("azul"));
+        }
+        buttons.push(Button::new("exit", "Menú", UiAction::ExitToMenu).style("gris"));
+    }
     PhoneView::Result {
-        title: if r.place == 1 { "¡Victoria!".into() } else { format!("{}º puesto", r.place) },
+        title: if game.drill.is_some() { "¡Reto terminado!".into() } else if r.place == 1 { "¡Victoria!".into() } else { format!("{}º puesto", r.place) },
         place: r.place,
         text: r.detail,
-        gains,
-        buttons: if host { vec![Button::new("again", "Revancha", UiAction::Again).style("grande"), Button::new("exit", "Otro deporte", UiAction::ExitToMenu).style("azul")] } else { vec![] },
+        gains: mine.iter().flat_map(|g| g.long()).collect(),
+        buttons,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::{ActivityId, Sport};
+
+    fn gain(player: usize, before: f32, after: f32) -> Gain {
+        Gain { player, sport: Sport::Bowling, before, after, badges: vec![], activity: ActivityId::TenFrames, record: false, personal: false, drill: None }
+    }
+
+    #[test]
+    fn everyone_gets_a_page_and_the_best_go_first() {
+        let mut g = Match::new(ActivityId::TenFrames, 0);
+        g.reports = [2, 1, 3].map(|place| super::super::Report { place, ..default() }).into();
+        g.gains = (0..3).map(|i| gain(i, 100.0, 140.0)).collect();
+        assert_eq!(pages(&g), 3);
+        let who = |k| cast(&g, k).iter().map(|g| g.player).collect::<Vec<_>>();
+        assert_eq!((who(0), who(1), who(2)), (vec![], vec![1, 0], vec![2]));
+    }
+
+    #[test]
+    fn the_phone_that_leads_can_do_what_the_tv_offers() {
+        let mut g = Match::new(ActivityId::TenFrames, 0);
+        g.reports = vec![super::super::Report { place: 1, ..default() }];
+        g.gains = vec![gain(0, 1490.0, 1510.0)];
+        let ids = |v: PhoneView| v.buttons().iter().map(|b| b.id.to_string()).collect::<Vec<_>>();
+        assert_eq!(ids(phone(&g, 0, true)), ["again", "challenge", "setup", "next", "exit"]);
+        assert!(ids(phone(&g, 0, false)).is_empty());
     }
 }

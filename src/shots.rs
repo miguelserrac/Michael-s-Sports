@@ -210,6 +210,7 @@ fn shots() {
     menus(&mut s);
     views(&mut s);
     pieces(&mut s);
+    finales(&mut s);
     activities(&mut s);
 }
 
@@ -389,6 +390,100 @@ fn menus(s: &mut Studio) {
     }
     let mut seats = s.app.world_mut().resource_mut::<Seats>();
     seats.0.iter_mut().for_each(|s| s.phone = None);
+}
+
+/// `results-table`, `results-climb`, `results-solo`, `results-drill`, `replay` e `intro`: con datos
+/// inventados, sin jugar la partida.
+fn finales(s: &mut Studio) {
+    use crate::play::Report;
+    use crate::progress::Gain;
+    use crate::training::Drill;
+    if !s.wants("results-table") && !s.wants("results-climb") && !s.wants("results-solo") && !s.wants("results-drill") && !s.wants("intro") && !s.wants("intro-champion") && !s.wants("replay") {
+        return;
+    }
+    (1..=3).for_each(|k| { s.app.world_mut().resource_mut::<Seats>().join(k, &format!("t{k}")); });
+    history(s.app.world_mut());
+    let id = ActivityId::TenFrames;
+    let gain = |player: usize, before: f32, after: f32| Gain { player, sport: id.sport(), before, after, badges: vec![], activity: id, record: false, personal: false, drill: None };
+    let results = |s: &mut Studio, n: usize, gains: Vec<Gain>, drill: Option<Drill>| {
+        {
+            let world = s.app.world_mut();
+            let ids: Vec<String> = world.resource::<Seats>().0.iter().map(|s| s.spec.id.clone()).collect();
+            let mut progress = world.resource_mut::<crate::progress::Progress>();
+            for g in &gains {
+                let line = [0.35, 0.5, 0.62, 0.8, 0.78, 0.9].map(|k| g.before * k).into_iter().chain([g.before, g.after]).collect();
+                progress.profiles.entry(ids[g.player].clone()).or_default().skill.insert(id.sport().def().slug.into(), line);
+            }
+            let mut lobby = world.resource_mut::<Lobby>();
+            lobby.choose(id);
+            lobby.players = n;
+        }
+        s.act(UiAction::Start);
+        let mut game = s.app.world_mut().resource_mut::<Match>();
+        game.drill = drill;
+        let details = ["182 puntos", "157 puntos", "121 puntos", "98 puntos", "96 puntos", "80 puntos", "71 puntos", "64 puntos"];
+        game.finish((0..n).map(|i| Report { place: i + 1, mark: Some(if drill.is_some() { 12.0 } else { 180.0 - 20.0 * i as f32 }), detail: details[i].into(), ..default() }).collect());
+        (game.settled, game.gains) = (true, gains);
+        s.app.world_mut().resource_mut::<crate::ui::UiPrefs>().page = 0;
+    };
+    if s.wants("intro") || s.wants("intro-champion") {
+        for (name, champion) in [("intro", None), ("intro-champion", Some(3))] {
+            s.app.world_mut().resource_mut::<Lobby>().choose(id);
+            s.app.world_mut().resource_mut::<Lobby>().players = 4;
+            s.act(UiAction::Start);
+            s.app.world_mut().resource_mut::<Match>().champion = champion;
+            s.act(UiAction::Begin);
+            s.run(1.6);
+            s.snap(name);
+        }
+    }
+    if s.wants("replay") {
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        s.run(9.0);
+        s.app.world_mut().run_system_once(|mut r: ResMut<crate::play::replay::Replay>, mut rig: ResMut<crate::ui::scenery::CameraRig>| r.start(2.0, 0.3, (vec3(4.0, 3.0, 4.0), vec3(0.0, 1.0, -4.0), 0.8), &mut rig)).unwrap();
+        s.run(0.9);
+        s.snap("replay");
+    }
+    let wins = vec![
+        Gain { badges: vec![0, 2], record: true, ..gain(0, 1462.0, 1531.0) },
+        Gain { personal: true, badges: vec![1], ..gain(1, 941.0, 1012.0) },
+        gain(2, 760.0, 722.0),
+    ];
+    for (name, n) in [("results-table", 4), ("results-table8", 8)] {
+        if s.wants(name) {
+            results(s, n, wins.clone(), None);
+            s.run(5.0);
+            s.snap(name);
+        }
+    }
+    if s.wants("results-climb") {
+        results(s, 4, wins.clone(), None);
+        s.run(2.0);
+        s.act(UiAction::Page(1));
+        s.run(1.2);
+        s.snap("results-climb1");
+        s.run(3.8);
+        s.snap("results-climb2");
+        s.act(UiAction::Page(1));
+        s.run(3.5);
+        s.snap("results-climb3");
+    }
+    if s.wants("results-solo") {
+        results(s, 1, vec![Gain { badges: vec![0, 1, 2, 3], personal: true, ..gain(0, 1930.0, 2000.0) }], None);
+        s.run(2.0);
+        s.act(UiAction::Page(1));
+        s.run(4.0);
+        s.snap("results-solo");
+    }
+    if s.wants("results-drill") {
+        let d = Drill::ALL[0];
+        results(s, 1, vec![Gain { personal: true, drill: Some((d, 2, true)), ..gain(0, 700.0, 700.0) }], Some(d));
+        s.run(4.0);
+        s.snap("results-drill");
+    }
+    s.act(UiAction::ExitToMenu);
+    s.app.world_mut().resource_mut::<Seats>().0.iter_mut().for_each(|s| s.phone = None);
 }
 
 /// Cada actividad que ya se puede jugar: `play-<slug>-tutorial`, `play-<slug>-<segundo>` y

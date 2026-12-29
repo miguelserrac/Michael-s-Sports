@@ -127,11 +127,11 @@ fn pick_avatar(p: &mut Ui, seat: usize, d: &mut Data) {
         let current = d.seats.0[seat].spec.id.clone();
         let avatars: Vec<AvatarSpec> = d.library.avatars.clone();
         // La rejilla encoge para que quepa toda la biblioteca.
-        let cols = if avatars.len() <= 24 { 8 } else { 12 };
+        let cols = if avatars.len() <= 18 { 6 } else if avatars.len() <= 24 { 8 } else { 12 };
         let w = 1000.0 / cols as f32 - 8.0;
         p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(8.0), row_gap: px(8.0), align_content: AlignContent::Start, overflow: Overflow::visible(), ..at(20.0, 140.0, 1004.0, 380.0) })
             .with_children(|p| {
-                for a in avatars.iter().take(cols * if cols == 8 { 3 } else { 5 }) {
+                for a in avatars.iter().take(cols * if cols == 12 { 5 } else { 3 }) {
                     avatar_tile(p, a, w, *a.id == current, UiAction::SeatAvatar(seat, a.id.clone()), d);
                 }
             });
@@ -142,11 +142,14 @@ fn pick_avatar(p: &mut Ui, seat: usize, d: &mut Data) {
 
 pub(super) fn avatar_tile(p: &mut Ui, a: &AvatarSpec, w: f32, selected: bool, action: UiAction, d: &mut Data) {
     let image = d.photos.portrait(a);
-    let name = w * 0.165;
+    // En una casilla pequeña el nombre no se leería: solo la cara.
+    let small = w < 100.0;
+    let (tall, face) = if small { (0.98, 0.86) } else if w > 140.0 { (0.77, 0.55) } else { (0.98, 0.67) };
+    let (name, size) = fit(&a.name, w - 14.0, (w * 0.165).min(22.0));
     p.spawn((
         Node {
             width: px(w),
-            height: px(w * 0.98),
+            height: px(w * tall),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             border: UiRect::all(px(3.0)),
@@ -162,19 +165,13 @@ pub(super) fn avatar_tile(p: &mut Ui, a: &AvatarSpec, w: f32, selected: bool, ac
     ))
     .with_children(|p| {
         reflect(p, BorderRadius::all(px(w * 0.13)), percent(40.0), 0.8);
-        // En una casilla pequeña el nombre no se leería: solo la cara.
-        let small = w < 100.0;
-        let side = w * if small { 0.86 } else { 0.67 };
+        let side = w * face;
         p.spawn((Node { width: px(side), height: px(side), ..default() }, ImageNode::new(image)));
         if small {
             glint(p, w * 0.17 - 3.0);
             return;
         }
-        p.spawn((
-            Text::new(a.name.clone()),
-            bold(name.min(w * 1.6 / a.name.chars().count().max(1) as f32)),
-            TextColor(INK),
-        ));
+        label(p, name, size, INK);
         glint(p, w * 0.17 - 3.0);
     });
 }

@@ -10,10 +10,10 @@ pub mod icons;
 mod morph;
 pub mod nav;
 mod overlays;
-mod padtest;
-mod people;
+pub mod padtest;
+pub mod people;
 pub mod scenery;
-mod screens;
+pub mod screens;
 pub mod studio;
 pub mod widgets;
 pub mod world;
@@ -477,7 +477,7 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
             }
             UiAction::SetSecure(on) => f.net.secure = on,
             UiAction::Page(d) => {
-                let n = screens::pages(*f.screen.get(), &f.seats) as i32;
+                let n = if screen.in_game() { crate::play::results::pages(&f.game) } else { screens::pages(screen, &f.seats) } as i32;
                 f.prefs.page = (f.prefs.page as i32 + d as i32).rem_euclid(n) as usize;
             }
             UiAction::Tab(k) => f.prefs.tab = k.min(people::TABS.len() as u8 - 1),

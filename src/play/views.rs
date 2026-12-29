@@ -29,12 +29,21 @@ use crate::ui::widgets::*;
 #[derive(Resource, Default)]
 pub struct Views {
     rigs: Vec<(usize, CameraRig)>,
+    /// Apartadas un momento, para una repetición a pantalla completa.
+    aside: bool,
 }
 
 impl Views {
     /// ¿Está partida la pantalla?
     pub fn on(&self) -> bool {
-        self.rigs.len() > 1
+        self.rigs.len() > 1 && !self.aside
+    }
+
+    /// Aparta las vistas, o las devuelve, sin tocar sus cámaras.
+    pub fn aside(&mut self, on: bool) {
+        if self.aside != on {
+            self.aside = on;
+        }
     }
 
     pub fn count(&self) -> usize {

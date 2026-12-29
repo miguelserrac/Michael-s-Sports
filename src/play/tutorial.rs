@@ -4,12 +4,14 @@ use bevy::prelude::*;
 
 use super::{Match, Phase};
 use crate::audio::{Sfx, sfx};
+use crate::booth::Photos;
 use crate::catalog::{Spec, Step};
 use crate::geo::*;
 use crate::input::KEYS;
 use crate::motion::{Act, Controls, Move, Source};
 use crate::network::{Button, PhoneView};
 use crate::state::*;
+use crate::ui::icons::Icon;
 use crate::ui::scenery::SceneRoot;
 use crate::ui::widgets::*;
 use crate::ui::{Activate, UiAction, canvas, swap};
@@ -62,7 +64,7 @@ pub fn say(s: &Step, source: Source) -> &'static str {
     }
 }
 
-fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, session: Res<Session>, seats: Res<Seats>, controls: Res<Controls>, old: Query<Entity, With<Lesson>>, mut last: Local<Option<(Practice, usize)>>) {
+fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, session: Res<Session>, seats: Res<Seats>, controls: Res<Controls>, mut photos: Photos, old: Query<Entity, With<Lesson>>, mut last: Local<Option<(Practice, usize)>>) {
     if game.phase != Phase::Tutorial {
         *last = None;
         old.iter().for_each(|e| commands.entity(e).despawn());
@@ -77,7 +79,7 @@ fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, sessi
     let source = if seats.0[0].online() { controls.0[0].source.max_touch() } else { Source::Keys };
     let e = canvas(&mut commands, 12, |p| {
         window(p, 300.0, 70.0, 680.0, 560.0, |p| {
-            p.spawn(centered(at(0.0, 12.0, 674.0, 66.0))).with_children(|p| stroked(p, spec.title, Stroke::title(44.0, INK)));
+            topbar(p, &mut photos, 680.0, Icon::Sport(game.id.sport()), spec.title);
             for (k, s) in spec.lesson.iter().enumerate() {
                 let y = 92.0 + 92.0 * k as f32;
                 p.spawn((Node { border_radius: BorderRadius::MAX, ..centered(at(36.0, y + 8.0, 58.0, 58.0)) }, jelly(CORAL))).with_children(|p| stroked(p, &(k + 1).to_string(), Stroke::light(32.0, darken(CORAL, 0.4))));

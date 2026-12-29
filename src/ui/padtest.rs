@@ -153,7 +153,7 @@ fn facts(s: &Signal, live: bool, source: Source) -> Vec<(&'static str, String)> 
         ("Modo", match source {
             _ if live => "Sensores".into(),
             Source::Touch => "Táctil".into(),
-            _ => "Esperando".into(),
+            _ => "Sin sensores".into(),
         }),
         ("Centrado", yes(s.centered)),
         ("Giro", format!("{} rad/s", decimal(if live { s.spin.length() } else { 0.0 }, 1))),

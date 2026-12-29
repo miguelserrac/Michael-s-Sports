@@ -282,7 +282,7 @@ pub(super) fn people_here(seats: &Seats) -> Vec<usize> {
 }
 
 /// Flechas para pasar de página, con el número en medio, sobre su cristal.
-pub(super) fn pager(p: &mut Ui, x: f32, y: f32, page: usize, pages: usize) {
+pub fn pager(p: &mut Ui, x: f32, y: f32, page: usize, pages: usize) {
     note(p, [x, y, 250.0, 58.0], "", 20.0);
     arrow_button(p, x + 8.0, y + 8.0, true, UiAction::Page(-1));
     line(p, [x + 56.0, y, 138.0, 58.0], &format!("{} de {pages}", page + 1), 24.0, INK, JustifyContent::Center);

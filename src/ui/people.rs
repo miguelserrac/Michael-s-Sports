@@ -105,6 +105,11 @@ pub fn fitness(p: &mut Ui, d: &mut Data) {
 
 // ---------------------------------------------------------------- Perfiles
 
+/// El deporte que mejor se le da; los bolos mientras no haya jugado a nada.
+pub fn strongest(me: &Profile) -> Sport {
+    Sport::ALL.into_iter().rev().max_by(|a, b| me.skill(*a).total_cmp(&me.skill(*b))).unwrap_or(Sport::Bowling)
+}
+
 pub fn profile(p: &mut Ui, d: &mut Data) {
     let who = people_here(&d.seats);
     let page = d.prefs.page % who.len();
@@ -114,7 +119,7 @@ pub fn profile(p: &mut Ui, d: &mut Data) {
     header(p, &mut d.photos, Icon::Person, &spec.name, "Perfiles");
     let c = PLAYER_COLORS[seat];
     let face = d.photos.portrait(&spec);
-    let best = Sport::ALL.into_iter().max_by(|a, b| me.skill(*a).total_cmp(&me.skill(*b))).unwrap_or(Sport::Bowling);
+    let best = strongest(&me);
     let icons = [Icon::Flag, Icon::Trophy, Icon::Medal, Icon::Star].map(|i| d.photos.icon(i));
     window(p, 52.0, 114.0, 300.0, 498.0, |p| {
         p.spawn(at(72.0, 16.0, 150.0, 150.0)).with_children(|p| portrait(p, 150.0, c, face));
@@ -212,11 +217,16 @@ pub fn chart(p: &mut Ui, r: [f32; 4], line_: &[f32], color: Color, live: Option<
     p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(16.0)), overflow: Overflow::clip(), ..at(x, y, w, h) }, well(hex(0xf1f7fa)))).with_children(|p| {
         let (left, top, wide, high) = (18.0, 32.0, w - 44.0, h - 50.0);
         let spot = |k: f32, v: f32| vec2(left + wide * k, top + high * (1.0 - (v - lo) / (hi - lo)));
-        // Franja del color del deporte bajo el rango en el que se está.
-        for g in Rank::ALL.into_iter().filter(|g| (lo..=hi).contains(&g.from())) {
+        // Las rayas de los rangos. Si no caben todos los rótulos, van los más cercanos a lo de ahora.
+        let now = line_.last().copied().unwrap_or(0.0);
+        let mut steps: Vec<Rank> = Rank::ALL.into_iter().filter(|g| (lo..=hi).contains(&g.from())).collect();
+        steps.sort_by(|a, b| (a.from() - now).abs().total_cmp(&(b.from() - now).abs()));
+        let mut told: Vec<f32> = vec![];
+        for g in steps {
             let yy = spot(0.0, g.from()).y;
             p.spawn((at(8.0, yy - 1.0, w - 20.0, 2.0), BackgroundColor(alpha(rank_color(g), 0.55))));
-            if g.from() > 0.0 {
+            if g.from() > 0.0 && told.iter().all(|t| (t - yy).abs() > 24.0) {
+                told.push(yy);
                 line(p, [12.0, yy - 27.0, 214.0, 25.0], &format!("{} {}", rank_name(g), g.from()), 20.0, darken(rank_color(g), 0.2), START);
             }
         }
