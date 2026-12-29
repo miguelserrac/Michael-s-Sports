@@ -202,6 +202,7 @@ fn shots() {
     let mut s = Studio::new();
     s.run(0.5);
     island(&mut s);
+    sights(&mut s);
     avatars(&mut s);
     posters(&mut s);
     menus(&mut s);
@@ -216,14 +217,7 @@ fn island(s: &mut Studio) {
     if !VIEWS.iter().any(|v| s.wants(&format!("isla-{}", v.name))) || s.only.is_none() {
         return;
     }
-    s.act(UiAction::Goto(Screen::Title));
-    s.run(0.2);
-    let world = s.app.world_mut();
-    let ui: Vec<Entity> = world.query_filtered::<Entity, (With<Node>, Without<ChildOf>)>().iter(world).collect();
-    ui.into_iter().for_each(|e| { world.despawn(e); });
-    let actors: Vec<Entity> = world.query_filtered::<Entity, With<crate::ui::scenery::SceneRoot>>().iter(world).collect();
-    actors.into_iter().for_each(|e| { world.despawn(e); });
-    world.resource_mut::<crate::ui::scenery::Backdrop>().off = true;
+    bare(s);
     for v in VIEWS {
         let name = format!("isla-{}", v.name);
         if !s.wants(&name) {
@@ -239,6 +233,46 @@ fn island(s: &mut Studio) {
         s.run(0.3);
         s.snap(&if time == 0 { name } else { format!("{name}-{time}") });
     }
+}
+
+/// Los 80 rincones de cerca: `isla-rincon-00` a `isla-rincon-79`, los que salgan a esa hora.
+fn sights(s: &mut Studio) {
+    use crate::island::{self, sights::SIGHTS};
+    let time = Daytime::ALL[std::env::var("TIME").ok().and_then(|t| t.parse::<usize>().ok()).unwrap_or(0) % 3];
+    for (i, sight) in SIGHTS.iter().enumerate() {
+        let name = format!("isla-rincon-{i:02}");
+        if !s.wants(&name) || s.only.is_none() || !sight.when.at(time) {
+            continue;
+        }
+        bare(s);
+        let world = s.app.world_mut();
+        world.resource_mut::<crate::sky::Mood>().cut(time.look());
+        island::settle(world, None);
+        let p = sight.at();
+        // Desde el lado de la bahía, y siempre por encima del suelo.
+        let out = (Vec2::new(0.0, 190.0) - p.xz()).normalize_or(Vec2::Y);
+        let out = Vec2::from_angle(0.5).rotate(out) * sight.radius * 0.85;
+        let eye = Vec3::new(p.x + out.x, 0.0, p.z + out.y);
+        let eye = eye.with_y((p.y + 4.5).max(island::height(eye.x, eye.z) + 3.0));
+        world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(eye, p, 0.75);
+        s.run(0.3);
+        s.snap(&name);
+    }
+}
+
+/// Deja la isla sola: sin interfaz, sin avatares y con la cámara quieta.
+fn bare(s: &mut Studio) {
+    let world = s.app.world_mut();
+    if world.resource::<crate::ui::scenery::Backdrop>().off {
+        return;
+    }
+    s.act(UiAction::Goto(Screen::Title));
+    s.run(0.2);
+    let world = s.app.world_mut();
+    let ui: Vec<Entity> = world.query_filtered::<Entity, (With<Node>, Without<ChildOf>)>().iter(world).collect();
+    let actors: Vec<Entity> = world.query_filtered::<Entity, With<crate::ui::scenery::SceneRoot>>().iter(world).collect();
+    ui.into_iter().chain(actors).for_each(|e| { world.despawn(e); });
+    world.resource_mut::<crate::ui::scenery::Backdrop>().off = true;
 }
 
 /// Las fotos de las tarjetas, en grande: `card-<slug>`.

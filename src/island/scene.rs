@@ -224,6 +224,12 @@ fn stream(kit: &mut Kit, kids: &mut Vec<Entity>) {
     }));
 }
 
+/// Donde rompe la cascada.
+pub(super) fn fall_foot() -> Vec3 {
+    let p = POOL.xz() + (VOLCANO - POOL.xz()).normalize() * 12.0;
+    Vec3::new(p.x, POOL.y, p.y)
+}
+
 /// Asfalto de la carretera, con sus líneas. El tablero del puente lo pone `town`.
 fn asphalt(kit: &mut Kit, kids: &mut Vec<Entity>) {
     let r: &Curve = road();

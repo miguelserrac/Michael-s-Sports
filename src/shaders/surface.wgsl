@@ -256,8 +256,8 @@ fn water_tint(depth: f32, q: vec2<f32>, sway: vec2<f32>) -> vec3<f32> {
     let weed = mix(vec3(0.05, 0.25, 0.20), vec3(0.32, 0.36, 0.20), smoothstep(0.35, 0.8, bits));
     let reef = smoothstep(0.52, 0.72, clump) * smoothstep(1.2, 2.6, depth) * 0.75;
     let bed = mix(vec3(0.86, 0.76, 0.54), weed, reef);
-    let clear = exp(-max(depth, 0.0) * vec3(1.05, 0.30, 0.24));
-    let body = mix(vec3(0.02, 0.50, 0.55), vec3(0.006, 0.17, 0.38), smoothstep(1.5, 12.0, depth));
+    let clear = exp(-max(depth, 0.0) * vec3(1.25, 0.36, 0.33));
+    let body = mix(vec3(0.010, 0.40, 0.48), vec3(0.004, 0.135, 0.34), smoothstep(1.5, 11.0, depth));
     return bed * clear * 0.95 + body * (1.0 - clear);
 }
 
@@ -345,8 +345,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
         // Pradera soleada con manchas de otro verde, calvas secas y suelo hondo bajo los árboles.
         let lush = clamp(big * 0.9 + mid * 0.5 - 0.25 - 0.5 * shade, 0.0, 1.0);
-        var tone = mix(vec3(0.50, 0.78, 0.42), vec3(1.10, 1.08, 0.72), lush);
-        tone = mix(tone, vec3(1.42, 1.14, 0.70), smoothstep(0.60, 0.80, fine * 0.5 + mid * 0.5) * 0.40 * (1.0 - shade));
+        var tone = mix(vec3(0.46, 0.66, 0.44), vec3(0.92, 0.88, 0.62), lush);
+        tone = mix(tone, vec3(1.30, 1.00, 0.64), smoothstep(0.60, 0.80, fine * 0.5 + mid * 0.5) * 0.40 * (1.0 - shade));
         var grass = vec4(mix(g1.rgb, g2.rgb, mix(0.75, 0.4, near)) * tone, g1.a);
         grass = vec4(mix(grass.rgb, grass.rgb * vec3(0.52, 0.62, 0.55) + vec3(0.020, 0.012, 0.0), shade * 0.75), grass.a);
 
@@ -379,21 +379,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Estratos anchos: vetas claras y rojizas que recorren todo el acantilado.
         let layers = 0.5 + 0.5 * sin(isle.y * 1.1 + 2.6 * mid + 0.7 * sin(isle.y * 2.7 + big * 6.0));
         let rock = vec4(mix(stone.rgb, broad.rgb, mix(0.65, 0.35, near)) * mix(vec3(0.92, 0.86, 0.80), vec3(1.40, 1.27, 1.08), layers), stone.a);
-        let dark = mix(tap(BASALT, side.zw), tap(BASALT, side.xy), blend);
-        let cinder = tap(BASALT, q * 0.13);
-        let gravel = tap(ROCK, q * 0.19);
+        let dark = mix(broad * vec4(0.40, 0.34, 0.36, 1.0), mix(tap(BASALT, side.zw), tap(BASALT, side.xy), blend), 0.08 + 0.40 * near);
+        let cinder = mix(tap(ROCK, q.yx * 0.031 + 0.3) * vec4(0.42, 0.36, 0.38, 1.0), tap(BASALT, q * 0.13), 0.08 + 0.45 * near);
+        let gravel = mix(tap(ROCK, q * 0.013), tap(ROCK, q * 0.19), 0.15 + 0.6 * near);
         // El volcán: ceniza oscura con vetas de óxido.
-        let rust = mix(vec3(1.05, 0.95, 0.92), vec3(1.75, 1.05, 0.78), smoothstep(0.45, 0.75, mid * 0.6 + big * 0.5));
+        let rust = mix(vec3(0.98, 0.92, 0.94), vec3(1.45, 0.98, 0.80), smoothstep(0.42, 0.70, mid * 0.5 + big * 0.5 + 0.12 * sin(isle.y * 0.35 + mid * 7.0)));
         let ash = smoothstep(0.30, 0.70, map.a + (fine - 0.5) * 0.5);
 
         let steep = smoothstep(0.82, 0.66, n.y + (g1.a - 0.5) * 0.12 * near + (mid - 0.5) * 0.16);
-        var top = mix(grass, vec4(mix(cinder.rgb * rust * 1.5, gravel.rgb * 0.55 * rust, 0.4), cinder.a), ash);
+        var top = mix(grass, vec4(mix(cinder.rgb * rust * 1.35, gravel.rgb * vec3(0.50, 0.44, 0.45) * rust, 0.5), cinder.a), ash);
         top = mix(top, shore, beach);
         // Tierra pisada, con el borde comido por la hierba, y adoquín en paseos y plazas.
         let trod = ground.b + (g1.a - 0.5) * 0.22 * near + (fine - 0.5) * 0.16;
         let path = smoothstep(0.20, 0.36, trod);
         top = mix(top, vec4(dune.rgb * mix(vec3(0.74, 0.58, 0.40), vec3(0.88, 0.72, 0.52), fine), dune.a), path * 0.92);
-        let pave = tap(PAVING, q * 0.16);
+        let pave = tap(PAVING, q * 0.16) * vec4(vec3(0.86, 0.80, 0.72) * (0.86 + 0.28 * mid), 1.0);
         let paved = smoothstep(0.72, 0.80, ground.b);
         top = mix(top, pave, paved);
         // Musgo en las cornisas, y arena solo donde se sostiene.
@@ -448,29 +448,29 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var c = water_tint(depth, isle.xz, sway);
         // Luz que baila en el fondo.
         let web = a.r * b.r;
-        c += vec3(0.40, 0.58, 0.50) * web * (1.0 - night * 0.7) * exp(-depth * 0.35) * 0.55;
+        c += vec3(0.40, 0.58, 0.50) * web * (1.0 - night * 0.7) * exp(-depth * 0.45) * 0.38 * smoothstep(160.0, 30.0, far);
 
         // Espuma: la línea de la orilla y olas que llegan hasta ella siguiendo la hondura.
         let roll = fract(depth * 0.85 + t * 0.13 + lace * 0.35 + 0.2 * sin(isle.x * 0.05 + isle.z * 0.04));
-        let wave = smoothstep(0.80, 0.98, roll) * smoothstep(1.9, 0.35, depth) * smoothstep(0.30, 0.55, lace) * (1.0 - flow);
-        let edge = smoothstep(0.30 + 0.10 * sin(t * 1.1 + isle.x * 0.35 + isle.z * 0.2), 0.05, depth - (lace - 0.4) * 0.35);
+        let wave = smoothstep(0.72, 0.90, roll) * smoothstep(1.0, 0.92, roll) * smoothstep(1.9, 0.35, depth) * smoothstep(0.30, 0.55, lace) * (1.0 - flow);
+        let edge = smoothstep(0.30 + 0.10 * sin(t * 1.1 + isle.x * 0.35 + isle.z * 0.2), 0.05, depth - (lace - 0.4) * 0.30);
         let beat = 0.5 + 0.5 * sin(t * 1.0 + isle.x * 0.35 + isle.z * 0.27 + lace * 5.0);
         let crash = smoothstep(0.55, 0.95, max(surf, stirred) + (lace - 0.5) * 0.9 + 0.14 * beat) * (1.0 - 0.6 * flow);
         var foam = clamp(max(max(edge * mix(1.0, smoothstep(0.36, 0.62, lace), flow), wave * 0.85), crash), 0.0, 1.0);
         // Borreguillos sueltos mar adentro.
         let open = smoothstep(500.0, 760.0, length(isle.xz));
         let crest = tap(0, isle.xz * 0.013 + vec2(t * 0.004, 0.0)).a;
-        foam = max(foam, open * smoothstep(0.62, 0.8, crest * 0.75 + b.a * 0.4 + 0.02) * smoothstep(0.55, 0.8, a.a) * 0.6);
+        foam = max(foam, open * smoothstep(0.62, 0.8, crest * 0.75 + b.a * 0.4 + 0.02) * smoothstep(0.55, 0.8, a.a) * 0.6 * smoothstep(1100.0, 300.0, far));
 #ifdef VERTEX_UVS_A
         if kind == RIVER {
             // Rápidos: hebras blancas que corren, y la cascada entera.
             let s1 = tap(HAIR, vec2(in.uv.x * 0.24, in.uv.y * 0.030 - t * mix(0.16, 0.62, drop)));
             let s2 = tap(HAIR, vec2(in.uv.x * 0.13 + 0.3, in.uv.y * 0.018 - t * mix(0.22, 0.85, drop)));
-            let strands = smoothstep(0.42, 0.86, s1.a * 0.55 + s2.a * 0.45);
+            let strands = smoothstep(mix(0.42, 0.30, drop), mix(0.86, 0.62, drop), s1.a * 0.55 + s2.a * 0.45);
             let rapid = flow * clamp(drop * 1.4 + 0.10, 0.0, 1.0);
             foam = max(foam, strands * rapid * mix(0.55, 1.0, drop));
             foam = max(foam, smoothstep(0.80, 0.97, brink + (lace - 0.5) * 0.25) * smoothstep(0.32, 0.6, lace) * 0.8);
-            c = mix(c, mix(vec3(0.10, 0.52, 0.62), vec3(0.42, 0.78, 0.88), s2.a), drop);
+            c = mix(c, mix(vec3(0.22, 0.62, 0.72), vec3(0.62, 0.88, 0.94), s2.a), drop);
         }
 #endif
         c = mix(c, vec3(0.90, 0.96, 0.98), foam);
@@ -479,11 +479,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
         // Las olas grandes inclinan la normal; las pequeñas la rizan. De lejos se calman.
         let calm = smoothstep(surface.air.place.w, surface.air.place.w * 0.12, far);
-        let slope = swell(isle.xz, t).yz * mix(1.0, 1.6, open) * (1.0 - flow) * smoothstep(0.2, 2.4, depth);
+        let slope = swell(isle.xz, t).yz * mix(1.0, 1.6, open) * (1.0 - flow) * smoothstep(0.2, 2.4, depth) * smoothstep(1100.0, 260.0, far);
         if drop < 0.3 {
             pbr.N = normalize(from_island(vec3(-slope.x, 1.0, -slope.y)));
         }
-        height = (a.a + b.a) * mix(0.05, 0.15, calm) * smoothstep(900.0, 200.0, far) + foam * 0.03;
+        height = (a.a + b.a) * mix(0.05, 0.15, calm) * smoothstep(520.0, 90.0, far);
         mirror = (1.0 - foam) * (1.0 - drop) * select(1.0, 0.0, booth);
     } else {
         let q = isle.xz;
@@ -527,7 +527,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if !booth && (pbr.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT) != 0u {
         let d = ray / far;
         let k = clamp((far - view_bindings::fog.be.x) / max(view_bindings::fog.be.y - view_bindings::fog.be.x, 1.0), 0.0, 1.0);
-        let veil = 1.0 - pow(1.0 - k, 1.35);
+        let veil = pow(k, 1.12);
         out.color = vec4(mix(out.color.rgb, sky_base(normalize(vec3(d.x, max(d.y, 0.0) * 0.5, d.z))), veil), out.color.a);
         pbr.material.flags &= ~pbr_types::STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
     }

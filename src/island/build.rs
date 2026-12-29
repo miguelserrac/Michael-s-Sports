@@ -468,7 +468,7 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
     // Tablero: aceras, cantos y panza.
     let line = [(-0.0, -0.05), (1.0, -0.05), (1.0, 0.16), (1.06, 0.16), (1.06, -0.75), (0.7, -1.5), (-0.7, -1.5), (-1.06, -0.75), (-1.06, 0.16), (-1.0, 0.16), (-1.0, -0.05), (0.0, -0.05)];
     for w in line.windows(2) {
-        deck.tex(Tex::Concrete).surface(1, n, false, |u, v| { let p = w[u as usize]; on(1.0 - v, p.0, p.1) }, |_, _| white);
+        deck.tex(Tex::Plain).surface(1, n, false, |u, v| { let p = w[u as usize]; on(1.0 - v, p.0, p.1) }, |_, _| white);
     }
     kids.push(kit.toy(deck, Transform::IDENTITY));
     let mut rail = Geo::new();
@@ -509,13 +509,13 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
         for side in [-1.0f32, 1.0] {
             let x = side * (spot.half + 2.4);
             let foot = -16.0 - spot.pos.y;
-            t.tex(Tex::Concrete);
-            t.append(Geo::new().tex(Tex::Concrete).lathe(Vec3::ZERO, &[(1.9, foot), (1.75, -2.0), (1.35, RISE - 1.0), (1.5, RISE - 0.8), (1.5, RISE + 0.6), (0.9, RISE + 1.6), (0.0, RISE + 2.6)], 4, white), Transform::from_xyz(x, 0.0, 0.0).with_rotation(Quat::from_rotation_y(PI / 4.0)));
+            t.tex(Tex::Plain);
+            t.append(Geo::new().tex(Tex::Plain).lathe(Vec3::ZERO, &[(1.9, foot), (1.75, -2.0), (1.35, RISE - 1.0), (1.5, RISE - 0.8), (1.5, RISE + 0.6), (0.9, RISE + 1.6), (0.0, RISE + 2.6)], 4, white), Transform::from_xyz(x, 0.0, 0.0).with_rotation(Quat::from_rotation_y(PI / 4.0)));
             cube(&mut t, Tex::Masonry, [x, 2.0 - spot.pos.y, 0.0], [2.6, 3.0, 3.4], STONE);
             t.tex(Tex::Dusk).ball(Vec3::new(x, RISE + 2.9, 0.0), 0.5, hex(0xff5a48));
         }
         for (y, h) in [(-2.6, 0.9), (13.0, 0.8), (RISE - 3.0, 1.0)] {
-            cube(&mut t, Tex::Concrete, [0.0, y, 0.0], [spot.half + 1.8, h, 0.85], coral);
+            cube(&mut t, Tex::Plain, [0.0, y, 0.0], [spot.half + 1.8, h, 0.85], coral);
         }
         kids.push(kit.toy(t, spot.transform()));
     }
@@ -526,7 +526,7 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
             let spot = r.at(s);
             let deep = height(spot.pos.x, spot.pos.z).min(0.0) - 2.0 - spot.pos.y;
             let mut p = Geo::new();
-            cube(&mut p, Tex::Concrete, [0.0, (deep - 1.4) / 2.0, 0.0], [spot.half * 0.8, (-1.4 - deep) / 2.0, 1.0], white);
+            cube(&mut p, Tex::Plain, [0.0, (deep - 1.4) / 2.0, 0.0], [spot.half * 0.8, (-1.4 - deep) / 2.0, 1.0], white);
             kids.push(kit.toy(p, spot.transform()));
         }
         s += 26.0;

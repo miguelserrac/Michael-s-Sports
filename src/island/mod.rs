@@ -36,6 +36,7 @@ mod build;
 mod curve;
 mod flora;
 mod life;
+mod pieces;
 pub mod links;
 pub mod quality;
 mod relief;
@@ -252,6 +253,7 @@ fn spawn(mut kit: Kit, renderer: Option<Res<bevy::render::renderer::RenderDevice
         scene::spawn(&mut kit, &mut kids);
         build::spawn(&mut kit, &mut kids);
         flora::spawn(&mut kit, &mut kids);
+        sights::spawn(&mut kit, &mut kids);
         life::spawn(&mut kit, &mut kids);
         kids.extend(sky::spawn(&mut kit));
     }
