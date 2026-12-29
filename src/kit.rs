@@ -67,6 +67,8 @@ struct MeshCache {
     meshes: HashMap<(&'static str, usize), Handle<Mesh>>,
     /// Materiales con nombre: translúcidos, haces de luz…
     materials: HashMap<(&'static str, [u8; 4]), Handle<StandardMaterial>>,
+    /// Superficies con dibujo propio, por nombre y variante.
+    surfaces: HashMap<(&'static str, usize), Handle<Surface>>,
     /// Materiales lisos de partículas, uno por color.
     paints: HashMap<([u8; 4], bool), Handle<StandardMaterial>>,
 }
@@ -92,6 +94,12 @@ impl Kit<'_, '_> {
     pub fn material(&mut self, name: &'static str, c: Color, make: impl FnOnce(Color) -> StandardMaterial) -> Handle<StandardMaterial> {
         let materials = &mut self.materials;
         self.cache.materials.entry((name, c.to_srgba().to_u8_array())).or_insert_with(|| materials.add(make(c))).clone()
+    }
+
+    /// Superficie mate con un dibujo propio que solo se pinta la primera vez.
+    pub fn surface(&mut self, name: &'static str, kind: usize, make: impl FnOnce() -> Image) -> Handle<Surface> {
+        let (surfaces, images, mats) = (&mut self.surfaces, &mut self.images, &self.mats);
+        self.cache.surfaces.entry((name, kind)).or_insert_with(|| surfaces.add(mats.painted(images.add(make()), false))).clone()
     }
 
     /// Material liso y mate de un color, compartido por todo el que lo pida.
