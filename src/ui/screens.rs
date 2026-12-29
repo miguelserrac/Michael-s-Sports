@@ -228,7 +228,7 @@ fn setup(p: &mut Ui, d: &mut Data) {
         p.spawn((Node { border_radius: BorderRadius::all(px(16.0)), ..at(12.0, 12.0, 340.0, 212.0) }, cover(image, 340.0, 212.0)));
         p.spawn(at(18.0, 234.0, 330.0, 130.0)).with_children(|p| paragraph(p, spec.text, 20.0, INK, 328.0));
         let best = d.records.best(spec.id).map_or("Récord: ¡estrénalo!".into(), |b| format!("{} {}, {}", decimal(b.value, spec.mark.digits), spec.mark.unit, b.name));
-        let rival = if open { format!("{} acepta el reto", def.champion.name) } else { format!("Con {} te reta {}", skill::RIVAL, def.champion.name) };
+        let rival = if open { format!("{} te reta", def.champion.name) } else { format!("{}, desde {}", def.champion.name, skill::RIVAL) };
         for (k, (icon, c, text)) in [(medal, AMBER, best), (crown, if open { CORAL } else { GREY }, rival)].into_iter().enumerate() {
             let y = 384.0 + 52.0 * k as f32;
             p.spawn((Node { border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(14.0)), ..at(12.0, y, 340.0, 46.0) }, well(hex(0xeaf4f6)))).with_children(|p| {

@@ -54,7 +54,7 @@ Las cabeceras pueden ser mínimas (assert, limits, stdint, stdlib, string…), p
 | `state.rs` | `Screen`, `Modal`, `Lobby` (deporte, actividad, participantes, nivel, momento del día), `Seats` (8 asientos: personas y CPU), `Session` (jugadores de la partida) |
 | `catalog.rs` | Tipos `Sport` (15), `ActivityId` (24), `SportDef`, `Spec`, `Badge`, `Champion`. Las fichas están en cada deporte |
 | `sports/<deporte>/` | Un deporte: su ficha (`DEF`), sus reglas puras con tests, su escena y su juego. **Nada de fuera de la carpeta sabe cómo es por dentro** |
-| `play/` | El marco común (ver abajo): `mod` (fases), `court` (`Court`), `views` (pantalla dividida: `Cameras`), `hud`, `tutorial`, `results`, `replay`, `crowd`, `fx`, `movers` |
+| `play/` | El marco común (ver abajo): `mod` (fases), `court` (`Court`), `views` (pantalla dividida: `Cameras`), `hud`, `tutorial`, `intro` (presentación), `results`, `replay`, `crowd`, `fx`, `movers` |
 | `motion/` | Gestos: `mod` (tipos y ejes), `detect` (funciones puras de muestras a `Act`), `touch` (lo mismo desde el dedo y el teclado) |
 | `island/` | Isla Brisa: un solo mundo en metros; `venue(deporte)` da la sede y `settle` coloca la isla para que esa sede quede en el origen, mirando a −Z |
 | `progress/` | Habilidad, insignias, récords: `skill` y `badges` son fórmulas puras |
@@ -64,14 +64,14 @@ Las cabeceras pueden ser mínimas (assert, limits, stdint, stdlib, string…), p
 | `audio.rs`, `music.rs`, `deck.rs` | Efectos sintetizados (`Sfx`), banda sonora de la carpeta del usuario (`Cue`) y tocadiscos con fundidos |
 | `geo.rs`, `textures.rs`, `surface.rs` + `shaders/`, `kit.rs` | Mallas por código (`Geo`), texturas procedurales (`Tex`), material mate y agua, y `Kit` para crear cosas |
 | `sky.rs`, `decor.rs`, `props.rs` | Sol, bruma y nubes (`Look`); agua, muros, gradas y piezas de decorado; objetos sueltos |
-| `booth.rs`, `podium.rs` | Retratos y fotos de las tarjetas; podio, confeti y tabla |
+| `booth.rs`, `podium.rs` | Retratos, iconos y fotos de las tarjetas; podio y confeti |
 | `avatar/` | `spec` (rasgos), `rig` (23 huesos), `body`, `hair`, `build`, `face`, `anim` |
 | `network/` | `server` (axum + tokio en su hilo, HTTP y HTTPS), `tls`, `protocol`, `outbox`, `menu` (botones de cada pantalla para el móvil 1), `sync` (asientos, vistas, gestos), `web/index.html` (el mando) |
-| `ui/` | `mod` (acciones y flujo), `screens`, `overlays`, `studio`, `widgets`, `nav`, `corner`, `morph`, `scenery` (cámara y fondos), `world` (rótulos sobre el 3D) |
+| `ui/` | `mod` (acciones y flujo), `screens`, `people` (entrenamiento, perfiles, récords), `padtest`, `overlays`, `icons` (dibujados por código), `anim` (entradas, salidas, gráficas y sonidos a su tiempo), `widgets`, `nav`, `corner`, `morph`, `scenery` (cámara y fondos), `world` (rótulos sobre el 3D) |
 | `playtest.rs` | Partidas enteras sin ventana, con 1 y con el máximo de jugadores |
 | `shots.rs` | Capturas |
 
-Flujo: Título → Sala (QR) → Avatares → Deportes (+ Entrenamiento, Perfiles, Récords, Opciones) → Actividad → Preparar → **Partida** [tutorial → centrar → 3, 2, 1 → juego → resultados] → revancha o menú.
+Flujo: Título → Sala (QR) → Avatares → Deportes (+ Entrenamiento, Perfiles, Récords, Opciones) → Actividad → Preparar → **Partida** [tutorial → presentación y centrar → 3, 2, 1 → juego → resultados] → revancha o menú.
 
 ### El contrato de una actividad
 
@@ -87,7 +87,7 @@ play::install(app, ActivityId::Golf, setup, play);
   - `court.pad(i, título, texto, activo, Pad::new(gesto).grip("…").keys(…).hint(…).gauge(…))` pone el mando en cada fotograma; `court.watch` para quien mira. Solo llegan gestos de quien tiene el mando **activo**.
   - `court.bot(i)` dice si lo lleva la CPU ahora mismo; `court.prowess(i)` lo bien que juega (0–1; el campeón, 1).
   - Por turnos: `court.begin_turn(i)`, luego `court.ready()` hasta que diga que sí (pide centrar el mando), y `court.turn_time()`. **Todo turno tiene un tope de tiempo**: si la persona no hace nada, se tira solo.
-  - `court.hud` (`scores`, `notes`, `clock`, `subtitle`, `facts`, `gauges`, `hint`) es el marcador; lo que no quepa se dibuja con `ui::canvas`.
+  - `court.hud` (`scores`, `notes`, `clock`, `subtitle`, `facts`, `gauges`, `hint`) es el marcador, y `court.hud.pin(nombre, k, vista, esquina, Piece::…)` pone piezas hechas (reloj, viento, mapa, vueltas, golf, béisbol, asaltos…) que se apartan solas y respetan la pantalla dividida; lo que no quepa se dibuja con `ui::canvas`.
   - `court.stat(i, "strikes", 1.0)` y `court.best(...)` juntan los datos de las insignias; los nombres son los de `Badge::test`.
   - `court.finish(rank(&marcas, menos_es_mejor, |i| detalle))` acaba. El marco pone podio, récord, habilidad, insignias y revancha.
 - Reglas en funciones puras con tests, aparte de la escena.
@@ -102,7 +102,7 @@ El móvil solo envía datos (~60 Hz, en lotes): marca de tiempo, cuaternión, ve
 
 - La interfaz se maqueta en un lienzo de **1280×720** y `UiScale` lo ajusta. Textos de 20 px o más.
 - Toda acción pasa por `Activate(UiAction)`, venga del ratón, del teclado o del móvil. El primer botón de cada pantalla en `network/menu.rs` es el principal.
-- Lo de una escena lleva `SceneRoot` (`fx::loose`) y desaparece al salir. `Ttl(segundos)` borra algo pasado un tiempo.
+- Lo de una escena lleva `SceneRoot` (`fx::loose`) y desaparece al salir **y en la revancha** (`DespawnOnExit` solo no basta: de `Match` a `Match` no actúa). `Ttl(segundos)` borra algo pasado un tiempo.
 - `Geo::tex(Tex::…)` elige la textura de lo que se añada después. En terreno y mar, el color de vértice son pesos de mezcla.
 - Toda `Camera3d` lleva su `Tonemapping` explícito.
 - **Nada de mallas ni materiales nuevos en cada golpe**: `kit.cached`, `kit.cached_kind` o `kit.material`. Una sola luz con sombras: el sol.

@@ -54,7 +54,7 @@ pub fn pages(game: &Match) -> usize {
 }
 
 /// Quiénes salen en una página, del mejor puesto al peor.
-fn cast<'a>(game: &'a Match, page: usize) -> Vec<&'a Gain> {
+fn cast(game: &Match, page: usize) -> Vec<&Gain> {
     if page == 0 || game.drill.is_some() {
         return vec![];
     }

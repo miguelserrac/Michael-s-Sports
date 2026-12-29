@@ -212,7 +212,7 @@ pub fn draw(p: &mut Ui, d: &mut Data) {
                     line(p, [fx, y, 130.0, 32.0], name, 21.0, hex(0x4a5878), JustifyContent::Start);
                     line(p, [fx + 110.0, y, fw - 110.0, 32.0], &value, 23.0, ink, JustifyContent::End);
                 } else {
-                    line(p, [fx, y, fw, 40.0], &if r == 2 { format!("Centro: {}", value.to_lowercase()) } else { value }, if r == 0 { 26.0 } else { 20.0 }, ink, JustifyContent::Start);
+                    line(p, [fx, y, fw, 40.0], &if r == 2 { if d.trackers.0[i].signal.centered { "Centrado" } else { "Sin centrar" }.into() } else { value }, if r == 0 { 26.0 } else { 20.0 }, ink, JustifyContent::Start);
                 }
             }
             // Y debajo, el último gesto con su fuerza.
@@ -220,7 +220,7 @@ pub fn draw(p: &mut Ui, d: &mut Data) {
             let (text, power, count) = match &caught {
                 Some(c) => (c.what.clone(), c.power, c.count),
                 None if live => ("Haz el gesto…".into(), 0.0, 0),
-                None => ("No llegan sus sensores".into(), 0.0, 0),
+                None => (if wide { "No llegan sus sensores" } else { "Sin datos" }.into(), 0.0, 0),
             };
             p.spawn((at(gx, gy, gw, 34.0), super::nav::Spring::default(), Beat(count.to_string()))).with_children(|p| {
                 line(p, [0.0, 0.0, gw - 56.0, 34.0], &text, 23.0, if count > 0 { darken(c, 0.35) } else { hex(0x5a6684) }, JustifyContent::Start);

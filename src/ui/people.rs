@@ -225,7 +225,7 @@ pub fn chart(p: &mut Ui, r: [f32; 4], line_: &[f32], color: Color, live: Option<
         for g in steps {
             let yy = spot(0.0, g.from()).y;
             p.spawn((at(8.0, yy - 1.0, w - 20.0, 2.0), BackgroundColor(alpha(rank_color(g), 0.55))));
-            if g.from() > 0.0 && told.iter().all(|t| (t - yy).abs() > 24.0) {
+            if g.from() > 0.0 && told.iter().all(|t| (t - yy).abs() > 27.0) {
                 told.push(yy);
                 line(p, [12.0, yy - 27.0, 214.0, 25.0], &format!("{} {}", rank_name(g), g.from()), 20.0, darken(rank_color(g), 0.2), START);
             }

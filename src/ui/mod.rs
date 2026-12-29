@@ -285,6 +285,9 @@ fn draw_screen(
     *shown = Some(s);
     if !same {
         old.iter().for_each(|e| anim::dismiss(&mut commands, e, -side));
+        if !old.is_empty() {
+            crate::audio::sfx(&mut commands, crate::audio::Sfx::Slide);
+        }
     }
     if s.in_game() {
         return;
