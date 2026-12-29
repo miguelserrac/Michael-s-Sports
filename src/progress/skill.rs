@@ -8,8 +8,11 @@ pub const LEGEND: f32 = 2000.0;
 pub const RIVAL: f32 = 1500.0;
 /// Lo que vale ese campeón como rival.
 pub const CHAMPION: f32 = 1850.0;
-/// Lo más que se mueve la habilidad en una partida.
-const STEP: f32 = 120.0;
+/// Lo más que se mueve la habilidad en una partida, salvo al empezar, que se sube algo más deprisa.
+pub const STEP: f32 = 120.0;
+/// Lo que al menos se sube con una marca mejor que la habilidad: sin esto, el último escalón no se
+/// alcanzaría nunca.
+const CREEP: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rank {
@@ -21,6 +24,18 @@ pub enum Rank {
 }
 
 impl Rank {
+    pub const ALL: [Rank; 5] = [Rank::Novice, Rank::Amateur, Rank::Pro, Rank::Champion, Rank::Legend];
+
+    /// Habilidad con la que se llega.
+    pub fn from(self) -> f32 {
+        [0.0, 500.0, PRO, RIVAL, LEGEND][self as usize]
+    }
+
+    /// El siguiente, si lo hay.
+    pub fn next(self) -> Option<Rank> {
+        Self::ALL.get(self as usize + 1).copied()
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Rank::Novice => "principiante",
@@ -33,13 +48,7 @@ impl Rank {
 }
 
 pub fn rank(skill: f32) -> Rank {
-    match skill {
-        s if s >= LEGEND => Rank::Legend,
-        s if s >= RIVAL => Rank::Champion,
-        s if s >= PRO => Rank::Pro,
-        s if s >= 500.0 => Rank::Amateur,
-        _ => Rank::Novice,
-    }
+    Rank::ALL.into_iter().rev().find(|r| skill >= r.from()).unwrap_or(Rank::Novice)
 }
 
 /// Probabilidad de ganar a alguien, de 0 a 1.
@@ -64,8 +73,8 @@ pub fn versus(mine: f32, rivals: &[(f32, f32)]) -> f32 {
 /// 500 puntos, el segundo 1000 y el tercero 2000. La habilidad se acerca a lo que vale la marca.
 pub fn solo(mine: f32, mark: Option<f32>, steps: [f32; 3], lower: bool) -> f32 {
     let Some(m) = mark.filter(|m| m.is_finite()) else { return (mine - 10.0).max(0.0) };
-    let worth = worth(m, steps, lower);
-    let d = (worth - mine) * 0.18;
+    let gap = worth(m, steps, lower) - mine;
+    let d = if gap > 0.0 { (gap * 0.18).max(CREEP).min(gap) } else { gap * 0.18 };
     (mine + d.clamp(-25.0, STEP)).clamp(0.0, LEGEND)
 }
 
@@ -98,6 +107,79 @@ mod tests {
             s = versus(s, &[(CHAMPION, 1.0)]);
         }
         assert_eq!((s, rank(s)), (LEGEND, Rank::Legend));
+    }
+
+    /// Partidas que tarda en llegar a `goal` alguien que de verdad vale `level`, y si alguna
+    /// movió la habilidad de forma absurda. Azar repetible.
+    fn climb(level: f32, goal: f32, rivals: impl Fn(f32) -> Vec<f32>, seed: u32) -> (usize, f32) {
+        let (mut s, mut x) = (0.0f32, seed);
+        for n in 1..=3000 {
+            let list: Vec<(f32, f32)> = rivals(s).into_iter().map(|theirs| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (theirs, f32::from((x >> 8) as f32 / (1 << 24) as f32 <= expected(level, theirs)))
+            }).collect();
+            let next = versus(s, &list);
+            assert!((next - s).abs() <= STEP * 1.35, "{s} -> {next}");
+            s = next;
+            if s >= goal {
+                return (n, s);
+            }
+        }
+        (usize::MAX, s)
+    }
+
+    /// Partidas de más y de menos: la mitad de las veces se tarda menos que esto.
+    fn typical(level: f32, goal: f32, rivals: impl Fn(f32) -> Vec<f32>) -> usize {
+        let mut v: Vec<usize> = (1..=41).map(|k| climb(level, goal, &rivals, k * 7_919).0).collect();
+        v.sort();
+        v[20]
+    }
+
+    #[test]
+    fn pro_takes_some_good_games_and_legend_a_long_way() {
+        let medium = |_: f32| vec![800.0];
+        let hard = |s: f32| vec![if s >= RIVAL { CHAMPION } else { 1300.0 }];
+        // Quien juega como un PRO llega en una o dos tardes; quien gana siempre, en una.
+        let pro = typical(1150.0, PRO, medium);
+        assert!((9..=30).contains(&pro), "PRO en {pro}");
+        let best = climb(9_000.0, PRO, medium, 1).0;
+        assert!((7..=14).contains(&best), "ganando siempre, en {best}");
+        // Ganar al nivel medio no basta para Leyenda: hay que medirse con los mejores.
+        assert!(climb(9_000.0, LEGEND, medium, 1).0 > 150);
+        let legend = typical(2150.0, LEGEND, hard);
+        assert!((25..=120).contains(&legend), "Leyenda en {legend}");
+        // Un jugador flojo no llega a PRO por insistir.
+        assert_eq!(climb(450.0, LEGEND, medium, 3).0, usize::MAX);
+    }
+
+    /// Con mesa llena se sube al mismo ritmo que de uno en uno, y quedar en medio no cambia nada.
+    #[test]
+    fn a_full_table_is_as_fair_as_a_duel() {
+        let duel = typical(1150.0, PRO, |_| vec![800.0]);
+        let full = typical(1150.0, PRO, |_| vec![800.0; 7]);
+        assert!(full >= duel / 3 && full <= duel * 3, "{duel} y {full}");
+        let middle: Vec<(f32, f32)> = (0..6).map(|k| (900.0, f32::from(k < 3))).collect();
+        assert!((versus(900.0, &middle) - 900.0).abs() < 1.0);
+        // Una CPU fácil al lado no regala puntos a quien ya sabe.
+        assert!(versus(1600.0, &[(300.0, 1.0)]) - 1600.0 < 2.0);
+        // Dos que empiezan juntos: gana más quien gana y nadie baja de cero.
+        assert!(versus(0.0, &[(0.0, 1.0)]) > 60.0 && versus(0.0, &[(0.0, 0.0)]) == 0.0);
+    }
+
+    #[test]
+    fn solo_skill_arrives_where_the_mark_says() {
+        let steps = [100.0, 150.0, 250.0];
+        let games = |mark: f32, goal: f32| {
+            let (mut s, mut n) = (0.0, 0);
+            while s < goal && n < 500 {
+                s = solo(s, Some(mark), steps, false);
+                n += 1;
+            }
+            n
+        };
+        assert!((8..=30).contains(&games(150.0, PRO)), "{}", games(150.0, PRO));
+        assert!((20..=60).contains(&games(250.0, LEGEND)), "{}", games(250.0, LEGEND));
+        assert_eq!(games(140.0, PRO), 500, "una marca de aficionado no hace a un PRO");
     }
 
     #[test]

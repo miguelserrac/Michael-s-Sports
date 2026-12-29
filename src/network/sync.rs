@@ -387,7 +387,7 @@ fn menu_views(
             Screen::PadTest if modal.is_none() => PhoneView::Test {
                 title: "Prueba de mando".into(),
                 text: if trackers.live(i) { "La tele copia tu móvil. Muévelo y mira.".into() } else { "No llegan datos de los sensores.".into() },
-                buttons: if is_host { vec![Button::new("back", "Volver", UiAction::Back).style("gris")] } else { vec![] },
+                buttons: if is_host { super::menu::tries(&prefs) } else { vec![] },
             },
             _ if is_host => menu(),
             Screen::Room | Screen::Avatars | Screen::Setup => PhoneView::Lobby {
@@ -401,8 +401,11 @@ fn menu_views(
 }
 
 /// Atajos del anfitrión durante la partida.
-fn tools(game: &Match) -> Vec<Button> {
+fn tools(game: &Match, replay: bool) -> Vec<Button> {
     let mut v = vec![Button::new("pause", "Pausa", UiAction::Open(Overlay::Pause)).style("gris")];
+    if replay || game.intro && game.phase == Phase::Center {
+        v.insert(0, Button::new("skip", "Saltar", UiAction::Begin).style("verde"));
+    }
     if !matches!(game.phase, Phase::Tutorial | Phase::Results) {
         v.push(Button::new("again", "Repetir", UiAction::Again).style("azul"));
         v.push(Button::new("menu", "Menú", UiAction::ExitToMenu).style("gris"));
@@ -410,13 +413,13 @@ fn tools(game: &Match) -> Vec<Button> {
     v
 }
 
-fn send_views(screen: Res<State<Screen>>, game: Res<Match>, modal: Res<Modal>, seats: Res<Seats>, views: Res<PhoneViews>, time: Res<Time<Real>>, mut conns: ResMut<Conns>) {
+fn send_views(screen: Res<State<Screen>>, game: Res<Match>, replay: Option<Res<crate::play::replay::Replay>>, modal: Res<Modal>, seats: Res<Seats>, views: Res<PhoneViews>, time: Res<Time<Real>>, mut conns: ResMut<Conns>) {
     let clock = time.elapsed_secs();
     let host = host(&seats);
     for (i, (seat, view)) in seats.0.iter().zip(&views.0).enumerate() {
         let conn = seat.phone.as_ref().and_then(|p| p.conn).and_then(|id| conns.0.get_mut(&id));
         let (Some(c), Some(v)) = (conn, view) else { continue };
-        let tools = if host == Some(i) && modal.is_none() && screen.get().in_game() { tools(&game) } else { vec![] };
+        let tools = if host == Some(i) && modal.is_none() && screen.get().in_game() { tools(&game, replay.as_ref().is_some_and(|r| r.active())) } else { vec![] };
         let now = (v.clone(), tools);
         if c.view.as_ref() == Some(&now) {
             continue;

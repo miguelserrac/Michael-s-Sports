@@ -130,7 +130,7 @@ pub fn play(mut commands: Commands, mut court: Court, mut b: ResMut<Bowl>, mut p
                     if b.up[pin.0] && (p - at).length() < 0.32 && at.y < p.y + 0.3 {
                         b.up[pin.0] = false;
                         pin.1 = 0.01;
-                        sfx(&mut commands, Sfx::Bonk);
+                        sfx(&mut commands, Sfx::Pins(0));
                     }
                 }
             }
