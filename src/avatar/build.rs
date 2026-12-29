@@ -258,6 +258,23 @@ fn head_geo(s: &AvatarSpec) -> Geo {
     g
 }
 
+/// Casco: por encima de su borde, el pelo se queda dentro y los complementos se quitan.
+pub fn under_helmet(kit: &mut Kit, s: &AvatarSpec) -> Handle<Mesh> {
+    let bare = AvatarSpec { hat: if matches!(s.hat, 4 | 7) { s.hat } else { 0 }, ..s.clone() };
+    let key = [s.skin, s.hair, s.hair_color, s.nose, bare.hat, s.outfit, u8::from(s.detail == 3)].iter().fold(usize::from(s.is_michael()), |k, x| k << 8 | *x as usize);
+    kit.cached_kind("cabeza con casco", key, || {
+        let mut g = head_geo(&bare);
+        g.nudge(|p| {
+            // El borde baja por la nuca y sube en la frente.
+            let rim = 0.045 + 0.10 * smooth(-0.12, 0.14, p.z);
+            let k = (p / HEAD).length();
+            let inside = p * (1.045 / k).min(1.0);
+            p.lerp(inside, smooth(rim - 0.05, rim + 0.02, p.y))
+        });
+        g
+    })
+}
+
 /// Crea la jerarquía de entidades del avatar. `mirrored` lo prepara para dibujarse
 /// boca abajo como reflejo en el suelo brillante.
 pub fn spawn(kit: &mut Kit, spec: &AvatarSpec, at: Transform, mirrored: bool) -> Entity {

@@ -20,14 +20,19 @@ pub mod stances;
 
 pub use anim::{Action, Anim, AvatarAnim, AvatarParts, Limb, Target};
 pub use face::Expr;
+pub use rig::TORSO;
 pub use spec::{AvatarLibrary, AvatarSpec, Field};
 
 use bevy::prelude::*;
 
 pub struct AvatarPlugin;
 
+/// Los avatares ya están en su postura de este fotograma.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Animated;
+
 impl Plugin for AvatarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, (anim::animate_avatars, face::wear).chain().before(TransformSystems::Propagate));
+        app.add_systems(PostUpdate, (anim::animate_avatars, face::wear).chain().in_set(Animated).before(TransformSystems::Propagate));
     }
 }

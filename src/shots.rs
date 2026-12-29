@@ -188,6 +188,7 @@ fn avatars(s: &mut Studio) {
             .collect()
     });
     crate::avatar::sheet::sheets(s);
+    crate::gear::sheets(s);
 }
 
 #[test]
@@ -422,6 +423,17 @@ fn menus(s: &mut Studio) {
             if screen == Screen::PadTest || screen == Screen::Room {
                 waving(s);
             }
+            s.snap(&name);
+        }
+    }
+    // Una pantalla que sale y otra que entra, en tres instantes.
+    for k in 0..3 {
+        let name = format!("menu-change{k}");
+        if s.wants(&name) {
+            s.act(UiAction::Goto(Screen::Room));
+            s.run(1.5);
+            s.app.world_mut().write_message(Activate(UiAction::Goto(Screen::Sports)));
+            s.run(0.1 + 0.1 * k as f32);
             s.snap(&name);
         }
     }

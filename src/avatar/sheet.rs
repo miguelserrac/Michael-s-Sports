@@ -22,10 +22,7 @@ pub enum Reel {
     Run(Anim, f32, f32),
 }
 
-/// Adorno de cada figura: material en la mano, vehículo…
-pub type Dress = fn(&mut Kit, Entity, usize) -> Vec<Entity>;
-
-pub fn strip(s: &mut Studio, name: &str, reel: Reel, dress: Dress) {
+pub fn strip(s: &mut Studio, name: &str, reel: Reel) {
     let (eye, look) = (Vec3::new(0.0, 3.4, 26.0), Vec3::new(0.0, 2.02, 0.0));
     s.stage(name, eye, look, 0.168, move |kit| {
         let mut v = vec![];
@@ -56,7 +53,8 @@ pub fn strip(s: &mut Studio, name: &str, reel: Reel, dress: Dress) {
                 };
                 kit.commands.entity(e).insert(a);
                 v.push(e);
-                v.extend(dress(kit, e, i));
+                let (anim, action) = match reel { Reel::Act(h, a) => (h, Some(a)), Reel::Loop(h, _) | Reel::Run(h, ..) => (h, None) };
+                v.extend(crate::gear::dressed(kit, e, i, anim, action));
             }
         }
         v
@@ -66,7 +64,6 @@ pub fn strip(s: &mut Studio, name: &str, reel: Reel, dress: Dress) {
 pub fn sheets(s: &mut Studio) {
     use Action::*;
     use Side::*;
-    let bare: Dress = |_, _, _| vec![];
     for (name, a) in [
         ("bowl", Bowl), ("forehand", Forehand), ("backhand", Backhand), ("volley-r", Volley(Right)), ("volley-l", Volley(Left)), ("serve", Serve), ("smash", Smash), ("table-fore", PaddleForehand),
         ("table-back", PaddleBackhand), ("table-serve", PaddleServe), ("bow", Loose), ("cut-0", Cut(0)), ("cut-2", Cut(2)), ("cut-4", Cut(4)), ("cut-6", Cut(6)), ("cut-7", Cut(7)), ("stagger", Stagger),
@@ -75,7 +72,7 @@ pub fn sheets(s: &mut Studio) {
         ("dodge", Dodge(Right)), ("duck", Duck), ("hurt", Hurt(Right)), ("knockdown", Knockdown), ("getup", GetUp), ("paddle", Paddle(Right)), ("hop", BoardJump), ("trick-0", Trick(0)),
         ("trick-1", Trick(1)), ("trick-2", Trick(2)), ("trick-3", Trick(3)), ("wipeout", Wipeout), ("flare", Flare), ("five", HighFive), ("shake", Congratulate), ("bowing", Bow), ("pickup", PickUp),
     ] {
-        strip(s, &format!("pose-{name}"), Reel::Act(a.home(), a), bare);
+        strip(s, &format!("pose-{name}"), Reel::Act(a.home(), a));
     }
     for (name, a, secs) in [
         ("cheer", Anim::Cheer, 1.2), ("pump", Anim::FistPump, 1.1), ("twirl", Anim::Twirl, 2.0), ("flex", Anim::Flex, 2.3), ("party", Anim::Party, 1.0), ("sad", Anim::Sad, 3.0), ("facepalm", Anim::FacePalm, 2.0),
@@ -84,9 +81,9 @@ pub fn sheets(s: &mut Studio) {
         ("scooter", Anim::WaterScooter, 1.0), ("bike", Anim::Bike, 0.87), ("bike-up", Anim::BikeStand, 0.87), ("fall", Anim::Freefall, 1.0), ("canopy", Anim::Canopy, 2.8), ("pilot", Anim::Pilot, 1.0),
         ("float", Anim::Float, 1.4),
     ] {
-        strip(s, &format!("pose-{name}"), Reel::Loop(a, secs), bare);
+        strip(s, &format!("pose-{name}"), Reel::Loop(a, secs));
     }
     for (name, a, x, z) in [("walk", Anim::Idle, 0.0, 1.3), ("run", Anim::Idle, 0.0, 5.0), ("side", Anim::TennisReady, 2.5, 0.0), ("back", Anim::BoxGuard, 0.0, -1.5)] {
-        strip(s, &format!("pose-{name}"), Reel::Run(a, x, z), bare);
+        strip(s, &format!("pose-{name}"), Reel::Run(a, x, z));
     }
 }
