@@ -9,7 +9,7 @@ use bevy::ecs::component::Mutable;
 use bevy::prelude::*;
 use bevy::text::LineHeight;
 
-use super::nav::{Focusable, Glint, ModalRoot, Spring};
+use super::nav::{Beat, Focusable, Glint, ModalRoot, Spring};
 use super::world::WorldLabel;
 
 /// Sustituye el árbol `old` por `new`, recién creado, tocando lo menos posible. `new` desaparece.
@@ -95,7 +95,7 @@ fn retouch(world: &mut World, old: Entity, new: Entity) {
             (n.left, n.top) = (left, top);
         }
     }
-    equal!(Node, BackgroundColor, BorderColor, BorderGradient, BoxShadow, TextColor, TextFont, TextShadow, LineHeight, ZIndex, WorldLabel);
+    equal!(Node, BackgroundColor, BorderColor, BorderGradient, BoxShadow, TextColor, TextFont, TextShadow, LineHeight, ZIndex, WorldLabel, Beat);
     copy::<TextLayout>(world, old, new, |a, b| a.justify == b.justify && a.linebreak == b.linebreak);
     copy::<Text>(world, old, new, |a, b| a.0 == b.0);
     copy::<ImageNode>(world, old, new, |a, b| a.image == b.image && a.rect == b.rect && a.color == b.color);

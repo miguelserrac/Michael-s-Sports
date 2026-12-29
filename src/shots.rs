@@ -209,7 +209,40 @@ fn shots() {
     posters(&mut s);
     menus(&mut s);
     views(&mut s);
+    pieces(&mut s);
     activities(&mut s);
+}
+
+/// `hud-0` a `hud-2`: las piezas del marcador; `hud-split-2` a `-4`, con la pantalla partida.
+fn pieces(s: &mut Studio) {
+    let sets = [("hud-0", 8, 0), ("hud-1", 4, 0), ("hud-2", 5, 0), ("hud-split-2", 4, 2), ("hud-split-3", 8, 3), ("hud-split-4", 8, 4)];
+    for (k, (name, players, split)) in sets.into_iter().enumerate() {
+        if !s.wants(name) {
+            continue;
+        }
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::TenFrames);
+        s.app.world_mut().resource_mut::<Lobby>().players = players;
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        s.run(4.5);
+        s.app
+            .world_mut()
+            .run_system_once(move |mut cams: crate::play::Cameras, mut hud: ResMut<crate::play::hud::Hud>| {
+                let people: Vec<usize> = (0..split).collect();
+                if split > 1 {
+                    cams.split(&people);
+                    for i in cams.owners() {
+                        cams.rig(i).cut_to(Vec3::new(i as f32 - 1.5, 2.2, 5.0), Vec3::new(0.0, 1.0, 0.0), 0.8);
+                    }
+                }
+                crate::play::hud::samples(&mut hud, k.min(3), &people);
+            })
+            .unwrap();
+        s.run(0.8);
+        s.snap(name);
+        s.act(UiAction::ExitToMenu);
+        s.run(0.3);
+    }
 }
 
 /// `views-2`, `views-3` y `views-4`: la pantalla dividida, con la escena de la primera actividad.

@@ -266,6 +266,34 @@ pub fn stroked_in(p: &mut Ui, text: &str, s: Stroke, max_width: Option<f32>) {
     });
 }
 
+/// Icono del fotomatón (`Photos::icon`) teñido de un color.
+pub fn glyph(p: &mut Ui, s: f32, image: Handle<Image>, color: Color) {
+    p.spawn((Node { width: px(s), height: px(s), flex_shrink: 0.0, ..default() }, ImageNode { color, ..ImageNode::new(image) }));
+}
+
+/// Lo que ocupa a lo ancho, más o menos, un texto en la letra gruesa.
+pub fn breadth(text: &str, size: f32) -> f32 {
+    text.chars().map(|c| match c {
+        'i' | 'l' | 'j' | '.' | ',' | ':' | ' ' | '\'' | '!' | '1' | 'í' => 0.32,
+        'm' | 'w' | 'M' | 'W' => 0.86,
+        c if c.is_uppercase() => 0.68,
+        _ => 0.56,
+    }).sum::<f32>() * size
+}
+
+/// Hace que un texto quepa en `w`: primero encoge la letra hasta 20 y, si no basta, lo acorta.
+pub fn fit(text: &str, w: f32, size: f32) -> (String, f32) {
+    let size = (size * (w / breadth(text, size)).min(1.0)).max(size.min(20.0));
+    if breadth(text, size) <= w + 1.0 {
+        return (text.into(), size);
+    }
+    let mut t: String = text.into();
+    while t.chars().count() > 1 && breadth(&t, size) + size * 0.7 > w {
+        t.pop();
+    }
+    (t.trim_end().to_string() + "…", size)
+}
+
 /// Ficha pequeña con un dato: jugadores, minutos, ronda…
 pub fn chip(p: &mut Ui, text: impl Into<String>, size: f32, back: Color, ink: Color) {
     p.spawn((

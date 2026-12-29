@@ -81,6 +81,18 @@ impl Spring {
     }
 }
 
+/// Pieza que late cuando cambia lo que enseña: un marcador, un combo… Necesita su `Spring`.
+#[derive(Component, Clone, PartialEq)]
+pub struct Beat(pub String);
+
+pub fn beats(mut q: Query<(Ref<Beat>, &mut Spring), Changed<Beat>>) {
+    for (b, mut s) in &mut q {
+        if !b.is_added() {
+            s.velocity += 4.5;
+        }
+    }
+}
+
 /// Lo que tarda el destello en cruzar una pieza.
 const FLASH: f32 = 0.55;
 

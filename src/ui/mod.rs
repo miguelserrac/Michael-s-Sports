@@ -5,6 +5,7 @@
 //! que ya había: ni un panel se borra por un cambio de datos.
 
 mod corner;
+pub mod icons;
 mod morph;
 pub mod nav;
 mod overlays;
@@ -129,6 +130,7 @@ impl Plugin for UiPlugin {
                     draw_overlay,
                     corner::draw,
                     nav::glints,
+                    nav::beats,
                     nav::springs,
                 )
                     .chain()

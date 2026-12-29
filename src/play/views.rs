@@ -41,6 +41,11 @@ impl Views {
         self.rigs.len()
     }
 
+    /// ¿Tiene este jugador su propia vista?
+    pub fn owns(&self, player: usize) -> bool {
+        self.rigs.iter().take(4).any(|r| r.0 == player)
+    }
+
     /// Trozo del lienzo (1280×720) de una persona.
     pub fn rect(&self, player: usize) -> Rect {
         let k = self.rigs.iter().position(|r| r.0 == player);
@@ -118,7 +123,7 @@ pub struct ViewCamera(pub usize);
 #[derive(Component)]
 struct Glass;
 
-/// Marcos y nombres entre las vistas.
+/// Marcos entre las vistas.
 #[derive(Component)]
 struct Frames;
 
@@ -132,7 +137,6 @@ pub fn plugin(app: &mut App) {
 fn arrange(
     mut commands: Commands,
     views: Res<Views>,
-    session: Option<Res<Session>>,
     main: Single<(Entity, &RenderTargetOf, &mut Camera), With<MainCamera>>,
     old: Query<Entity, Or<(With<ViewCamera>, With<Glass>, With<Frames>)>>,
     mut shown: Local<Vec<usize>>,
@@ -163,22 +167,14 @@ fn arrange(
         copy.insert((ViewCamera(k), Camera { order: 1 + k as isize, clear_color, ..default() }));
     }
     commands.spawn((Glass, IsDefaultUiCamera, Camera2d, Camera { order: 20, clear_color: ClearColorConfig::None, ..default() }, Msaa::Off, target.clone()));
-    let names: Vec<(usize, String)> = want.iter().map(|i| (*i, session.as_ref().filter(|s| *i < s.len()).map_or(String::new(), |s| s.name(*i).into()))).collect();
+    // El nombre de cada uno va en su tarjeta (`hud`).
     let frames = canvas(&mut commands, 1, |p| {
         let bar = |p: &mut Ui, x: f32, y: f32, w: f32, h: f32| {
             p.spawn((Node { border_radius: BorderRadius::MAX, ..at(x, y, w, h) }, BackgroundColor(Color::WHITE), BoxShadow::new(alpha(NIGHT, 0.35), px(0.0), px(0.0), px(1.0), px(8.0))));
         };
         bar(p, CANVAS.x / 2.0 - 3.0, -20.0, 6.0, CANVAS.y + 40.0);
-        if names.len() > 2 {
+        if want.len() > 2 {
             bar(p, -20.0, CANVAS.y / 2.0 - 3.0, CANVAS.x + 40.0, 6.0);
-        }
-        for ((i, name), r) in names.iter().zip(panes(names.len())) {
-            p.spawn((
-                Node { border: UiRect::all(px(3.0)), border_radius: BorderRadius::MAX, padding: UiRect::horizontal(px(16.0)), ..centered(Node { width: auto(), ..at(r.min.x + 14.0, r.max.y - 50.0, 0.0, 38.0) }) },
-                jelly(PLAYER_COLORS[*i]),
-                BorderColor::all(Color::WHITE),
-            ))
-            .with_children(|p| stroked(p, name, Stroke::light(22.0, darken(PLAYER_COLORS[*i], 0.5))));
         }
     });
     commands.entity(frames).insert(Frames);
