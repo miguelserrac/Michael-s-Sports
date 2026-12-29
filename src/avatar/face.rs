@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 
+use super::anim::AvatarParts;
 use super::build::HEAD;
 use super::rig::Bones;
 use super::spec::*;
@@ -23,6 +25,45 @@ pub fn uv(p: Vec3) -> Vec2 {
     Vec2::new(0.5 + 0.5 * turn.clamp(-1.0, 1.0), 0.5 - 0.5 * (p.y / HEAD.y).clamp(-1.0, 1.0))
 }
 
+/// Gesto de la cara. `Calm` es la de siempre, la que eligió el jugador.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Expr {
+    #[default]
+    Calm,
+    /// Ceño y ojos entornados: apuntar, esperar la bola.
+    Focus,
+    /// Boca abierta y cejas arriba.
+    Joy,
+    /// Dientes apretados: golpes y esfuerzos.
+    Effort,
+    Sad,
+    Surprise,
+}
+
+impl Expr {
+    /// Los rasgos de `s` con este gesto: cejas y boca tienen unas cuantas formas de más, que no se
+    /// pueden elegir, y los ojos se entornan `lid` (de 0 a 1).
+    fn wear(self, s: &AvatarSpec) -> (AvatarSpec, f32) {
+        let mut s = s.clone();
+        // Los ojos risueños están siempre cerrados: con otro gesto, se abren.
+        let mut look = |brows, mouth, lid| {
+            (s.brows, s.mouth) = (brows, mouth);
+            if s.eyes == 3 && self != Expr::Joy {
+                s.eyes = 0;
+            }
+            (s.clone(), lid)
+        };
+        match self {
+            Expr::Calm => (s, 0.0),
+            Expr::Focus => look(10, 10, 0.30),
+            Expr::Joy => look(11, 1, 0.0),
+            Expr::Effort => look(12, 11, 0.42),
+            Expr::Sad => look(13, 12, 0.34),
+            Expr::Surprise => look(14, 4, -0.16),
+        }
+    }
+}
+
 fn v(x: f32, y: f32) -> Vec2 {
     Vec2::new(x, y)
 }
@@ -31,7 +72,7 @@ fn iris(s: &AvatarSpec) -> Color {
     hex(EYE_COLORS[s.eye_color as usize])
 }
 
-fn eye(p: &mut Painter, s: &AvatarSpec, side: f32, open: bool) {
+fn eye(p: &mut Painter, s: &AvatarSpec, side: f32, open: bool, lid: f32) {
     let skin = hex(SKINS[s.skin as usize]);
     let shade = mix(skin, hex(0xa8452f), 0.3);
     // Centro, blanco del ojo e iris.
@@ -43,6 +84,8 @@ fn eye(p: &mut Painter, s: &AvatarSpec, side: f32, open: bool) {
         _ => (v(0.041, 0.046), 0.0365),
     };
     let c = v(side * 0.083, 0.004);
+    // Muy abiertos: el blanco crece y el iris, no.
+    let r = r * (1.0 - lid.min(0.0));
     if !open || s.eyes == 3 {
         // Ojos cerrados al parpadear; los risueños, siempre, en arco hacia arriba.
         let happy = s.eyes == 3;
@@ -94,6 +137,15 @@ fn eye(p: &mut Painter, s: &AvatarSpec, side: f32, open: bool) {
         }
         p.line(&arc(c + v(0.0, 0.012), r + v(0.004, 0.007), 0.09, 0.41), 0.0018, shade);
     }
+    if lid > 0.0 {
+        // Párpado a medio cerrar, con su propia línea de pestañas.
+        let y = c.y + r.y * (1.0 - 2.0 * lid);
+        p.fill_in(c, r * 1.35, mix(skin, hex(0xc8553d), 0.10), |q| (ellipse(q - c, r + Vec2::splat(0.0075))).max(y - 0.10 * (q.x - c.x) * side - q.y));
+        let half = r.x * (1.0 - (1.0 - 2.0 * lid).powi(2)).max(0.1).sqrt() * 1.06;
+        p.line(&[c + v(-half, y - c.y + 0.10 * half * side), c + v(half, y - c.y - 0.10 * half * side)], 0.0055, INK);
+        p.circle(i + v(0.010, 0.013 - 0.030 * lid), look * 0.26, Color::WHITE);
+        return;
+    }
     p.circle(i + v(0.010, 0.013), look * 0.3, Color::WHITE);
     p.circle(i + v(-0.009, -0.012), look * 0.15, Color::WHITE.with_alpha(0.85));
     if s.eyes == 5 {
@@ -109,6 +161,12 @@ fn brows(p: &mut Painter, s: &AvatarSpec) {
         1 => (0.080, 0.080, 0.002, 0.0075),
         2 => (0.068, 0.093, 0.007, 0.009),
         3 => (0.095, 0.070, 0.006, 0.007),
+        // Concentrado, alegre, apretando, triste y sorprendido.
+        10 => (0.056, 0.078, 0.006, 0.0085),
+        11 => (0.092, 0.084, 0.016, 0.007),
+        12 => (0.050, 0.088, 0.004, 0.0095),
+        13 => (0.096, 0.064, 0.004, 0.0075),
+        14 => (0.102, 0.094, 0.015, 0.0065),
         _ => (0.082, 0.076, 0.011, 0.0125),
     };
     let w = if s.is_girl() { w * 0.8 } else { w };
@@ -150,6 +208,26 @@ fn mouth(p: &mut Painter, s: &AvatarSpec) {
             p.ellipse(v(0.0, -0.113), v(0.018, 0.025), hex(0x5c1523));
             p.ellipse(v(0.0, -0.126), v(0.012, 0.009), hex(0xf2747f));
         }
+        10 => {
+            // Labios apretados, un poco de lado.
+            p.line(&[v(-0.034, -0.103), v(-0.010, -0.099), v(0.018, -0.100), v(0.036, -0.096)], 0.0058, lip);
+            p.line(&arc(v(0.0, -0.128), v(0.018, 0.005), -0.05, -0.45), 0.0025, lip.with_alpha(0.45));
+        }
+        11 => {
+            let c = v(0.0, -0.106);
+            let bar = move |q: Vec2| ellipse(q - c, v(0.060, 0.025));
+            p.fill_in(c, v(0.075, 0.04), INK, move |q| bar(q) - 0.006);
+            p.fill_in(c, v(0.07, 0.035), hex(0xfffdf6), bar);
+            p.line(&[c + v(-0.055, 0.0), c + v(0.055, 0.0)], 0.0016, hex(0xb9aeb4));
+            for k in -2..=2 {
+                let x = k as f32 * 0.021;
+                p.line(&[c + v(x, -0.019), c + v(x, 0.019)], 0.0014, hex(0xb9aeb4));
+            }
+        }
+        12 => {
+            p.line(&arc(v(0.0, -0.128), v(0.044, 0.026), 0.06, 0.44), 0.0060, lip);
+            p.line(&arc(v(0.0, -0.140), v(0.018, 0.006), 0.05, 0.45), 0.0025, lip.with_alpha(0.45));
+        }
         _ => {
             let c = v(0.0, -0.090);
             bowl(p, c, v(0.066, 0.042), INK);
@@ -179,7 +257,7 @@ fn detail(p: &mut Painter, s: &AvatarSpec) {
         }
     }
     // Hueco para la boca, más grande si está abierta.
-    let (up, down) = match s.mouth { 1 => (0.012, 0.074), 5 => (0.012, 0.054), 4 => (0.036, 0.040), _ => (0.012, 0.030) };
+    let (up, down) = match s.mouth { 1 => (0.012, 0.074), 5 => (0.012, 0.054), 11 => (0.016, 0.048), 12 => (0.012, 0.056), 4 => (0.036, 0.040), _ => (0.012, 0.030) };
     let lips = move |q: Vec2| {
         let c = v(0.0, if s.mouth == 4 { -0.112 } else { -0.090 });
         ellipse(q - c, v(if s.mouth == 4 { 0.034 } else { 0.072 }, if q.y > c.y { up } else { down }))
@@ -213,7 +291,8 @@ fn rect(p: Vec2, half: Vec2) -> f32 {
 }
 
 /// Pinta la cara con los ojos abiertos y cerrados.
-fn paint(s: &AvatarSpec, side: usize) -> [Painter; 2] {
+fn paint(s: &AvatarSpec, expr: Expr, side: usize) -> [Painter; 2] {
+    let (s, lid) = &expr.wear(s);
     let mut base = Painter::sized(side, HALF, hex(SKINS[s.skin as usize]));
     // Rubor en las mejillas y nariz, y una sombra suave bajo los ojos y la barbilla.
     base.tint(|q| {
@@ -228,7 +307,7 @@ fn paint(s: &AvatarSpec, side: usize) -> [Painter; 2] {
     [true, false].map(|open| {
         let mut p = base.clone();
         for sx in [-1.0, 1.0] {
-            eye(&mut p, s, sx, open);
+            eye(&mut p, s, sx, open, *lid);
         }
         p
     })
@@ -237,10 +316,14 @@ fn paint(s: &AvatarSpec, side: usize) -> [Painter; 2] {
 /// Materiales de una cara: ojos abiertos y cerrados.
 pub type Blink = [Handle<Surface>; 2];
 
+type Key = ([u8; 8], bool, Expr);
+
 /// Caras ya pintadas y mallas ya cosidas: los mismos rasgos comparten material y malla.
 #[derive(Resource)]
 pub struct FaceCache {
-    paint: HashMap<([u8; 8], bool), Blink>,
+    paint: HashMap<Key, Blink>,
+    /// Gestos que se están pintando en segundo plano.
+    jobs: Vec<(Key, Task<[Image; 2]>)>,
     /// Un cuerpo depende del sexo, la piel y la ropa; una cabeza, de lo demás.
     bodies: HashMap<([u8; 4], bool), Handle<Mesh>>,
     heads: HashMap<([u8; 7], bool), Handle<Mesh>>,
@@ -253,7 +336,7 @@ impl FromWorld for FaceCache {
     fn from_world(world: &mut World) -> Self {
         let mut poses = world.resource_mut::<Assets<SkinnedMeshInverseBindposes>>();
         let binds = [false, true].map(|girl| poses.add(Bones::new(girl).at.map(|t| t.to_matrix().inverse()).to_vec()));
-        Self { paint: default(), bodies: default(), heads: default(), skull: None, binds }
+        Self { paint: default(), jobs: default(), bodies: default(), heads: default(), skull: None, binds }
     }
 }
 
@@ -278,20 +361,75 @@ pub(super) fn meshes(kit: &mut Kit, s: &AvatarSpec, body: impl FnOnce() -> Mesh,
 /// Tope de caras y cuerpos en memoria; quien ya use uno lo conserva aunque se olvide aquí.
 const KEEP: usize = 200;
 
+fn key(s: &AvatarSpec, mirrored: bool, expr: Expr) -> Key {
+    ([s.skin, s.hair_color, s.eyes, s.brows, s.mouth, s.eye_color, s.detail, s.body], mirrored, expr)
+}
+
 pub fn materials(kit: &mut Kit, s: &AvatarSpec, mirrored: bool) -> Blink {
-    let key = ([s.skin, s.hair_color, s.eyes, s.brows, s.mouth, s.eye_color, s.detail, s.body], mirrored);
+    let key = key(s, mirrored, Expr::Calm);
     if let Some(m) = kit.faces.paint.get(&key) {
         return m.clone();
     }
     if kit.faces.paint.len() >= KEEP {
         kit.faces.paint.clear();
     }
-    let made = paint(s, if mirrored { 128 } else { 512 }).map(|p| {
+    let made = paint(s, Expr::Calm, if mirrored { 128 } else { 512 }).map(|p| {
         let image = kit.images.add(p.image());
         kit.surfaces.add(kit.mats.painted(image, mirrored))
     });
     kit.faces.paint.insert(key, made.clone());
     made
+}
+
+/// Pone a cada uno la cara que toca. Los gestos se pintan fuera del hilo del juego la primera vez
+/// que alguien los necesita; mientras tanto, se queda con la que tenía.
+pub fn wear(mut kit: Kit, mut avatars: Query<&mut AvatarParts>, mut skulls: Query<&mut MeshMaterial3d<Surface>>) {
+    let mut done = vec![];
+    kit.faces.jobs.retain_mut(|(key, task)| match block_on(poll_once(task)) {
+        Some(images) => {
+            done.push((*key, images));
+            false
+        }
+        None => true,
+    });
+    for (key, images) in done {
+        let made = images.map(|i| {
+            let image = kit.images.add(i);
+            kit.surfaces.add(kit.mats.painted(image, false))
+        });
+        kit.faces.paint.insert(key, made);
+    }
+    for mut parts in &mut avatars {
+        let face = &parts.face;
+        if face.wanted == face.shown {
+            continue;
+        }
+        let (expr, open) = face.wanted;
+        let blink = if expr == Expr::Calm || face.mirrored {
+            face.blink.clone()
+        } else {
+            let key = key(&face.spec, false, expr);
+            let Some(b) = kit.faces.paint.get(&key) else {
+                if !kit.faces.jobs.iter().any(|j| j.0 == key) {
+                    let spec = face.spec.clone();
+                    kit.faces.jobs.push((key, AsyncComputeTaskPool::get().spawn(async move { paint(&spec, expr, 384).map(|p| p.image()) })));
+                }
+                // Mientras, al menos, parpadea.
+                if face.shown.0 == Expr::Calm
+                    && let Ok(mut m) = skulls.get_mut(face.skull)
+                {
+                    m.set_if_neq(MeshMaterial3d(face.blink[usize::from(!open)].clone()));
+                }
+                continue;
+            };
+            b.clone()
+        };
+        if let Ok(mut m) = skulls.get_mut(face.skull) {
+            m.0 = blink[usize::from(!open)].clone();
+        }
+        let wanted = face.wanted;
+        parts.face.shown = wanted;
+    }
 }
 
 #[cfg(test)]
@@ -304,11 +442,27 @@ mod tests {
             for i in 0..f.count() {
                 let mut s = AvatarSpec::default();
                 *s.field_mut(f) = i as u8;
-                let [open, closed] = paint(&s, 96);
+                let [open, closed] = paint(&s, Expr::Calm, 96);
                 let differs = |a: &Painter, b: &Painter| a.pixels().iter().zip(b.pixels()).filter(|(x, y)| x.distance(**y) > 0.1).count();
                 assert!(differs(&open, &Painter::new(96, hex(SKINS[s.skin as usize]))) > 150, "{f:?}={i} sin rasgos");
                 // Los ojos risueños ya están cerrados.
                 assert_eq!(differs(&open, &closed) > 40, s.eyes != 3, "{f:?}={i} no parpadea");
+            }
+        }
+    }
+
+    /// Cada gesto se distingue de los demás, sea cual sea la cara.
+    #[test]
+    fn expressions_read_apart() {
+        let all = [Expr::Calm, Expr::Focus, Expr::Joy, Expr::Effort, Expr::Sad, Expr::Surprise];
+        for eyes in [0, 3, 4] {
+            let s = AvatarSpec { eyes, mouth: 0, ..default() };
+            let faces = all.map(|e| paint(&s, e, 96));
+            for i in 0..all.len() {
+                for j in 0..i {
+                    let n = faces[i][0].pixels().iter().zip(faces[j][0].pixels()).filter(|(x, y)| x.distance(**y) > 0.1).count();
+                    assert!(n > 60, "{:?} y {:?} se confunden: {n}", all[i], all[j]);
+                }
             }
         }
     }

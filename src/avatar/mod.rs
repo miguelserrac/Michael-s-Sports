@@ -1,15 +1,25 @@
 //! Avatares propios del juego: datos (`spec`), montaje (`build`), cuerpo y ropa (`body`),
-//! peinados (`hair`), huesos (`rig`), cara pintada (`face`) y animación (`anim`).
+//! peinados (`hair`), huesos (`rig`) y cara pintada (`face`).
+//!
+//! La animación tiene cinco capas: posturas y su cinemática (`pose`), posturas de base (`stances`),
+//! golpes (`moves`), zancadas (`gait`) y lo que lo junta todo y usa el resto del juego (`anim`).
 
 pub mod anim;
 mod body;
 pub mod build;
 pub mod face;
+mod gait;
 mod hair;
+mod moves;
+pub mod pose;
 pub mod rig;
+#[cfg(test)]
+pub mod sheet;
 pub mod spec;
+pub mod stances;
 
-pub use anim::{Anim, AvatarAnim};
+pub use anim::{Action, Anim, AvatarAnim, AvatarParts, Limb, Target};
+pub use face::Expr;
 pub use spec::{AvatarLibrary, AvatarSpec, Field};
 
 use bevy::prelude::*;
@@ -18,6 +28,6 @@ pub struct AvatarPlugin;
 
 impl Plugin for AvatarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, anim::animate_avatars.before(TransformSystems::Propagate));
+        app.add_systems(PostUpdate, (anim::animate_avatars, face::wear).chain().before(TransformSystems::Propagate));
     }
 }

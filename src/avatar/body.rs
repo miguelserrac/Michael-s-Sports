@@ -936,19 +936,24 @@ impl Tailor {
             let mut g = Geo::new();
             g.tex(if s.is_michael() { Tex::Cloth } else { Tex::Skin });
             loft(&mut g, 14, 2, &list, |_| 0.0, hand);
+            let (mut fingers, mut thumb) = (Geo::new(), Geo::new());
+            fingers.tex(if s.is_michael() { Tex::Cloth } else { Tex::Skin });
+            thumb.tex(if s.is_michael() { Tex::Cloth } else { Tex::Skin });
             for f in 0..4 {
                 let z = (f as f32 - 1.5) * 0.0205 * big;
                 let len = 0.046 - 0.0055 * (f as f32 - 1.6).abs();
                 let base = Vec3::new(0.0, -0.500, z);
                 let bend = Vec3::new(-side, 0.0, 0.0);
-                finger(&mut g, &[base, base + Vec3::new(0.0, -len * 0.62, z * 0.05) + bend * 0.004, base + Vec3::new(0.0, -len * 1.05, z * 0.09) + bend * 0.014], 0.0128 * big, hand);
+                finger(&mut fingers, &[base, base + Vec3::new(0.0, -len * 0.62, z * 0.05) + bend * 0.004, base + Vec3::new(0.0, -len * 1.05, z * 0.09) + bend * 0.014], 0.0128 * big, hand);
             }
             let root = Vec3::new(-side * 0.004, -0.440, 0.022 * big);
-            finger(&mut g, &[root, root + Vec3::new(-side * 0.004, -0.024, 0.026 * big), root + Vec3::new(-side * 0.010, -0.052, 0.034 * big)], 0.0152 * big, hand);
+            finger(&mut thumb, &[root, root + Vec3::new(-side * 0.004, -0.024, 0.026 * big), root + Vec3::new(-side * 0.010, -0.052, 0.034 * big)], 0.0152 * big, hand);
             if s.is_michael() {
                 g.lathe(Vec3::NEG_Y * 0.432, &[(0.030, 0.0), (0.036, 0.004), (0.036, 0.012), (0.030, 0.016)], 16, WHITE);
             }
             self.rig.sew(Part::Arm(i), &g, at);
+            self.rig.sew(Part::Finger(i), &fingers, at);
+            self.rig.sew(Part::Thumb(i), &thumb, at);
         }
     }
 
@@ -1073,9 +1078,9 @@ pub fn cord(g: &mut Geo, pts: &[Vec3], r: impl Fn(f32) -> f32, c: Color) {
 fn finger(g: &mut Geo, p: &[Vec3; 3], r: f32, c: Color) {
     let at = |t: f32| p[0] * (1.0 - t) * (1.0 - t) + p[1] * 2.0 * t * (1.0 - t) + p[2] * t * t;
     let q = Quat::from_rotation_arc(Vec3::Y, (p[2] - p[0]).normalize());
-    // Cuatro filas de caña y tres de yema.
-    let rows = [(0.0, 1.0), (0.35, 1.0), (0.7, 0.95), (1.0, 0.86), (1.0, 0.62), (1.0, 0.0)];
-    let rise = [0.0, 0.0, 0.0, 0.0, 0.58, 0.86];
+    // Filas de caña, para que se doble, y tres de yema.
+    let rows = [(0.0, 1.0), (0.2, 1.0), (0.4, 1.0), (0.55, 0.97), (0.7, 0.95), (0.85, 0.9), (1.0, 0.86), (1.0, 0.62), (1.0, 0.0)];
+    let rise = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.58, 0.86];
     g.surface(8, rows.len() - 1, true, |u, v| {
         let k = (v * (rows.len() - 1) as f32).round() as usize;
         let a = -u * TAU;
@@ -1127,7 +1132,7 @@ mod tests {
                     let rig = sew(&AvatarSpec { body, outfit, cut, ..default() });
                     rig.checked();
                     let n = rig.vertex_count();
-                    assert!((4_000..13_000).contains(&n), "{body} {outfit} {cut}: {n} vértices");
+                    assert!((4_000..14_000).contains(&n), "{body} {outfit} {cut}: {n} vértices");
                 }
             }
         }
