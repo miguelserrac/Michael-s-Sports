@@ -23,7 +23,7 @@
 pub mod ai;
 pub mod crowd;
 mod doubles;
-mod drills;
+pub mod drills;
 mod machine;
 pub mod physics;
 pub mod rally;

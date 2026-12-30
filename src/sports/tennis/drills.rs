@@ -105,9 +105,15 @@ fn waiting(i: usize) -> Anim {
     [Anim::Idle, Anim::Hips, Anim::ArmsCrossed][i % 3]
 }
 
-/// La máquina: un carro turquesa con su tolva llena de bolas y un cañón que recula.
 fn launcher(kit: &mut Kit, kids: &mut Vec<Entity>) {
-    let base = Vec3::new(MOUTH.x, 0.0, MOUTH.z - 0.55);
+    let [body, gun] = cart(kit);
+    kit.commands.entity(body).insert(Transform::from_xyz(MOUTH.x, 0.0, MOUTH.z - 0.55));
+    kit.commands.entity(gun).insert((Transform::from_translation(MOUTH - Vec3::Z * 0.4), Bit::Barrel));
+    kids.extend([body, gun]);
+}
+
+/// La máquina: un carro turquesa con su tolva llena de bolas, y su cañón aparte para que recule.
+pub fn cart(kit: &mut Kit) -> [Entity; 2] {
     let body = kit.cached("máquina de bolas", || {
         let v = Vec3::new;
         let mut g = Geo::new();
@@ -136,8 +142,7 @@ fn launcher(kit: &mut Kit, kids: &mut Vec<Entity>) {
         g
     });
     let toy = kit.mats.toy.clone();
-    kids.push(kit.commands.spawn((Mesh3d(body), MeshMaterial3d(toy.clone()), Transform::from_translation(base))).id());
-    kids.push(kit.commands.spawn((Mesh3d(gun), MeshMaterial3d(toy), Transform::from_translation(MOUTH - Vec3::Z * 0.4), Bit::Barrel)).id());
+    [body, gun].map(|m| kit.commands.spawn((Mesh3d(m), MeshMaterial3d(toy.clone()), Transform::default())).id())
 }
 
 /// La zona encendida: tres anillos en el suelo, de radio uno.
