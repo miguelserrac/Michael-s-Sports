@@ -533,6 +533,9 @@ impl AvatarAnim {
             }
             _ => (b.top * 0.8 * (1.0 - lead / natural).max(0.0), false),
         };
+        // Con el tiempo justo se recorre menos arco: ni la raqueta vuela ni frena en seco tras el impacto.
+        let least = b.hit - (b.hit - b.top) * lead / b.down * 1.4;
+        let (from, quick) = if least > from.max(b.top) { (least, true) } else { (from, quick) };
         if matches!(action, Action::GetUp) && matches!(self.anim, Anim::Down | Anim::Float) {
             self.anim = self.before;
         }
