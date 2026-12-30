@@ -11,7 +11,7 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 | 3. Primeros deportes | Bolos (3 actividades), Tenis y Tiro con arco | Hecha |
 | 4. Resto | Raqueta y combate · Campo · Equipo · Agua · Ruta y aire | Hecha |
 | 5. Extras | Entrenamiento, test de forma, insignias, público | Hecha |
-| 6. Auditoría | Código, capturas, jugabilidad, reconexión; corregir y repetir | En marcha: código, terminada; conexión, aspecto y jugabilidad, a medias |
+| 6. Auditoría | Código, capturas, jugabilidad, reconexión; corregir y repetir | En marcha: código y conexión, terminadas; aspecto y jugabilidad, a medias |
 
 ## Hecho
 
@@ -36,10 +36,15 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 
 ## Pendiente
 
-- Terminar las auditorías de conexión, aspecto y jugabilidad.
+- Terminar las auditorías de aspecto y jugabilidad.
+- Con el modo «Solo táctil» (HTTP) el navegador no deja mantener la pantalla encendida: puede apagarse entre turnos.
 - Sin medir en una gráfica de verdad: los 60 FPS a 1080p.
 - Sin escuchar: los sonidos, que solo tienen tests numéricos.
 - Sin probar en móviles reales ni, jugando, en Windows: los umbrales de los gestos salen de trazas sintéticas.
+
+## Pruebas del mando con navegador
+
+En `tests/mando/`, con el servidor de verdad: `prueba.js ws|sse|rescate` (una partida por cada camino), `caminos.js` (cortes, bloqueo, vuelta), `mandos.js` (los gestos), `vistas.js <carpeta>` (cada pantalla a seis tamaños) y `recorrido.js` (a mano: las 24 actividades reales). Las cuatro primeras corren en Actions.
 
 ## Decisiones
 
