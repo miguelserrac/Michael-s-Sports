@@ -19,7 +19,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Map, Piece};
 use crate::play::race::{Pass, clock};
 use crate::play::replay::Recorded;
-use crate::play::views::Cameras;
+use crate::play::views::{Cameras, slot};
 use crate::play::wake::{self, Shape, Spray, Wake};
 use crate::play::{Actor, Court, Match, crowd, fx};
 use crate::progress::Progress;
@@ -246,7 +246,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 court.buzz(i, if s.perfect { Haptic::Good } else { Haptic::Hit });
                 sfx_with(&mut kit.commands, Sfx::Oar, 0.45 + 0.35 * s.push, 0.9 + 0.25 * flow);
                 if s.perfect && flow >= 1.0 && st.run.riders[i].perfect.is_multiple_of(10) {
-                    fx::pop_on(kit, boat, 1.9, "¡Qué ritmo!", 30.0, GOLD, 0.9);
+                    fx::pop_on(kit, boat, slot(&st.split, i), 1.9, "¡Qué ritmo!", 30.0, GOLD, 0.9);
                 }
             }
         }
@@ -255,13 +255,13 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if human {
                 sfx_with(&mut kit.commands, Sfx::Gate, 0.8, 1.0 + 0.05 * streak.min(10) as f32);
                 court.buzz(i, Haptic::Good);
-                fx::pop_on(kit, boat, 1.9, &if streak > 1 { format!("{streak} seguidas") } else { "¡Bien!".into() }, 30.0, TEAL, 0.9);
+                fx::pop_on(kit, boat, slot(&st.split, i), 1.9, &if streak > 1 { format!("{streak} seguidas") } else { "¡Bien!".into() }, 30.0, TEAL, 0.9);
                 w.crowd.cheer(0.15 + 0.03 * streak as f32);
             }
         }
         Event::Missed { .. } if human => {
             sfx(&mut kit.commands, Sfx::Bad);
-            fx::pop_on(kit, boat, 1.9, &format!("+{} s", FINE as u32), 34.0, hex(0xf0453f), 1.1);
+            fx::pop_on(kit, boat, slot(&st.split, i), 1.9, &format!("+{} s", FINE as u32), 34.0, hex(0xf0453f), 1.1);
             court.buzz(i, Haptic::Hit);
         }
         Event::Rock { at, hit } => {
@@ -272,7 +272,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if human {
                 cams.rig(i).shake += 0.14 + 0.2 * k;
                 court.buzz(i, Haptic::Hit);
-                fx::pop_on(kit, boat, 1.9, "¡Roca!", 28.0, hex(0xe0662f), 0.8);
+                fx::pop_on(kit, boat, slot(&st.split, i), 1.9, "¡Roca!", 28.0, hex(0xe0662f), 0.8);
             }
         }
         Event::Bank { hit } if human => {
