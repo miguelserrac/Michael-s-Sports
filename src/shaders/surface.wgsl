@@ -475,7 +475,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 #endif
         c = mix(c, vec3(0.90, 0.96, 0.98), foam);
         albedo = vec4(c, 1.0);
-        finish = mix(vec4(0.17, 0.5, 0.0, 0.0), vec4(0.95, 0.1, 0.0, 0.0), max(foam, drop));
+        // De lejos, los rizos que ya no caben en un píxel pasan a ser aspereza.
+        finish = mix(vec4(mix(0.17, 0.34, smoothstep(80.0, 700.0, far)), 0.5, 0.0, 0.0), vec4(0.95, 0.1, 0.0, 0.0), max(foam, drop));
 
         // Las olas grandes inclinan la normal; las pequeñas la rizan. De lejos se calman.
         let calm = smoothstep(surface.air.place.w, surface.air.place.w * 0.12, far);
@@ -483,7 +484,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         if drop < 0.3 {
             pbr.N = normalize(from_island(vec3(-slope.x, 1.0, -slope.y)));
         }
-        height = (a.a + b.a) * mix(0.05, 0.15, calm) * smoothstep(520.0, 90.0, far);
+        height = (a.a + b.a) * mix(0.05, 0.15, calm) * smoothstep(340.0, 60.0, far);
         mirror = (1.0 - foam) * (1.0 - drop) * select(1.0, 0.0, booth);
     } else {
         let q = isle.xz;
@@ -494,6 +495,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         glow = max(a.rgb, b.rgb * 0.8) * max(a.rgb, b.rgb * 0.8) * 1.5 * heat;
         finish = surface.finish[LAVA];
         height = a.a * 0.08;
+    }
+
+    // A la luz de la luna los colores se apagan y azulean.
+    if night > 0.0 && !booth {
+        let gray = dot(albedo.rgb, vec3(0.30, 0.52, 0.18));
+        albedo = vec4(mix(albedo.rgb, gray * vec3(0.62, 0.84, 1.18), select(0.55, 0.38, kind == PROP) * smoothstep(0.3, 1.0, night)), albedo.a);
     }
 
     pbr.material.base_color = alpha_discard(pbr.material, albedo);
