@@ -150,6 +150,11 @@ fn practice(mut kit: Kit, game: Res<Match>, session: Res<Session>, seats: Res<Se
     }
 }
 
+#[cfg(test)]
+pub fn tries(world: &World) -> [u32; MAX_PLAYERS] {
+    world.resource::<Practice>().0.map(|t| t.1)
+}
+
 /// Lo que se le dice a quien prueba.
 fn verdict(power: f32) -> &'static str {
     match power {
