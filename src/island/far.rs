@@ -16,7 +16,7 @@ use crate::surface::Surface;
 /// Con menos triángulos no compensa.
 const HEAVY: usize = 3000;
 /// Versiones de lejos: a cuántos metros de su borde entran y lo gruesas que son.
-const STEPS: [(f32, f32); 2] = [(95.0, 0.24), (300.0, 0.9)];
+const STEPS: [(f32, f32); 2] = [(95.0, 0.24), (300.0, 0.75)];
 /// Radios de distancia a los que algo suelto ya no pasa de unos pocos puntos.
 const SPECK: f32 = 550.0;
 
@@ -41,39 +41,89 @@ fn raw(m: &Mesh) -> Option<Raw<'_>> {
     Some(Raw { pos, nor, uv, grain, col, idx })
 }
 
+/// Une cada vértice con su pieza: los que comparten triángulos.
+fn pieces(m: &Raw) -> Vec<u32> {
+    fn top(up: &mut [u32], mut i: u32) -> u32 {
+        while up[i as usize] != i {
+            up[i as usize] = up[up[i as usize] as usize];
+            i = up[i as usize];
+        }
+        i
+    }
+    let mut up: Vec<u32> = (0..m.pos.len() as u32).collect();
+    for t in m.idx.chunks_exact(3) {
+        for k in [t[1], t[2]] {
+            let (a, b) = (top(&mut up, t[0]), top(&mut up, k));
+            up[a.max(b) as usize] = a.min(b);
+        }
+    }
+    (0..m.pos.len() as u32).map(|i| top(&mut up, i)).collect()
+}
+
+/// Suma de los vértices de una casilla.
+#[derive(Default)]
+struct Blend {
+    pos: Vec3,
+    nor: Vec3,
+    uv: Vec2,
+    grain: Vec2,
+    col: Vec4,
+    n: f32,
+}
+
 /// Junta los vértices que caen en la misma casilla de `cell` metros y miran hacia el mismo lado, y
-/// tira los triángulos que se quedan en nada.
+/// tira los triángulos que se quedan en nada. Lo largo y fino (cables, barandillas) desaparecería,
+/// así que se queda como estaba.
 fn coarse(m: &Raw, cell: f32) -> Mesh {
-    let place = |i: usize| (Vec3::from(m.pos[i]) / cell).floor().as_ivec3();
+    let place = |i: u32| (Vec3::from(m.pos[i as usize]) / cell).floor().as_ivec3();
     let mut ids: HashMap<(IVec3, IVec3, i32), u32> = default();
-    let mut sums: Vec<(Vec3, Vec3, Vec2, Vec2, Vec4, f32)> = vec![];
-    let of: Vec<u32> = (0..m.pos.len())
+    let mut sums: Vec<Blend> = vec![];
+    let add = |sums: &mut Vec<Blend>, k: Option<u32>, i: u32| {
+        let k = k.unwrap_or_else(|| { sums.push(default()); sums.len() as u32 - 1 });
+        let (s, i) = (&mut sums[k as usize], i as usize);
+        *s = Blend { pos: s.pos + Vec3::from(m.pos[i]), nor: s.nor + Vec3::from(m.nor[i]), uv: s.uv + Vec2::from(m.uv[i]), grain: s.grain + Vec2::from(m.grain[i]), col: s.col + Vec4::from(m.col[i]), n: s.n + 1.0 };
+        k
+    };
+    let of: Vec<u32> = (0..m.pos.len() as u32)
         .map(|i| {
-            let n = Vec3::from(m.nor[i]);
-            let k = *ids.entry((place(i), (n * 1.4).round().as_ivec3(), m.grain[i][1].round() as i32)).or_insert_with(|| { sums.push(default()); sums.len() as u32 - 1 });
-            let s = &mut sums[k as usize];
-            *s = (s.0 + Vec3::from(m.pos[i]), s.1 + n, s.2 + Vec2::from(m.uv[i]), s.3 + Vec2::from(m.grain[i]), s.4 + Vec4::from(m.col[i]), s.5 + 1.0);
+            let key = (place(i), (Vec3::from(m.nor[i as usize]) * 1.4).round().as_ivec3(), m.grain[i as usize][1].round() as i32);
+            let k = add(&mut sums, ids.get(&key).copied(), i);
+            ids.insert(key, k);
             k
         })
         .collect();
+    // Superficie de cada pieza antes y después, y lo que ocupa.
+    let piece = pieces(m);
+    let mut kept: HashMap<u32, (f32, f32, Vec3, Vec3)> = default();
+    let area = |t: [Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).length();
+    for t in m.idx.chunks_exact(3) {
+        let now = [t[0], t[1], t[2]].map(|i| Vec3::from(m.pos[i as usize]));
+        let then = [t[0], t[1], t[2]].map(|i| { let s = &sums[of[i as usize] as usize]; s.pos / s.n });
+        let e = kept.entry(piece[t[0] as usize]).or_insert((0.0, 0.0, Vec3::MAX, Vec3::MIN));
+        *e = (e.0 + area(now), e.1 + area(then), now.iter().fold(e.2, |a, p| a.min(*p)), now.iter().fold(e.3, |a, p| a.max(*p)));
+    }
+    let thin = |i: u32| kept.get(&piece[i as usize]).is_some_and(|(now, then, lo, hi)| *then < now * 0.55 && (hi - lo).max_element() > cell * 3.0);
+    let mut own: HashMap<u32, u32> = default();
     let mut seen = HashSet::new();
     let mut idx = vec![];
     for t in m.idx.chunks_exact(3) {
-        let [a, b, c] = [t[0], t[1], t[2]].map(|i| place(i as usize));
-        if a == b || b == c || a == c { continue }
+        if thin(t[0]) {
+            idx.extend([t[0], t[1], t[2]].map(|i| *own.entry(i).or_insert_with(|| add(&mut sums, None, i))));
+            continue;
+        }
         let mut k = [t[0], t[1], t[2]].map(|i| of[i as usize]);
+        if k[0] == k[1] || k[1] == k[2] || k[0] == k[2] || place(t[0]) == place(t[1]) && place(t[1]) == place(t[2]) { continue }
         // El mismo triángulo, empiece por donde empiece.
         let first = (0..3).min_by_key(|i| k[*i]).unwrap_or(0);
         k.rotate_left(first);
         if seen.insert(k) { idx.extend(k) }
     }
-    let each = |f: fn(&(Vec3, Vec3, Vec2, Vec2, Vec4, f32)) -> Vec3| sums.iter().map(f).collect::<Vec<_>>();
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, each(|s| s.0 / s.5))
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, each(|s| s.1.normalize_or(Vec3::Y)))
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, sums.iter().map(|s| (s.2 / s.5).to_array()).collect::<Vec<_>>())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, sums.iter().map(|s| [s.3.x / s.5, (s.3.y / s.5).round()]).collect::<Vec<_>>())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, sums.iter().map(|s| (s.4 / s.5).to_array()).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, sums.iter().map(|s| s.pos / s.n).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, sums.iter().map(|s| s.nor.normalize_or(Vec3::Y)).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, sums.iter().map(|s| (s.uv / s.n).to_array()).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, sums.iter().map(|s| [s.grain.x / s.n, (s.grain.y / s.n).round()]).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, sums.iter().map(|s| (s.col / s.n).to_array()).collect::<Vec<_>>())
         .with_inserted_indices(Indices::U32(idx))
 }
 
@@ -150,6 +200,8 @@ mod tests {
         let mut g = Geo::new();
         g.ellipsoid_res(Vec3::Y * 3.0, Vec3::splat(3.0), Color::WHITE, 80, 60);
         g.block(Vec3::new(8.0, 1.0, 0.0), Vec3::new(2.0, 1.0, 2.0), Color::WHITE);
+        // Un cable: fino y largo.
+        g.tube(&[Vec3::new(0.0, 9.0, 0.0), Vec3::new(9.0, 9.0, 0.0)], 0.05, Color::WHITE);
         let m = g.build();
         let full = raw(&m).unwrap();
         for (_, cell) in STEPS {
@@ -157,6 +209,8 @@ mod tests {
             let far = raw(&far).unwrap();
             assert!(far.idx.len() * 2 < full.idx.len(), "{} de {}", far.idx.len(), full.idx.len());
             assert!((reach(&far) - reach(&full)).abs() < cell, "{} y {}", reach(&far), reach(&full));
+            let top = |m: &Raw| m.idx.iter().filter(|i| m.pos[**i as usize][1] > 8.5).count();
+            assert_eq!(top(&far), top(&full), "el cable sigue ahí");
             assert!(far.idx.iter().all(|i| (*i as usize) < far.pos.len()));
         }
     }

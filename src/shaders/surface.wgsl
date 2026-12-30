@@ -619,8 +619,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 #ifdef PROP
     pbr.material.base_color = alpha_discard(pbr.material, albedo);
 #else
-    // Suelo, agua y cielo van detrás de lo opaco solo para no pintar lo que queda tapado: nada de
-    // `discard`, que retrasa la prueba de profundidad.
     pbr.material.base_color = vec4(albedo.rgb, 1.0);
 #endif
     pbr.material.perceptual_roughness = finish.x;

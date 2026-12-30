@@ -63,7 +63,7 @@ const SPAN: f32 = 2.0;
 /// Lo que tarda en asentarse la imagen tras un cambio.
 const SETTLE: f32 = 1.2;
 /// Segundos buenos que hacen falta para probar un escalón más, y tope de esa espera.
-const PATIENCE: (f32, f32) = (14.0, 1500.0);
+const PATIENCE: (f32, f32) = (14.0, 3600.0);
 /// Mientras dura la prueba, un tramo malo basta para volver.
 const TRIAL: f32 = 25.0;
 
@@ -302,7 +302,8 @@ fn beat(
         Choice::Low => want.quality = Quality::Low,
         Choice::Medium => {}
         Choice::High => want.quality = Quality::High,
-        Choice::Auto if cfg!(test) => {}
+        // En las capturas, `ESCALA=0.62` enseña cómo se ve con el 3D reducido.
+        Choice::Auto if cfg!(test) => want.scale = std::env::var("ESCALA").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
         Choice::Auto => {
             let pulse = &mut *pulse;
             let both = pulse.governors.get_or_insert_with(|| {

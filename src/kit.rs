@@ -211,14 +211,10 @@ pub fn install_assets(app: &mut App) {
     let mut images = world.resource_mut::<Assets<Image>>();
     let maker = Maker { atlas: images.add(textures::atlas()), relief: images.add(relief), soil: images.add(soil) };
     let mut f = world.resource_mut::<Assets<Surface>>();
-    // Con `Mask` se dibuja después de lo opaco: así no se pinta el suelo, el mar ni el cielo que
-    // luego queda tapado por lo de delante.
-    let last = AlphaMode::Mask(0.0);
-    let mut of = |k, alpha_mode| f.add(maker.surface(k, StandardMaterial { alpha_mode, ..default() }));
-    let (toy, lava) = (of(Kind::Prop, AlphaMode::Opaque), of(Kind::Lava, AlphaMode::Opaque));
-    let (terrain, sea) = (of(Kind::Terrain, last), of(Kind::Water, last));
+    let mut of = |k| f.add(maker.surface(k, StandardMaterial::default()));
+    let [toy, terrain, sea, lava] = [Kind::Prop, Kind::Terrain, Kind::Water, Kind::Lava].map(&mut of);
     let river = f.add(maker.surface(Kind::River, StandardMaterial { cull_mode: None, ..default() }));
-    let sky = f.add(maker.surface(Kind::Sky, StandardMaterial { unlit: true, fog_enabled: false, cull_mode: None, alpha_mode: last, ..default() }));
+    let sky = f.add(maker.surface(Kind::Sky, StandardMaterial { unlit: true, fog_enabled: false, cull_mode: None, ..default() }));
     let net = f.add(maker.surface(Kind::Net, StandardMaterial { cull_mode: None, double_sided: true, ..default() }));
     let mirror = f.add(maker.prop(true, None));
     let mut m = world.resource_mut::<Assets<StandardMaterial>>();

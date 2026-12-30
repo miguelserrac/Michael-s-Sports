@@ -69,7 +69,7 @@ Por ejemplo, `11 mi cancion.mp3` suena en los bolos.
 
 ## Sin móviles
 
-También se juega con el teclado: el jugador 1 usa Espacio, flechas y números, y el ratón para los menús. `F11` cambia entre pantalla completa y ventana.
+También se juega con el teclado: el jugador 1 usa Espacio, flechas y números, y el ratón para los menús. `F11` cambia entre pantalla completa y ventana, y `F3` enseña los fotogramas por segundo.
 
 ## Compilar
 

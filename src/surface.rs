@@ -4,8 +4,12 @@ use bevy::asset::uuid_handle;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
-use bevy::shader::ShaderRef;
+use bevy::core_pipeline::core_3d::Opaque3d;
+use bevy::platform::collections::HashMap;
+use bevy::render::render_phase::ViewBinnedRenderPhases;
+use bevy::render::render_resource::{AsBindGroup, CachedRenderPipelineId, Face, PipelineCache, PipelineDescriptor, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::{Render, RenderApp, RenderSystems};
+use bevy::shader::{ShaderDefVal, ShaderRef};
 
 use crate::textures::Tex;
 
@@ -141,6 +145,25 @@ impl MaterialExtension for SurfaceExt {
     }
 }
 
+/// Pinta primero los objetos y después el suelo, el mar y el cielo, que son lo más caro por píxel:
+/// así no se calcula lo que luego queda tapado. Bevy agrupa lo opaco sin mirar qué hay delante.
+fn in_order(cache: Res<PipelineCache>, mut phases: ResMut<ViewBinnedRenderPhases<Opaque3d>>, mut known: Local<HashMap<CachedRenderPipelineId, usize>>) {
+    let mut rank = |id: CachedRenderPipelineId| {
+        if let Some(r) = known.get(&id) { return *r }
+        // Una recién pedida aún no está en la lista: ya se sabrá en el fotograma siguiente.
+        let Some(PipelineDescriptor::RenderPipelineDescriptor(d)) = cache.pipelines().nth(id.id()).map(|p| &p.descriptor) else { return 0 };
+        let last = ["TERRAIN", "RIVER", "SEA", "SKY"].map(ShaderDefVal::from);
+        let r = d.fragment.as_ref().and_then(|f| last.iter().rposition(|p| f.shader_defs.contains(p))).map_or(0, |k| k + 1);
+        known.insert(id, r);
+        r
+    };
+    for phase in phases.values_mut() {
+        phase.multidrawable_meshes.sort_by_cached_key(|k, _| rank(k.pipeline));
+        phase.batchable_meshes.sort_by_cached_key(|k, _| rank(k.0.pipeline));
+        phase.unbatchable_meshes.sort_by_cached_key(|k, _| rank(k.0.pipeline));
+    }
+}
+
 /// Crea superficies que comparten la misma textura por capas y los mismos mapas de la isla.
 pub struct Maker {
     pub atlas: Handle<Image>,
@@ -172,6 +195,9 @@ impl Maker {
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Surface>::default());
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.add_systems(Render, in_order.in_set(RenderSystems::PhaseSort));
+    }
     let shader = Shader::from_wgsl(include_str!("shaders/surface.wgsl"), "surface.wgsl");
     app.world_mut()
         .resource_mut::<Assets<Shader>>()

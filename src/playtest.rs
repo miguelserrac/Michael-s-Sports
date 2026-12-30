@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use bevy::ecs::schedule::{ExecutorKind, Schedules};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
@@ -41,6 +42,11 @@ impl Playtest {
         crate::build(&mut app, None);
         app.finish();
         app.cleanup();
+        // Varias partidas a la vez en pocos núcleos: repartir cada fotograma entre hilos cuesta más
+        // que jugarlo. Se ejecutan los mismos sistemas, y en el mismo orden.
+        for (_, s) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+            s.set_executor_kind(ExecutorKind::SingleThreaded);
+        }
         let mut g = Self { app, seconds: 0.0, dt: 1.0 / 30.0 };
         g.run(1.0);
         g

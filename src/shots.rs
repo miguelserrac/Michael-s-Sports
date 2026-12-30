@@ -267,26 +267,30 @@ fn views(s: &mut Studio) {
         if !s.wants(&name) {
             continue;
         }
-        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::TenFrames);
-        s.app.world_mut().resource_mut::<Lobby>().players = 4;
-        s.act(UiAction::Start);
-        s.act(UiAction::Begin);
-        s.run(4.0);
-        s.app
-            .world_mut()
-            .run_system_once(move |mut cams: crate::play::Cameras| {
-                cams.split(&(0..n).collect::<Vec<_>>());
-                for i in cams.owners() {
-                    let a = i as f32 * 1.3;
-                    cams.rig(i).cut_to(Vec3::new(a.sin() * 5.0, 2.2, 1.0 + a.cos() * 5.0), Vec3::new(0.0, 1.0, 0.0), 0.8);
-                }
-            })
-            .unwrap();
-        s.run(0.5);
+        split(s, n);
         s.snap(&name);
         s.act(UiAction::ExitToMenu);
         s.run(0.3);
     }
+}
+
+fn split(s: &mut Studio, n: usize) {
+    s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::TenFrames);
+    s.app.world_mut().resource_mut::<Lobby>().players = 4;
+    s.act(UiAction::Start);
+    s.act(UiAction::Begin);
+    s.run(4.0);
+    s.app
+        .world_mut()
+        .run_system_once(move |mut cams: crate::play::Cameras| {
+            cams.split(&(0..n).collect::<Vec<_>>());
+            for i in cams.owners() {
+                let a = i as f32 * 1.3;
+                cams.rig(i).cut_to(Vec3::new(a.sin() * 5.0, 2.2, 1.0 + a.cos() * 5.0), Vec3::new(0.0, 1.0, 0.0), 0.8);
+            }
+        })
+        .unwrap();
+    s.run(0.5);
 }
 
 /// Vistas de la isla, sin interfaz: `isla-<nombre>`, y con `TIME=1` o `TIME=2`, al atardecer o de
@@ -324,7 +328,8 @@ static TRIANGLES: std::sync::Mutex<Vec<(AssetId<Mesh>, u32)>> = std::sync::Mutex
 ///
 /// `VISTAS=sur,rio`, `CALIDAD=0|1|2`, `TAMANO=640x360` y `SIN=nada/sombras/agua,cielo`: una medida
 /// por cada grupo separado por barras, quitando lo que se diga. `VISTAS=play-golf@6` mide una
-/// partida en ese segundo, con `PLAYERS` personas (y sus vistas).
+/// partida en ese segundo, con `PLAYERS` participantes, y `vistas-4`, la pantalla dividida (lo de
+/// cada pase es entonces de una sola vista; lo del procesador, de todas).
 fn cost(s: &mut Studio) {
     use crate::island::{self, views::VIEWS};
     if s.only.is_none() || !s.wants("isla-coste") {
@@ -345,6 +350,8 @@ fn cost(s: &mut Studio) {
             s.act(UiAction::Start);
             s.act(UiAction::Begin);
             s.run(second.parse().unwrap_or(4.0));
+        } else if let Some(n) = name.strip_prefix("vistas-") {
+            split(s, n.parse().unwrap_or(4));
         } else {
             let Some(v) = VIEWS.iter().find(|v| v.name == name) else { continue };
             bare(s);
@@ -364,7 +371,7 @@ fn cost(s: &mut Studio) {
             }
             undo(s);
         }
-        if name.starts_with("play-") {
+        if name.starts_with("play-") || name.starts_with("vistas-") {
             s.act(UiAction::ExitToMenu);
             s.run(0.3);
         }

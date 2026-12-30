@@ -45,7 +45,7 @@ impl Skip<'_, '_> {
         let moved = self.moves.read().filter(|m| matches!(m.act, Act::Grab | Act::Key(_))).count() > 0;
         let asked = self.acts.read().filter(|a| a.0 == UiAction::Begin).count() > 0;
         // Escape abre la pausa.
-        let key = self.keys.as_ref().is_some_and(|k| k.get_just_pressed().any(|k| !matches!(k, KeyCode::Escape | KeyCode::Backspace | KeyCode::F11 | KeyCode::AltLeft | KeyCode::SuperLeft)));
+        let key = self.keys.as_ref().is_some_and(|k| k.get_just_pressed().any(|k| !matches!(k, KeyCode::Escape | KeyCode::Backspace | KeyCode::F3 | KeyCode::F11 | KeyCode::AltLeft | KeyCode::SuperLeft)));
         let click = self.mouse.as_ref().is_some_and(|m| m.just_pressed(MouseButton::Left)) && self.buttons.iter().all(|i| *i == Interaction::None);
         self.modal.0.is_none() && (moved || asked || key || click)
     }
