@@ -483,7 +483,14 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         let dots = (0..n).filter(|j| *j != i).chain([i]).map(|j| (j, d.who[j].plane.pos.xz()));
         let marks = d.golds.iter().filter(|g| g.wait <= 0.0).map(|g| (g.pos.xz(), true));
         let map = Piece::Map(st.map.dots(dots).marks(marks));
-        if views.len() > 2 { court.hud.put("mapa", i, small_map(views.len(), k), map) } else { court.hud.pin("mapa", i, own, Corner::TopRight, map) }
+        if views.len() > 2 {
+            // En la primera, algo más adentro: el rincón es del reloj.
+            let r = small_map(views.len(), k);
+            let dx = Vec2::X * if k == 0 { 86.0 } else { 0.0 };
+            court.hud.put("mapa", i, Rect { min: r.min - dx, max: r.max - dx }, map);
+        } else {
+            court.hud.pin("mapa", i, own, Corner::TopRight, map);
+        }
         let full = f.tank >= 1.0;
         let label = if f.boost > 0.0 { "¡Acelerón!" } else if full { "Acelerón listo" } else { "Acelerón" };
         let bar = Piece::Bar(Gauge { label: label.into(), value: if f.boost > 0.0 { 1.0 } else { (f.tank * 20.0).round() / 20.0 }, color: if full { GOLD } else { hex(0x18b6b0) }, sweet: None });

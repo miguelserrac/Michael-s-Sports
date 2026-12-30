@@ -36,7 +36,7 @@ const FAR: f32 = 130.0;
 const MOON: (f32, f32) = (6_200.0, 1_450.0);
 const CHASE: f32 = 9.0;
 /// Metros hasta los que se rotula a los demás: más lejos, los nombres se amontonan en el horizonte.
-const NAMED: f32 = 42.0;
+const NAMED: f32 = 34.0;
 /// Colores del pelotón, que no son de ningún jugador.
 const JERSEYS: [Color; 4] = [hex(0xe9e2d4), hex(0x8fa7b8), hex(0xc9b48a), hex(0x9fb79a)];
 

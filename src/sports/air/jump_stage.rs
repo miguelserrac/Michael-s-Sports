@@ -116,7 +116,7 @@ fn baggy(c: Color, long: f32, from: f32, to: f32, k: usize) -> Geo {
     let at = move |u: f32, v: f32| {
         let a = -u * std::f32::consts::TAU;
         // Pliegues que corren de la articulación al borde, cada vez más sueltos.
-        let r = from + (to - from) * v.sqrt() + 0.13 * to * v * ((v * 8.0 - turn).sin() + 0.8 * (a * 3.0 + turn).sin());
+        let r = from + (to - from) * v.sqrt() + 0.19 * to * v * ((v * 8.0 - turn).sin() + 0.8 * (a * 3.0 + turn).sin());
         Vec3::new(a.cos() * r, -v * long, a.sin() * r)
     };
     let paint = move |v: f32| if v > 0.86 { Color::WHITE } else { c };
@@ -553,7 +553,7 @@ fn draw(st: &mut Stage, court: &Court, w: &mut Around, q: &mut Bits, dt: f32) {
         t.scale = Vec3::splat((t.scale.x + (size - t.scale.x) * ease(8.0)).max(1e-3));
         let Some(to) = goal else { t.translation = pos; continue };
         let way = to.normalize_or(face);
-        t.translation = pos + way * 1.9 + Vec3::Y * if falling { 0.5 } else { -0.2 };
+        t.translation = pos + way * 2.3 + Vec3::Y * if falling { 0.7 } else { -0.2 };
         t.rotation = Quat::from_rotation_y((-way.x).atan2(-way.z));
     }
     for (mut t, mut ride) in &mut q.aircraft {
@@ -602,9 +602,10 @@ fn cameras(st: &Stage, cams: &mut Cameras, people: &[usize]) {
             Mode::Fall if st.pose > 0.0 && d.group > 0 => {
                 let c = j.center(j.level);
                 let c = Vec3::new(c.x, j.level, c.y) + Vec3::NEG_Y * 34.0 * 2.0 / (SPEED * 1.75);
-                (c - ahead * 5.2 + right * 0.8 + Vec3::Y * 8.6, c + ahead * 0.6, 0.86)
+                (c - ahead * 2.6 + right * 0.8 + Vec3::Y * 9.8, c + ahead * 0.3, 0.86)
             }
-            Mode::Fall => (p - ahead * 3.0 + Vec3::Y * 7.8, p + ahead * 1.1, 1.0),
+            // Casi a plomo: lo que hay debajo se ve debajo, y la flecha y el aro coinciden.
+            Mode::Fall => (p - ahead * 1.7 + Vec3::Y * 8.2, p + ahead * 0.35, 1.0),
             Mode::Canopy => {
                 let near = ((40.0 - (pos.y - j.target.y)) / 40.0).clamp(0.0, 1.0);
                 // Con la diana delante, se mira más hacia abajo para no perderla de vista.
