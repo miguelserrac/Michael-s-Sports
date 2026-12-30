@@ -29,7 +29,7 @@ pub static SPORT: SportDef = SportDef {
             id: ActivityId::Cycling,
             slug: "ciclismo",
             title: "Ciclismo",
-            text: "Una persona contra el pelotón, o versus de dos a cuatro. Pedalea con ritmo, chupa rueda y guarda aguante para el esprint.",
+            text: "Una persona contra el pelotón, o duelo de dos a cuatro. Pedalea con ritmo, chupa rueda y guarda aguante para el esprint.",
             minutes: "2-5",
             players: (1, 4),
             humans: 4,

@@ -9,6 +9,8 @@ use std::time::Duration;
 use bevy::camera::RenderTarget;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs::system::RunSystemOnce;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::render_resource::TextureFormat;
@@ -329,7 +331,7 @@ static TRIANGLES: std::sync::Mutex<Vec<(AssetId<Mesh>, u32)>> = std::sync::Mutex
 ///
 /// `VISTAS=sur,rio`, `CALIDAD=0|1|2`, `TAMANO=640x360` y `SIN=nada/sombras/agua,cielo`: una medida
 /// por cada grupo separado por barras, quitando lo que se diga. `VISTAS=play-golf@6` mide una
-/// partida en ese segundo, con `PLAYERS` participantes, y `vistas-4`, la pantalla dividida (lo de
+/// partida en ese segundo de juego, con `PLAYERS` participantes y `PEOPLE` personas, y `vistas-4`, la pantalla dividida (lo de
 /// cada pase es entonces de una sola vista; lo del procesador, de todas).
 fn cost(s: &mut Studio) {
     use crate::island::{self, views::VIEWS};
@@ -348,8 +350,14 @@ fn cost(s: &mut Studio) {
             let Some(id) = ActivityId::ALL.into_iter().find(|a| a.spec().slug == slug) else { continue };
             s.app.world_mut().resource_mut::<Lobby>().choose(id);
             s.app.world_mut().resource_mut::<Lobby>().players = var_number("PLAYERS").unwrap_or(4).min(id.spec().players.1);
+            // `PEOPLE=4`: personas sin móvil, para que el deporte parta la pantalla.
+            (0..8).for_each(|i| s.app.world_mut().resource_mut::<Seats>().0[i].keyboard = i < var_number("PEOPLE").unwrap_or(0));
             s.act(UiAction::Start);
             s.act(UiAction::Begin);
+            for _ in 0..400 {
+                if s.app.world().resource::<Match>().phase == Phase::Play { break }
+                s.run(0.1);
+            }
             s.run(second.parse().unwrap_or(4.0));
         } else if let Some(n) = name.strip_prefix("vistas-") {
             split(s, n.parse().unwrap_or(4));
@@ -620,7 +628,9 @@ fn menus(s: &mut Studio) {
     // El rótulo de F3.
     if s.wants("menu-f3") {
         s.act(UiAction::Goto(Screen::Setup));
-        s.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::F3);
+        // Como lo manda la ventana: lo pulsado a mano se borra al empezar el fotograma.
+        let window = s.app.world_mut().query_filtered::<Entity, With<Window>>().single(s.app.world()).unwrap();
+        s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Pressed, text: None, repeat: false, window });
         s.run(2.0);
         s.snap("menu-f3");
     }

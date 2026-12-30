@@ -29,15 +29,18 @@ impl Album {
         self.done < self.wanted.len() && self.clock.elapsed().as_secs() < 130
     }
 
-    /// Hace la foto si es de las pedidas: la primera vez que pasa es `nombre-1`.
-    pub fn offer(&mut self, s: &mut Studio, name: &str) {
+    /// Hace la foto si es de las pedidas: la primera vez que pasa es `nombre-1`. Dice
+    /// si la ha hecho, porque mientras tanto el juego sigue.
+    pub fn offer(&mut self, s: &mut Studio, name: &str) -> bool {
         let n = self.taken.entry(name.into()).or_default();
         *n += 1;
         let name = format!("{name}-{n}");
-        if self.wanted.contains(&name) {
+        let wanted = self.wanted.contains(&name);
+        if wanted {
             self.done += 1;
             s.snap(&name);
         }
+        wanted
     }
 }
 
