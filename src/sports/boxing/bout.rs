@@ -14,8 +14,8 @@ pub const REST: f32 = 5.0;
 /// Lo que tarda en contar cada número.
 pub const COUNT: f32 = 0.85;
 /// Lo buena que es la CPU y lo que se perdona, en fácil, medio y difícil.
-pub const SKILLS: [f32; 3] = [0.30, 0.55, 0.80];
-pub const LEVELS: [f32; 3] = [0.0, 0.48, 0.66];
+pub const SKILLS: [f32; 3] = [0.35, 0.55, 0.80];
+pub const LEVELS: [f32; 3] = [0.10, 0.48, 0.66];
 pub const CHAMPION: f32 = 0.95;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -22,6 +22,8 @@ pub struct Turns {
     /// Turnos seguidos que cada uno ha dejado pasar, y si ha tocado algo en este.
     idle: [u8; MAX_PLAYERS],
     touched: [bool; MAX_PLAYERS],
+    /// El turno en marcha ya se ha contado con `lapse`.
+    counted: bool,
     /// A quién se espera poco en este fotograma, porque se ha ido.
     rushed: Option<usize>,
 }
@@ -117,9 +119,10 @@ impl Court<'_, '_> {
 
     /// Da el turno a un jugador. A partir de aquí hay que llamar a `ready` hasta que diga que sí.
     pub fn begin_turn(&mut self, i: usize) {
-        if let Some(last) = self.game.turn {
+        if let Some(last) = self.game.turn.filter(|_| !self.turns.counted) {
             self.lapse(last);
         }
+        self.turns.counted = false;
         self.turns.touched[i] = false;
         self.game.turn = Some(i);
         self.game.centered[i] = false;
@@ -159,8 +162,10 @@ impl Court<'_, '_> {
         self.turns.t
     }
 
-    /// Ha acabado un turno de `i`. Lo cuenta solo `begin_turn`; hace falta donde no se usa.
+    /// Ha acabado un turno de `i`. Lo cuenta solo `begin_turn`; hace falta donde no se usa, o
+    /// cuando se tira varias veces por turno.
     pub fn lapse(&mut self, i: usize) {
+        self.turns.counted = true;
         if !self.bot(i) {
             self.turns.close(i);
         }

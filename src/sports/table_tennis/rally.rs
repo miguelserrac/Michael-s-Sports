@@ -195,6 +195,9 @@ pub const RELEASE: f32 = 0.34;
 /// Mano izquierda al soltar la bola: a su derecha, arriba y hacia la red.
 const HAND: Vec3 = Vec3::new(-0.10, 1.14, 0.44);
 pub const LIMIT: f32 = 20.0;
+/// Lo bien que juega la CPU en cada nivel, y el campeón.
+pub const SKILLS: [f32; 3] = [0.35, 0.62, 0.80];
+pub const CHAMPION: f32 = 0.88;
 pub const WARN: f32 = 8.0;
 /// Con cuánta antelación arranca el brazo de una CPU.
 const WINDUP: f32 = 0.26;
@@ -645,7 +648,7 @@ pub mod tests {
     }
 
     fn wins(cpu: f32, level: f32, hand: Hand) -> f32 {
-        let n = 30;
+        let n = 60;
         (0..n).filter(|s| play(11, [true, false], [0.5, cpu], level, hand, s * 13 + 5).r.score.winner() == Some(0)).count() as f32 / n as f32
     }
 
@@ -654,10 +657,10 @@ pub mod tests {
     #[test]
     fn a_child_wins_on_easy_and_the_champion_is_hard() {
         let (child, casual, good) = (Hand { sd: 0.13, lapse: 0.08 }, Hand { sd: 0.10, lapse: 0.05 }, Hand { sd: 0.07, lapse: 0.01 });
-        let (easy, medium, hard, champion) = (wins(0.35, 0.0, child), wins(0.62, 0.6, casual), wins(0.86, 1.0, good), wins(1.0, 1.0, good));
+        let (easy, medium, hard, champion) = (wins(SKILLS[0], 0.0, child), wins(SKILLS[1], 0.6, casual), wins(SKILLS[2], 1.0, good), wins(CHAMPION, 1.0, good));
         println!("fácil {easy:.2}, medio {medium:.2}, difícil {hard:.2}, campeón {champion:.2}");
         assert!(easy > 0.65 && (0.4..0.97).contains(&medium), "{easy} {medium}");
-        assert!((0.15..0.85).contains(&hard) && champion <= hard + 0.05 && (0.01..0.55).contains(&champion), "{medium} {hard} {champion}");
+        assert!((0.15..0.85).contains(&hard) && champion <= hard + 0.05 && (0.18..0.50).contains(&champion), "{medium} {hard} {champion}");
     }
 
     /// Los pies siempre llegan a una distancia de la bola que la pala alcanza.

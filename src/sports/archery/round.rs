@@ -548,6 +548,8 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         if loose.is_none() && (!c.grip && r.t > limit || r.t > limit + 5.0) {
             // Se acabó el tiempo: sale floja.
             loose = Some((s.sight(s.point(point)).normalize() * speed(0.62), r.clock));
+            // Cada turno son tres flechas: se cuentan de una en una.
+            court.lapse(i);
         }
         if r.t > warn && !r.warned && !c.grip {
             r.warned = true;

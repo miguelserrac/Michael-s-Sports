@@ -8,8 +8,8 @@ use crate::motion::Swing;
 use crate::sports::tennis::ai::{Luck, mix};
 
 /// Lo buena que es la CPU y lo que se perdona, en fácil, medio y difícil.
-pub const SKILLS: [f32; 3] = [0.35, 0.50, 0.68];
-pub const LEVELS: [f32; 3] = [0.0, 0.20, 0.30];
+pub const SKILLS: [f32; 3] = [0.45, 0.50, 0.68];
+pub const LEVELS: [f32; 3] = [0.10, 0.20, 0.30];
 pub const CHAMPION: f32 = 0.72;
 
 /// Paso de la simulación.
