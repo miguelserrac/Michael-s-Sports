@@ -1,4 +1,4 @@
-//! Estudio de Avatares en el PC: estado del editor y escritura del nombre.
+//! Estudio de avatares en el PC: estado del editor y escritura del nombre.
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
