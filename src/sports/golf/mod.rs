@@ -1,4 +1,10 @@
 //! Golf.
+//!
+//! Para montar otra cosa con sus piezas (un reto, por ejemplo): `course::Field` es un hoyo con su
+//! terreno, `ai::solve` da el golpe justo hasta un punto, `physics::strike` lo echa a volar y
+//! `Trace::at` dice dónde va la bola. `strike` acepta cualquier `Turf`, así que sirve un green o una
+//! diana inventados. `scene::Frame` pasa de la isla a la sede; `scene::grid` y `scene::props` ponen la
+//! rejilla, las bolas y la línea; `craft::Golf` traduce los gestos.
 
 pub mod ai;
 pub mod chart;
