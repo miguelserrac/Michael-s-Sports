@@ -113,6 +113,7 @@ Las trazas van en `tests/traces/*.json` y se vuelven tests solas (`motion/trials
 - `island/far.rs` simplifica solo las mallas pesadas de cada `venue` cuando se ven de lejos.
 - `surface.wgsl` compila una versión por `Kind`: lo de un tipo va en su `#ifdef`, y las lecturas de textura, solo donde se vean. Para medir: `ONLY=isla-coste` (ver `shots.rs::cost`).
 - **Nada de mallas ni materiales nuevos en cada golpe**: `kit.cached`, `kit.cached_kind` o `kit.material`. Una sola luz con sombras: el sol.
+- **Sombras baratas**: lo que se repite mucho o tiene mucho detalle lleva `NotShadowCaster` y, aparte, una malla sencilla en la capa `sky::SHADE`, que solo ve el sol (así va el público).
 - `Kit` tiene `ResMut<Assets<Image>>`: no pidas ese recurso en el mismo sistema.
 - **Un panel abierto se retoca, no se rehace** (`ui/morph.rs`). Tocar un recurso cada fotograma sin cambiarlo redibuja toda la interfaz: compara antes de escribir.
 - Con una ventana abierta en partida `Time<Virtual>` se para: esa es la pausa. La interfaz y el sonido usan `Time<Real>`.

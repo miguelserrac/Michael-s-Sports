@@ -4,7 +4,7 @@
 
 use std::f32::consts::TAU;
 
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, NotShadowCaster, NotShadowReceiver};
 use bevy::pbr::{DistanceFog, FogFalloff};
@@ -169,6 +169,10 @@ impl Mood {
 #[derive(Component)]
 struct Sun;
 
+/// Capa de lo que solo da sombra: el sol la ve y las cámaras no. Sirve para que algo con mucho
+/// detalle, y `NotShadowCaster`, proyecte la sombra de una malla sencilla.
+pub const SHADE: usize = 30;
+
 /// Nube que cruza el cielo despacio y reaparece por el otro lado.
 #[derive(Component)]
 pub struct Drift {
@@ -186,6 +190,7 @@ pub fn plugin(app: &mut App) {
 fn setup(mut commands: Commands) {
     commands.spawn((
         Sun,
+        RenderLayers::from_layers(&[0, SHADE]),
         DirectionalLight { shadows_enabled: true, shadow_depth_bias: 0.03, shadow_normal_bias: 1.4, ..default() },
         shadows(Look::MENU.reach, 3),
         Transform::from_translation(Look::MENU.toward).looking_at(Vec3::ZERO, Vec3::Y),

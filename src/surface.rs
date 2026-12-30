@@ -203,6 +203,9 @@ pub fn plugin(app: &mut App) {
         render.add_systems(Render, in_order.in_set(RenderSystems::PhaseSort).after(sort_binned_render_phase::<Opaque3d>));
     }
     let shader = Shader::from_wgsl(include_str!("shaders/surface.wgsl"), "surface.wgsl");
+    // Para afinarlo sin volver a compilar: `SOMBREADOR=/ruta/surface.wgsl`.
+    #[cfg(test)]
+    let shader = std::env::var("SOMBREADOR").ok().and_then(|p| std::fs::read_to_string(p).ok()).map_or(shader, |s| Shader::from_wgsl(s, "surface.wgsl"));
     app.world_mut()
         .resource_mut::<Assets<Shader>>()
         .insert(&SHADER, shader)

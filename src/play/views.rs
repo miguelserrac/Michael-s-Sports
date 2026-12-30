@@ -261,8 +261,10 @@ fn arrange(
         });
         copy.insert((ViewCamera(k), target(k), RenderLayers::from_layers(&[0, layer(k)]), Camera { order: 1 + k as isize, ..default() }));
     }
-    // Sin capas: así no busca qué objetos de la isla vería.
-    commands.spawn((Glass, IsDefaultUiCamera, RenderLayers::none(), Camera2d, Camera { order: 20, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, Msaa::Off, outlet.0.clone()));
+    // Sin capas y mirando a un punto fuera de la isla: así no busca qué objetos vería ni, para el
+    // sol, cuáles le darían sombra. La interfaz no usa ni su proyección ni su sitio.
+    let nowhere = (Transform::from_xyz(0.0, -9000.0, 0.0), Projection::Orthographic(OrthographicProjection { scale: 1e-4, ..OrthographicProjection::default_2d() }));
+    commands.spawn((Glass, IsDefaultUiCamera, RenderLayers::none(), nowhere, Camera2d, Camera { order: 20, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, Msaa::Off, outlet.0.clone()));
     commands
         .spawn((Panes, Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, GlobalZIndex(i32::MIN)))
         .with_children(|p| {

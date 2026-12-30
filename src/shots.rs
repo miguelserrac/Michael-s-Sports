@@ -380,6 +380,7 @@ fn cost(s: &mut Studio) {
             }
             undo(s);
         }
+        s.snap(&format!("coste-{name}"));
         if name.starts_with("play-") || name.starts_with("vistas-") {
             s.act(UiAction::ExitToMenu);
             s.run(0.3);
