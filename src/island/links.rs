@@ -95,12 +95,13 @@ const WATER: [(usize, f32, f32, [f32; 2]); 6] = [
     (17, 72.0, 1.0, [6.0, 15.0]),
 ];
 
-/// ¿Está en el pasillo por el que se mira y se tira desde alguna salida?
+/// ¿Ha de quedar sin matas? El pasillo por el que se mira y se tira desde cada salida.
 pub(super) fn view(p: Vec2) -> bool {
     lies().iter().any(|l| {
         let d = (l.axis[1] - l.axis[0]).normalize();
         let q = p - l.axis[0];
-        (-9.0..60.0).contains(&q.dot(d)) && q.perp_dot(d).abs() < 8.0
+        // Y alrededor de cada green, donde se patea, se posa y está la cesta de los discos.
+        (-9.0..60.0).contains(&q.dot(d)) && q.perp_dot(d).abs() < 8.0 || p.distance(l.green.0) < l.green.1 + 9.5
     })
 }
 

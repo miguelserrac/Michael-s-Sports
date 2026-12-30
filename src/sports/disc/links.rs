@@ -232,8 +232,10 @@ impl Craft for DiscGolf {
         let up = if flying { r.trace.up_at(r.t) } else { r.field.normal(p.xz()) };
         let spin = Quat::from_rotation_y(if flying { -r.t * 30.0 } else { 0.4 });
         let q = Quat::from_rotation_arc(Vec3::Y, r.frame.way(up).normalize_or(Vec3::Y)) * spin;
+        let far = r.eye.distance(r.frame.world(p));
+        let shown = (far * 0.085).clamp(SHOWN, 4.5);
         // En la mano sale de donde está la mano, y a su tamaño.
-        let grow = if flying { 1.0 + (SHOWN - 1.0) * (r.t / 0.25).min(1.0) } else { SHOWN };
+        let grow = if flying { 1.0 + (shown - 1.0) * (r.t / 0.25).min(1.0) } else { shown };
         Transform::from_translation(r.frame.world(p) + Vec3::Y * if flying { 0.0 } else { 0.03 }).with_rotation(q).with_scale(Vec3::splat(grow))
     }
 }
