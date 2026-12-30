@@ -8,7 +8,7 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 | --- | --- | --- |
 | 1. Base | Copia y limpieza de Michael's Party, contrato común, protocolo de sensores, menús, `release.yml` | Hecha |
 | 2. Cimientos | Red y sensores · Isla Brisa y gráficos · Avatares y animación · Interfaz y progresión | En marcha |
-| 3. Primeros deportes | Bolos, Tenis y Tiro con arco | Pendiente |
+| 3. Primeros deportes | Bolos, Tenis y Tiro con arco | En marcha |
 | 4. Resto | Raqueta y combate · Campo · Equipo · Agua · Ruta y aire | Pendiente |
 | 5. Extras | Entrenamiento, test de forma, insignias, público | Pendiente |
 | 6. Auditoría | Código, capturas, jugabilidad, reconexión; corregir y repetir | Pendiente |
@@ -23,9 +23,14 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 - Menús nuevos en la tele y en el móvil 1.
 - Red y sensores: certificado persistente, WebSocket y POST + SSE con paso automático, 17 mandos táctiles a medida, grabadora de gestos y prueba con navegador en CI por cada transporte.
 - Pantalla dividida hasta cuatro personas (`play/views.rs`).
+- Interfaz: menús con cabecera de olas sobre la isla, iconos por código, prueba de mando, perfiles, récords, resultados con gráfica, presentación y repeticiones, piezas del marcador y sonidos de los quince deportes.
+- Material deportivo (`gear`): 39 piezas con acabado normal, PRO y Leyenda.
 - Una primera bolera sencilla, que valida el contrato de punta a punta. La ola 3 la rehace entera.
 
 ## Pendiente
+
+- El Test de forma sale como «Próximamente»: la pestaña Forma ya dibuja `Profile.fitness`, que rellenará la ola 5.
+- Sin medir en una gráfica de verdad: los 60 FPS a 1080p. Sin escuchar: los sonidos, que solo tienen tests numéricos.
 
 Lo que diga la tabla. Mientras una actividad no esté terminada, sale como «Próximamente».
 

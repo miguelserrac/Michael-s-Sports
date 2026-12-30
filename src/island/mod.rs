@@ -30,12 +30,15 @@
 //! - **Golf y disco**: `links::holes()`, dieciocho hoyos con tee, calle, green, búnkeres y par, ya
 //!   modelados y segados en el terreno.
 //! - **Puntos de interés**: `sights::SIGHTS`, ochenta, con nombre, frase, sitio y horario.
+//! - **Menús**: `plaza()` es el marco de los menús; los encuadres de cada pantalla están en
+//!   `views` y la cámara los recorre en `ui::scenery`.
 //! - **Calidad**: `quality::Quality` (Baja, Media, Alta), guardada en los ajustes.
 
 mod build;
 mod curve;
 mod flora;
 mod life;
+mod pieces;
 pub mod links;
 pub mod quality;
 mod relief;
@@ -48,6 +51,7 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 
+pub use pieces::hot_air_balloon;
 pub use curve::{Curve, Spot};
 pub use relief::{Soil, height, normal, soil};
 
@@ -179,6 +183,11 @@ pub fn swell(x: f32, z: f32, t: f32) -> f32 {
     all * relief::smooth(0.3, 2.4, -height(x, z)) * relief::smooth(272.0, 236.0, q.distance(relief::BAY))
 }
 
+/// Marco de los menús: la plaza del paseo en el origen, con el volcán y la cascada detrás.
+pub fn plaza() -> Venue {
+    Venue { at: town::PLAZA, yaw: 0.0, flat: Vec2::splat(7.0), ahead: 0.0, footing: Footing::Land }
+}
+
 /// Raíz de la isla. Su transformación cambia con `settle`.
 #[derive(Component)]
 pub struct Isle;
@@ -252,6 +261,7 @@ fn spawn(mut kit: Kit, renderer: Option<Res<bevy::render::renderer::RenderDevice
         scene::spawn(&mut kit, &mut kids);
         build::spawn(&mut kit, &mut kids);
         flora::spawn(&mut kit, &mut kids);
+        sights::spawn(&mut kit, &mut kids);
         life::spawn(&mut kit, &mut kids);
         kids.extend(sky::spawn(&mut kit));
     }

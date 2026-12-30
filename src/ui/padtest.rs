@@ -167,6 +167,15 @@ fn facts(s: &Signal, live: bool, wide: bool) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// Verde si llega casi todo lo que toma el móvil, ámbar si se pierde mucho y rojo si no llega nada.
+fn health(s: &Signal, live: bool) -> Color {
+    match live {
+        false => hex(0xc0303a),
+        true if s.arrivals < 0.7 * s.rate || s.rate < 25.0 => hex(0xa35a00),
+        true => hex(0x0b7a56),
+    }
+}
+
 pub fn draw(p: &mut Ui, d: &mut Data) {
     let here: Vec<usize> = (0..MAX_PLAYERS).filter(|i| d.seats.0[*i].online()).collect();
     let step = match here.len() {
@@ -186,20 +195,21 @@ pub fn draw(p: &mut Ui, d: &mut Data) {
         });
         return;
     }
-    // Hasta cuatro, tarjetas grandes; con más, la mitad de anchas.
-    let wide = here.len() <= 4;
+    // Hasta dos, tarjetas de toda la altura; hasta cuatro, anchas; con más, la mitad de anchas.
+    let (tall, wide) = (here.len() <= 2, here.len() <= 4);
     let (cols, w) = if wide { (2, 582.0) } else { (4, 287.0) };
-    let face = if wide { 196.0 } else { 124.0 };
+    let face = if tall { 240.0 } else if wide { 196.0 } else { 124.0 };
+    let left = if here.len() == 1 { 349.0 } else { 52.0 };
     for (k, &i) in here.iter().enumerate() {
-        let (x, y) = (52.0 + (k % cols) as f32 * if wide { 594.0 } else { 296.3 }, 113.0 + (k / cols) as f32 * 253.0);
+        let (x, y) = (left + (k % cols) as f32 * if wide { 594.0 } else { 296.3 }, 113.0 + (k / cols) as f32 * 253.0);
         let c = PLAYER_COLORS[i];
         let live = d.trackers.live(i);
         let list = facts(&d.trackers.0[i].signal, live, wide);
         let caught = d.bench.caught[i].clone();
-        window(p, x, y, w, 244.0, |p| {
-            line(p, [14.0, 5.0, if wide { face } else { 190.0 }, 32.0], &d.seats.0[i].spec.name, 23.0, darken(c, 0.3), if wide { JustifyContent::Center } else { JustifyContent::Start });
+        window(p, x, y, w, if tall { 497.0 } else { 244.0 }, |p| {
+            line(p, [14.0, 5.0, if tall { 550.0 } else if wide { face } else { 190.0 }, 32.0], &d.seats.0[i].spec.name, 23.0, darken(c, 0.3), if wide { JustifyContent::Center } else { JustifyContent::Start });
             p.spawn((
-                Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(18.0)), overflow: Overflow::clip(), ..centered(at(12.0, 38.0, face, if wide { face - 4.0 } else { face })) },
+                Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(18.0)), overflow: Overflow::clip(), ..centered(at(12.0, 38.0, if tall { 554.0 } else { face }, if tall { 224.0 } else if wide { face - 4.0 } else { face })) },
                 well(mix(c, Color::WHITE, 0.8)),
             ))
             .with_children(|p| {
@@ -209,11 +219,11 @@ pub fn draw(p: &mut Ui, d: &mut Data) {
                     p.spawn((Node { width: px(face), height: px(face), flex_shrink: 0.0, ..default() }, ImageNode { rect: Some(Rect::from_corners(from, from + CELL)), color: tint, ..ImageNode::new(image) }));
                 }
             });
-            // A la derecha, la señal; las tarjetas estrechas se quedan con lo principal.
-            let (fx, fw, rows) = if wide { (222.0, 338.0, 5) } else { (142.0, 134.0, 4) };
+            // Al lado o debajo, la señal; las tarjetas estrechas se quedan con lo principal.
+            let (fx, fy, fw, rows) = if tall { (16.0, 268.0, 546.0, 5) } else if wide { (222.0, 6.0, 338.0, 5) } else { (142.0, 38.0, 134.0, 4) };
             for (r, (name, value)) in list.into_iter().take(rows).enumerate() {
-                let y = if wide { 6.0 + 28.0 * r as f32 } else { 38.0 + 31.0 * r as f32 };
-                let ink = if r == 0 { if live { hex(0x0b7a56) } else { hex(0xc0303a) } } else { INK };
+                let y = fy + if wide { 28.0 } else { 31.0 } * r as f32;
+                let ink = if r == 0 { health(&d.trackers.0[i].signal, live) } else { INK };
                 if wide {
                     line(p, [fx, y, 90.0, 28.0], name, 20.0, hex(0x4a5878), JustifyContent::Start);
                     line(p, [fx + 86.0, y, fw - 86.0, 28.0], &value, 21.0, ink, JustifyContent::End);
@@ -222,7 +232,7 @@ pub fn draw(p: &mut Ui, d: &mut Data) {
                 }
             }
             // Y debajo, el último gesto con su fuerza.
-            let (gx, gy, gw) = if wide { (fx, 151.0, fw) } else { (12.0, 168.0, 262.0) };
+            let (gx, gy, gw) = if wide { (fx, fy + 145.0, fw) } else { (12.0, 168.0, 262.0) };
             let (text, power, count) = match &caught {
                 Some(c) => (c.what.clone(), c.power, c.count),
                 None if live => ("Haz el gesto…".into(), 0.0, 0),
@@ -264,5 +274,6 @@ mod tests {
         assert_eq!(say(true, false)[0], "58 de 60 /s");
         assert_eq!(say(true, true)[2], "34 ms (ida y vuelta, 21 ms)");
         assert_eq!((say(false, true)[0].as_str(), say(false, true)[2].as_str()), ("Ninguno", "Eco: 21 ms"));
+        assert_ne!(health(&s, true), health(&Signal { arrivals: 20.0, ..s }, true));
     }
 }
