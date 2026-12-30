@@ -69,13 +69,13 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Tu tenista corre solo: tú golpeas.",
                 },
                 Step {
-                    sensors: "Da un golpe con el brazo cuando el aro se cierre sobre la bola. Al sacar, el primer golpe la lanza.",
-                    touch: "Desliza el dedo cuando el aro se cierre sobre la bola. Al sacar, el primer toque la lanza.",
-                    keys: "Pulsa tu tecla (o desliza el ratón) cuando se cierre el aro. Al sacar, la primera vez la lanza.",
+                    sensors: "Golpea cuando el aro se cierre. Al sacar, el primer golpe la lanza.",
+                    touch: "Desliza cuando el aro se cierre. Al sacar, el primer toque la lanza.",
+                    keys: "Pulsa tu tecla al cerrarse el aro. Al sacar, la primera vez la lanza.",
                 },
                 Step {
-                    sensors: "Pronto va a un lado y tarde al otro. Hacia arriba y suave, globo; hacia abajo, dejada.",
-                    touch: "Pronto va a un lado y tarde al otro. Despacio y hacia arriba, globo; hacia abajo, dejada.",
+                    sensors: "Pronto o tarde cambia el lado. Arriba y suave, globo; abajo, dejada.",
+                    touch: "Pronto o tarde cambia el lado. Lento y arriba, globo; abajo, dejada.",
                     keys: "Pronto va a un lado y tarde al otro.",
                 },
             ],

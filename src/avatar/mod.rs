@@ -5,7 +5,7 @@
 //! golpes (`moves`), zancadas (`gait`) y lo que lo junta todo y usa el resto del juego (`anim`).
 
 pub mod anim;
-mod body;
+pub mod body;
 pub mod dog;
 pub mod build;
 pub mod face;

@@ -30,7 +30,7 @@ use crate::ui::canvas;
 use crate::ui::nav::Spring;
 use crate::ui::scenery::SceneRoot;
 use crate::ui::widgets::*;
-use crate::ui::world::{WorldLabel, tag};
+use crate::ui::world::{WorldLabel, name_pill, tag};
 
 /// Desaparece pasados unos segundos.
 #[derive(Component)]
@@ -45,7 +45,7 @@ pub fn plugin(app: &mut App) {
                 c.set_relative_speed(s.base);
             }
         })
-        .add_systems(Update, (expire, bits));
+        .add_systems(Update, (expire, lift, bits));
     #[cfg(test)]
     app.add_systems(Update, rehearse);
 }
@@ -105,9 +105,7 @@ pub fn crown(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32,
 }
 
 fn name_tag(kit: &mut Kit, label: WorldLabel, i: usize, session: &Session) -> Entity {
-    // Con mucha gente, los nombres largos encogen para no pisarse.
-    let size = if session.len() > 5 { (150.0 / session.name(i).chars().count().max(1) as f32).clamp(14.0, 20.0) } else { 20.0 };
-    let t = tag(&mut kit.commands, label, session.name(i), size, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
+    let t = name_pill(&mut kit.commands, label, session.name(i), PLAYER_COLORS[i]);
     kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
     t
 }
@@ -145,10 +143,20 @@ pub fn pop_beside(kit: &mut Kit, e: Entity, view: Option<usize>, at: Vec3, text:
 /// Texto enorme en el centro que rebota y desaparece.
 pub fn shout(commands: &mut Commands, text: &str, color: Color, seconds: f32) {
     let e = canvas(commands, 20, |p| {
-        p.spawn((centered(at(0.0, 190.0, 1280.0, 200.0)), Spring::from(0.35)))
+        p.spawn((centered(at(0.0, 136.0, 1280.0, 200.0)), Spring::from(0.35)))
             .with_children(|p| stroked(p, text, Stroke::hero(if text.chars().count() > 12 { 76.0 } else { 128.0 }, color)));
     });
-    commands.entity(e).insert((Ttl(seconds), SceneRoot));
+    commands.entity(e).insert((Ttl(seconds), Shout, SceneRoot));
+}
+
+/// Rótulo en grande.
+#[derive(Component)]
+struct Shout;
+
+/// En una repetición sube: en medio va justo lo que se repite.
+fn lift(replay: Res<super::replay::Replay>, mut q: Query<&mut Node, With<Shout>>) {
+    let top = if replay.active() { percent(-9.0) } else { px(0.0) };
+    q.iter_mut().filter(|n| n.top != top && (replay.active() || n.top != Val::Auto)).for_each(|mut n| n.top = top);
 }
 
 fn expire(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Ttl)>) {

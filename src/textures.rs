@@ -503,7 +503,8 @@ fn texel(t: Tex, uv: Vec2) -> (Vec3, f32) {
             let weave = 0.5 + 0.25 * (uv.x * TAU * 90.0).sin() + 0.25 * (uv.y * TAU * 90.0).sin();
             let n = fbm(uv, 4, 4, 291);
             let scuff = step(0.62, 0.8, fbm(warp(0.3, 293), 6, 4, 292));
-            (Vec3::splat(0.90 + 0.08 * n + 0.03 * weave - 0.09 * scuff), 0.6 * weave + 0.4 * n)
+            // La trama, casi solo de cerca: con más relieve hacía aguas a lo lejos.
+            (Vec3::splat(0.86 + 0.08 * n + 0.012 * weave - 0.09 * scuff), 0.12 * weave + 0.6 * n)
         }
         Tex::Lawn | Tex::Green => {
             let blade = noise(Vec2::new(uv.x, uv.y + 0.01 * (uv.x * TAU * 5.0).sin()), 250, 90, 301);

@@ -325,7 +325,9 @@ fn layout(hud: &Hud, t: &Table) -> Vec<(Key, Rect, Piece)> {
         if !hud.own_cards && !rest.is_empty() {
             // Con tres vistas, en el cuarto que sobra; si no, en el centro.
             let free = if t.split == 3 { panes(3)[3] } else { full };
-            let (cols, w) = (if t.split == 3 { 4 } else { 6 }, 122.0);
+            // Sin puntos va el nombre, que necesita sitio para leerse entero.
+            let wide = rest.iter().any(|i| hud.own_cards || score(*i).is_empty());
+            let (cols, w) = match (t.split == 3, wide) { (true, true) => (3, 200.0), (true, false) => (4, 122.0), (_, true) => (4, 194.0), _ => (6, 122.0) };
             for (k, i) in rest.iter().enumerate() {
                 let row = &rest[k / cols * cols..(k / cols * cols + cols).min(rest.len())];
                 let x = free.center().x - row.len() as f32 * w / 2.0 + (k % cols) as f32 * w;
@@ -337,7 +339,14 @@ fn layout(hud: &Hud, t: &Table) -> Vec<(Key, Rect, Piece)> {
         let w = ((CANVAS.x - 16.0) / t.n.max(1) as f32 - 8.0).min(236.0);
         let left = (CANVAS.x - t.n as f32 * (w + 8.0)) / 2.0 + 4.0;
         for i in 0..t.n {
-            let (x, lit) = (left + i as f32 * (w + 8.0), hud.turn == Some(i));
+            // En el centro de abajo, de espaldas, está quien juega: con una o dos tarjetas, a los lados.
+            let x = match t.n {
+                1 => CANVAS.x - EDGE - w,
+                2 if i == 0 => EDGE,
+                2 => CANVAS.x - EDGE - w,
+                _ => left + i as f32 * (w + 8.0),
+            };
+            let lit = hud.turn == Some(i);
             let y = if lit { 626.0 } else { 634.0 };
             out.push((("tarjeta", i), Rect::new(x, y, x + w, y + 74.0), Piece::Card { player: i, score: score(i), note: hud.notes[i].clone(), lit }));
         }
@@ -421,11 +430,15 @@ fn settle(area: Rect, corner: Corner, size: Vec2, taken: &[Rect]) -> Rect {
 #[derive(Component)]
 struct HudPiece;
 
+/// Lo que tapa el marcador ahora mismo, en puntos del lienzo: ahí no se ponen nombres.
+#[derive(Resource, Default)]
+pub struct Taken(pub Vec<Rect>);
+
 /// Lo que hay dibujado de cada pieza.
 type Shown = HashMap<Key, (Entity, Rect, Piece)>;
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Hud>().add_systems(Update, draw.after(super::MatchSet::Play).run_if(in_state(Screen::Match)));
+    app.init_resource::<Hud>().init_resource::<Taken>().add_systems(Update, draw.after(super::MatchSet::Play).run_if(in_state(Screen::Match)));
 }
 
 fn draw(
@@ -439,6 +452,7 @@ fn draw(
     mut photos: Photos,
     alive: Query<(), With<HudPiece>>,
     mut shown: Local<Shown>,
+    mut taken: ResMut<Taken>,
     mut was: Local<bool>,
 ) {
     let on = matches!(game.phase, Phase::Play | Phase::Countdown) && !replay.active();
@@ -454,6 +468,7 @@ fn draw(
     } else {
         vec![]
     };
+    taken.0 = want.iter().map(|w| w.1).collect();
     shown.retain(|k, s| {
         let keep = want.iter().any(|w| w.0 == *k);
         if !keep {
@@ -568,7 +583,7 @@ impl Piece {
             Piece::Baseball(_) => vec2(348.0, 150.0),
             Piece::Teams { players, .. } => vec2(216.0 + 32.0 * players.iter().map(Vec::len).max().unwrap_or(0) as f32, 110.0),
             Piece::Rally(rows) => vec2(256.0 + 40.0 * rows.iter().map(|r| r.games.len()).max().unwrap_or(0) as f32, 14.0 + 48.0 * rows.len() as f32),
-            Piece::Golf { pars, rows, .. } => vec2(276.0 + 46.0 * pars.len() as f32, 86.0 + 44.0 * rows.len() as f32),
+            Piece::Golf { pars, rows, .. } => vec2(312.0 + 46.0 * pars.len() as f32, 86.0 + 44.0 * rows.len() as f32),
             Piece::Hole { .. } => vec2(230.0, 108.0),
             Piece::Medals { .. } => vec2(296.0, 116.0),
         }
@@ -577,8 +592,8 @@ impl Piece {
     /// Dibuja la pieza ajustada a un rectángulo. Sirve también fuera del marcador, dentro de
     /// cualquier `ui::canvas`.
     pub fn draw(&self, p: &mut Ui, r: Rect, cast: &mut Cast) {
-        // Las tarjetas se maquetan a su ancho; lo demás se dibuja a su tamaño y se escala entero.
-        let size = if matches!(self, Piece::Card { .. } | Piece::Tag { .. }) { r.size() } else { self.size() };
+        // Las tarjetas y las barras se maquetan a su sitio; lo demás se dibuja a su tamaño y se escala entero.
+        let size = if matches!(self, Piece::Card { .. } | Piece::Tag { .. } | Piece::Bar(_)) { r.size() } else { self.size() };
         let k = (r.size() / size).min_element().max(0.05);
         let corner = r.center() - size / 2.0;
         p.spawn((at(corner.x, corner.y, size.x, size.y), UiTransform::from_scale(Vec2::splat(k)))).with_children(|p| self.body(p, size, cast));
@@ -654,8 +669,13 @@ impl Piece {
                 });
             }),
             Piece::Bar(g) => plate(p, all, 18.0, g.color, false, |p| {
-                p.spawn(centered(at(0.0, 2.0, s.x - 6.0, 26.0))).with_children(|p| label(p, g.label.clone(), 20.0, INK));
-                tube(p, [16.0, 30.0, s.x - 38.0, 19.0], g);
+                // En un cuarto de pantalla es más baja, pero la letra no encoge.
+                let (y, down, tall) = if s.y < 56.0 { (-1.0, 24.0, 13.0) } else { (2.0, 30.0, 19.0) };
+                p.spawn(centered(at(0.0, y, s.x - 6.0, 26.0))).with_children(|p| {
+                    let (t, size) = fit(&g.label, s.x - 24.0, 20.0);
+                    label(p, t, size, INK);
+                });
+                tube(p, [16.0, down, s.x - 38.0, tall], g);
             }),
             Piece::Power(g) => plate(p, all, 24.0, g.color, false, |p| {
                 let (h, w) = (s.y - 62.0, 38.0);
@@ -969,30 +989,30 @@ fn golf(p: &mut Ui, s: Vec2, pars: &[u8], rows: &[(usize, Vec<Option<u8>>)], hol
     plate(p, [0.0, 0.0, s.x, s.y], 22.0, MINT, false, |p| {
         p.spawn((Node { border_radius: BorderRadius::px(18.0, 18.0, 0.0, 0.0), ..at(0.0, 0.0, s.x - 6.0, 40.0) }, jelly(MINT)));
         if hole < pars.len() {
-            p.spawn((Node { border_radius: BorderRadius::all(px(12.0)), ..at(159.0 + 46.0 * hole as f32, 42.0, 44.0, s.y - 53.0) }, BackgroundColor(alpha(GOLD, 0.32))));
-            p.spawn((Node { border_radius: BorderRadius::all(px(12.0)), ..at(159.0 + 46.0 * hole as f32, 3.0, 44.0, 34.0) }, jelly(AMBER)));
+            p.spawn((Node { border_radius: BorderRadius::all(px(12.0)), ..at(195.0 + 46.0 * hole as f32, 42.0, 44.0, s.y - 53.0) }, BackgroundColor(alpha(GOLD, 0.32))));
+            p.spawn((Node { border_radius: BorderRadius::all(px(12.0)), ..at(195.0 + 46.0 * hole as f32, 3.0, 44.0, 34.0) }, jelly(AMBER)));
         }
         let cell = |p: &mut Ui, x: f32, y: f32, w: f32, text: String, size: f32, c: Color| {
             p.spawn(centered(at(x, y, w, 36.0))).with_children(|p| label(p, text, size, c));
         };
-        cell(p, 6.0, 2.0, 150.0, "Hoyo".into(), 22.0, Color::WHITE);
-        cell(p, 6.0, 40.0, 150.0, "Par".into(), 21.0, DIM);
+        cell(p, 6.0, 2.0, 186.0, "Hoyo".into(), 22.0, Color::WHITE);
+        cell(p, 6.0, 40.0, 186.0, "Par".into(), 21.0, DIM);
         cell(p, total, 2.0, 104.0, "Total".into(), 22.0, Color::WHITE);
         cell(p, total, 40.0, 104.0, pars.iter().map(|v| *v as u32).sum::<u32>().to_string(), 21.0, DIM);
         for (k, par) in pars.iter().enumerate() {
-            let x = 158.0 + 46.0 * k as f32;
+            let x = 194.0 + 46.0 * k as f32;
             cell(p, x, 2.0, 46.0, (k + 1).to_string(), 22.0, Color::WHITE);
             cell(p, x, 40.0, 46.0, par.to_string(), 21.0, DIM);
         }
         for (j, (i, strokes)) in rows.iter().enumerate() {
             let y = 78.0 + 44.0 * j as f32;
             p.spawn(at(8.0, y, 36.0, 36.0)).with_children(|p| cast.face(p, *i, 36.0));
-            let (t, size) = fit(cast.name(*i), 106.0, 21.0);
-            p.spawn(row([50.0, y, 108.0, 36.0], 0.0)).with_children(|p| label(p, t, size, darken(PLAYER_COLORS[*i], 0.3)));
+            let (t, size) = fit(cast.name(*i), 142.0, 21.0);
+            p.spawn(row([50.0, y, 144.0, 36.0], 0.0)).with_children(|p| label(p, t, size, darken(PLAYER_COLORS[*i], 0.3)));
             for (k, (n, par)) in strokes.iter().zip(pars).enumerate() {
                 let Some(n) = n else { continue };
                 // Bajo par, redondo; sobre par, cuadrado: como en las tarjetas de verdad.
-                let (d, x) = (*n as i32 - *par as i32, 158.0 + 46.0 * k as f32);
+                let (d, x) = (*n as i32 - *par as i32, 194.0 + 46.0 * k as f32);
                 let (back, round, ink) = match d {
                     ..=-2 => (GOLD, 18.0, INK),
                     -1 => (MINT, 18.0, Color::WHITE),

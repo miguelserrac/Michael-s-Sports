@@ -119,7 +119,7 @@ fn sight(c: Color) -> Geo {
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
-    let people: Vec<usize> = (0..n).filter(|i| !session.automatic(&seats, *i)).collect();
+    let people = session.people(&seats);
     let duel = Duel::new(n, rand::random());
     cams.split(&people);
     let views = if people.len() > 1 { people.len() } else { 0 };

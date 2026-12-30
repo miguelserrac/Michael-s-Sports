@@ -159,7 +159,7 @@ fn hoop() -> Geo {
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, ground: Res<Ground>, mood: Res<Mood>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
-    let people: Vec<usize> = (0..n).filter(|i| !session.automatic(&seats, *i)).collect();
+    let people = session.people(&seats);
     let jump = Jump::new(n, Vec2::new(-60.0, -440.0), target(), rand::random());
     cams.split(&people);
     let views = if people.len() > 1 { people.len() } else { 0 };
@@ -652,6 +652,10 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     let views = if people.is_empty() { &lead[..] } else { people };
     court.hud.follow(&PIECES, views);
     let many = views.len();
+    // Si la cámara cambia de paracaidista, lo del anterior se va con él.
+    if people.is_empty() {
+        PIECES.iter().for_each(|k| court.hud.drop(k));
+    }
     for (k, i) in views.iter().copied().enumerate() {
         let own = (views.len() > 1).then_some(i);
         let d = &j.who[i];

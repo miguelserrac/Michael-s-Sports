@@ -100,10 +100,10 @@ impl Look {
     /// Luna llena: azul hondo, y las luces del pueblo encendidas.
     pub const NIGHT: Look = Look {
         sun: hex(0xb4c8ff),
-        lux: 3_300.0,
+        lux: 4_100.0,
         toward: Vec3::new(0.42, 0.52, -0.78),
         ambient: hex(0x8ea6ff),
-        brightness: 620.0,
+        brightness: 880.0,
         haze: Color::linear_rgb(0.040, 0.082, 0.190),
         zenith: Color::linear_rgb(0.006, 0.014, 0.060),
         glow: Color::linear_rgba(0.80, 0.92, 1.15, 0.05),

@@ -72,9 +72,15 @@ jobs:
           path: capturas-mando
           if-no-files-found: ignore
 
+  # Dibujar por software es lento: las 24 actividades y los 15 retos se reparten entre varias máquinas.
   capturas:
     if: github.event_name != 'release'
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [resto, 0/4, 1/4, 2/4, 3/4]
     steps:
       - uses: actions/checkout@v4
       - name: Dependencias del sistema y Vulkan por software
@@ -87,13 +93,26 @@ jobs:
         run: cargo test --locked shots -- --ignored --nocapture
         env:
           SHOTS: ${{ github.workspace }}/capturas
+          PART: ${{ matrix.parte }}
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: capturas
+          name: capturas-parte-${{ strategy.job-index }}
           path: capturas
           if-no-files-found: error
+
+  album:
+    needs: capturas
+    if: ${{ !cancelled() && github.event_name != 'release' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Todas las capturas juntas
+        uses: actions/upload-artifact/merge@v4
+        with:
+          name: capturas
+          pattern: capturas-parte-*
+          delete-merged: true
 
   windows:
     runs-on: windows-latest

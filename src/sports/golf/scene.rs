@@ -16,6 +16,7 @@ use crate::island::links::{Hole, holes, ponds};
 use crate::island::{self, venue as site};
 use crate::kit::Kit;
 use crate::props;
+use crate::sky::Mood;
 use crate::state::{Lobby, Screen};
 use crate::textures::{Painter, Tex};
 use crate::ui::scenery::CameraRig;
@@ -183,6 +184,19 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
     }
 }
 
+/// Agua de estanque.
+#[derive(Component)]
+pub struct Pool;
+
+/// De noche el agua de los estanques se apaga, como la del mar: si no, parecen piscinas encendidas.
+pub fn dim(mood: Res<Mood>, pool: Query<&MeshMaterial3d<StandardMaterial>, With<Pool>>, mut paints: ResMut<Assets<StandardMaterial>>, mut was: Local<f32>) {
+    let k = 1.0 - 0.72 * mood.now.night;
+    if (k - *was).abs() < 0.01 { return }
+    let Some(paint) = pool.iter().next().and_then(|m| paints.get_mut(&m.0)) else { return };
+    paint.base_color = Color::srgb(k, k, k);
+    *was = k;
+}
+
 /// Un estanque: lámina de agua con ondas dibujadas, orilla de piedras y juncos.
 fn pond(kit: &mut Kit, f: &Frame, k: usize, kids: &mut Vec<Entity>) {
     let w = ponds()[k];
@@ -200,7 +214,7 @@ fn pond(kit: &mut Kit, f: &Frame, k: usize, kids: &mut Vec<Entity>) {
     let at = f.place(Transform::from_translation(w.at));
     let shine = kit.material("agua del estanque", Color::WHITE, |c| StandardMaterial { base_color: c, perceptual_roughness: 0.16, reflectance: 0.45, ..default() });
     let e = kit.geo(g, &shine, at);
-    kit.commands.entity(e).insert(NotShadowCaster);
+    kit.commands.entity(e).insert((NotShadowCaster, Pool));
     kids.push(e);
     let mut g = Geo::new();
     let n = 34;

@@ -64,7 +64,7 @@ fn frame() -> (Vec3, Vec3, f32) {
 
 #[allow(clippy::too_many_arguments)]
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, game: Res<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
-    let human: [bool; 2] = std::array::from_fn(|i| !session.automatic(&seats, i));
+    let human: [bool; 2] = std::array::from_fn(|i| session.person(&seats, i));
     let level = lobby.difficulty;
     let skill = std::array::from_fn(|i| if game.champion == Some(i) { super::cuts::CHAMPION } else { level.pick(super::cuts::SKILLS[0], super::cuts::SKILLS[1], super::cuts::SKILLS[2]) });
     let root = fx::scene_root(&mut kit);

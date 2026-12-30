@@ -16,7 +16,7 @@ use crate::geo::*;
 use crate::kit::Kit;
 use crate::motion::{Act, Gesture, Side};
 use crate::network::{Haptic, Pad, PadKey};
-use crate::play::hud::{Corner, Gauge, Map, Piece};
+use crate::play::hud::{Corner, Gauge, Map, Piece, over_card};
 use crate::play::race::{Pass, clock};
 use crate::play::replay::Recorded;
 use crate::play::views::{Cameras, slot};
@@ -66,7 +66,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     let root = fx::scene_root(&mut kit);
     let n = session.len();
     let run = Run::new(game.option, n, rand::random());
-    let people: Vec<usize> = (0..n).filter(|i| !session.automatic(&seats, *i)).collect();
+    let people = session.people(&seats);
     let mut kids = scene::build(&mut kit, &run.course, &people);
     cams.split(&people);
     let views = if people.len() > 1 { people.len() } else { 0 };
@@ -480,11 +480,13 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     }
     let marks = |i: usize| run.course.gates.iter().enumerate().map(|(k, g)| (g.at.xz(), run.target(i) == Some(k))).collect();
     run.race.board(&mut court.hud, views, &st.map, &at, &marks);
-    for i in views.iter().copied() {
+    for (k, i) in views.iter().copied().enumerate() {
         let own = (views.len() > 1).then_some(i);
         let flow = run.riders[i].boat.flow;
         // Redondeado: solo se vuelve a dibujar cuando se nota.
-        court.hud.pin("ritmo", i, own, Corner::TopLeft, Piece::Bar(Gauge { label: if flow > 0.8 { "¡Buen ritmo!" } else { "Ritmo" }.into(), value: (flow * 24.0).round() / 24.0, color: if flow > 0.8 { GOLD } else { TEAL }, sweet: None }));
+        let bar = Piece::Bar(Gauge { label: if flow > 0.8 { "¡Buen ritmo!" } else { "Ritmo" }.into(), value: (flow * 24.0).round() / 24.0, color: if flow > 0.8 { GOLD } else { TEAL }, sweet: None });
+        // En un cuarto de pantalla, encima de su tarjeta: en medio va quien corre.
+        if views.len() > 2 { court.hud.put("ritmo", i, over_card(views.len(), k, Vec2::new(232.0, 48.0)), bar) } else { court.hud.pin("ritmo", i, own, Corner::TopLeft, bar) }
     }
     court.hud.hint = match people {
         [i] if run.race.runners[*i].done < 25.0 && run.race.clock < 9.0 => "Un lado y luego el otro, sin prisa.".into(),

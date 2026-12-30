@@ -16,7 +16,7 @@ pub const CHAMPION: f32 = 0.72;
 pub const STEP: f32 = 1.0 / 120.0;
 /// Borde de la tarima y distancia de combate.
 pub const EDGE: f32 = 3.25;
-pub const GAP: f32 = 1.55;
+pub const GAP: f32 = 1.32;
 /// Asaltos para ganar.
 pub const WINS: u8 = 2;
 /// Del gesto al impacto.

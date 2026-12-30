@@ -33,6 +33,8 @@ pub struct Mats {
     pub sky: Handle<Surface>,
     /// Redes de portería, tenis o canasta: `Tex::Net`, por las dos caras y con los huecos abiertos.
     pub net: Handle<Surface>,
+    /// Solo da sombra, sin verse: para que lo muy detallado proyecte la de una malla sencilla.
+    pub shade: Handle<Surface>,
     /// Esmalte satinado para bolas, peanas y relojes.
     pub satin: Handle<StandardMaterial>,
     /// Sin iluminación, para fondos, brillos y confeti.
@@ -176,10 +178,11 @@ pub fn install_assets(app: &mut App) {
     let river = f.add(maker.surface(Kind::River, StandardMaterial { cull_mode: None, ..default() }));
     let sky = f.add(maker.surface(Kind::Sky, StandardMaterial { unlit: true, fog_enabled: false, cull_mode: None, ..default() }));
     let net = f.add(maker.surface(Kind::Net, StandardMaterial { cull_mode: None, double_sided: true, ..default() }));
+    let shade = f.add(maker.surface(Kind::Shade, StandardMaterial { cull_mode: None, ..default() }));
     let mirror = f.add(maker.prop(true, None));
     let mut m = world.resource_mut::<Assets<StandardMaterial>>();
     let mats = Mats {
-        toy, mirror, terrain, sea, river, lava, sky, net,
+        toy, mirror, terrain, sea, river, lava, sky, net, shade,
         satin: m.add(StandardMaterial { perceptual_roughness: 0.6, reflectance: 0.25, ..default() }),
         glow: m.add(StandardMaterial { unlit: true, fog_enabled: false, ..default() }),
         gold: m.add(StandardMaterial { perceptual_roughness: 0.42, metallic: 0.45, reflectance: 0.6, ..default() }),

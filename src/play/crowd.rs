@@ -215,6 +215,16 @@ fn torso(f: &Folk) -> Geo {
     g
 }
 
+/// Lo que da sombra por el tronco y la cabeza: son cientos, y con todo su detalle pesaban más que
+/// el resto de la escena.
+fn shade() -> Geo {
+    let mut g = Geo::new();
+    g.lathe(Vec3::ZERO, &[(0.0, -0.09), (0.145, -0.03), (0.150, 0.40), (0.05, 0.53)], 8, CREAM);
+    g.nudge(|p| Vec3::new(p.x * 1.10, p.y, p.z * 0.74));
+    g.ellipsoid_res(Vec3::new(0.0, 0.75, 0.0), Vec3::new(0.165, 0.190, 0.165), CREAM, 8, 6);
+    g
+}
+
 /// Un brazo con el origen en el hombro y las manos hacia delante, como apoyadas en las rodillas.
 fn arm(f: &Folk, s: f32) -> Geo {
     let mut g = Geo::new();
@@ -362,9 +372,12 @@ fn crew(kit: &mut Kit, at: Transform, spots: &[Transform], points: Option<f32>) 
             };
             kit.adopt(e, &[legs, body]);
             kit.adopt(body, &arms);
+            let gloom = part(kit, "espectador: sombra", 0, &shade, Transform::IDENTITY);
+            kit.commands.entity(gloom).insert(MeshMaterial3d(kit.mats.shade.clone()));
+            kit.adopt(body, &[gloom]);
             // El banderín va en la mano derecha; la pancarta, por encima de la cabeza.
             kit.adopt(if prop == Prop::Flag { arms[1] } else { body }, &[held]);
-            for x in arms.into_iter().chain([held]) {
+            for x in arms.into_iter().chain([held, body]) {
                 kit.commands.entity(x).insert(NotShadowCaster);
             }
             let along = (spot.translation.x - lo) / (hi - lo).max(0.1);
@@ -561,5 +574,6 @@ mod tests {
             assert!(n < 3000, "espectador {k}: {n} vértices");
         }
         assert!(banner_cloth().sound());
+        assert!(shade().sound() && shade().vertex_count() < 120, "{} vértices", shade().vertex_count());
     }
 }
