@@ -1,4 +1,9 @@
 //! Béisbol.
+//!
+//! Para los retos del entrenamiento basta con: `ai::pitch` o `flight::deliver` (la bola que viene o
+//! la que se lanza, con su `target` en la zona), `flight::contact` y `flight::fly` (el golpe y su
+//! vuelo: `landing()` y `gone` si sale del campo), `scene::pieces` con sus `Prop` (bola, zona y
+//! aros), y las cámaras `game::at_bat` y `game::on_mound`.
 
 pub mod ai;
 pub mod field;

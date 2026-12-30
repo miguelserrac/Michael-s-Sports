@@ -279,6 +279,12 @@ pub fn fly(h: &Hit) -> Path {
                 }
             }
         }
+        // Rodando pegada a la valla, que se cierra hacia las líneas: no la atraviesa.
+        if out.gone.is_none() && out.wall.is_some() && p.z < 0.0 && p.xz().length() > limit {
+            let n = Vec3::new(p.x, 0.0, p.z).normalize();
+            p -= n * (p.xz().length() - limit);
+            v -= n * v.dot(n).max(0.0);
+        }
         if n % each == 0 {
             out.points.push(p);
         }
@@ -374,7 +380,7 @@ mod tests {
 
     #[test]
     fn balls_stay_inside_the_park() {
-        for k in 0..400 {
+        for k in (0..400).cycle().take(4000) {
             let p = Pitch::new(Kind::Fast, ZONE + Vec2::new(noise(0.2), noise(0.2)), 1.0, 0.84);
             let Some(h) = contact(&p, &swing(0.3 + k as f32 / 400.0, noise(0.5)), noise(0.05), 0.14, &mut noise) else { continue };
             let path = fly(&h);

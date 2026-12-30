@@ -75,15 +75,16 @@ fn bench(k: usize) -> Transform {
     Transform::from_translation(at).with_rotation(facing(Vec3::new(-at.x * 0.6, 0.0, 9.0)))
 }
 
-/// Cámara por detrás de quien tira y corrida hacia el centro: aro grande, tirador de cintura para
-/// arriba por encima de las tarjetas, y aire para ver el balón en lo más alto. De frente, a medio
-/// lado y en la esquina: metros por detrás, altura, cuánto mira hacia el aro, a qué altura y ángulo.
+/// Cámara por detrás de quien tira y corrida hacia el centro: tirador y aro grandes, de cintura para
+/// arriba por encima de las tarjetas, y aire para ver el balón en lo más alto. Un encuadre por
+/// carro: hacia qué lado se pone (del ángulo del carro), metros por detrás, altura, cuánto mira
+/// hacia el aro, a qué altura, y ángulo. Entre dos carros, de uno a otro.
 fn behind(a: f32) -> (Vec3, Vec3, f32) {
-    const SHOTS: [[f32; 5]; 3] = [[4.5, 1.95, 0.30, 1.90, 0.81], [6.4, 2.10, 0.35, 2.20, 0.59], [5.4, 2.60, 0.40, 2.20, 0.58]];
-    let q = (a.abs() / angle(1)).min(2.0);
-    let (k, t) = if q < 1.0 { (0, q) } else { (1, ((q - 1.0) / (angle(0) / angle(1) - 1.0)).min(1.0)) };
-    let v: [f32; 5] = std::array::from_fn(|j| SHOTS[k][j] + (SHOTS[k + 1][j] - SHOTS[k][j]) * ease(t));
-    (on_arc(a * 0.3 + 0.08, RANGE + v[0]).with_y(v[1]), on_arc(a, RANGE).lerp(HOOP, v[2]).with_y(v[3]), v[4])
+    const SHOTS: [[f32; 6]; CARTS] = [[0.45, 4.4, 2.4, 0.30, 2.1, 0.68], [0.50, 5.4, 2.1, 0.32, 2.0, 0.70], [0.55, 4.4, 2.0, 0.40, 1.8, 0.86], [0.60, 5.4, 1.8, 0.30, 2.0, 0.64], [0.60, 4.4, 2.4, 0.30, 2.1, 0.68]];
+    let k = (0..CARTS - 2).find(|k| a >= angle(k + 1)).unwrap_or(CARTS - 2);
+    let t = ease(((angle(k) - a) / (angle(k) - angle(k + 1))).clamp(0.0, 1.0));
+    let v: [f32; 6] = std::array::from_fn(|j| SHOTS[k][j] + (SHOTS[k + 1][j] - SHOTS[k][j]) * t);
+    (on_arc(a * v[0] + 0.08, RANGE + v[1]).with_y(v[2]), on_arc(a, RANGE).lerp(HOOP, v[3]).with_y(v[4]), v[5])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1053,7 +1054,8 @@ mod tests {
             for p in [HOOP + Vec3::Y * 0.9, spot(k) + Vec3::Y * 0.75, spot(k) + Vec3::Y * 2.2, top] {
                 let q = view.rotation.inverse() * (p - eye);
                 let (x, y) = (q.x / -q.z / (fov / 2.0).tan() / (16.0 / 9.0), q.y / -q.z / (fov / 2.0).tan());
-                assert!(q.z < 0.0 && x.abs() < 0.76 && (-0.66..0.90).contains(&y), "carro {k}: {p} cae en {x:.2}, {y:.2}");
+                assert!(p.xz() != spot(k).xz() || x.abs() < 0.45, "quien tira, muy a un lado: {x:.2}");
+                assert!(q.z < 0.0 && x.abs() < 0.72 && (-0.66..0.92).contains(&y), "carro {k}: {p} cae en {x:.2}, {y:.2}");
             }
         }
     }

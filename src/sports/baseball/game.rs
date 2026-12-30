@@ -33,6 +33,8 @@ pub const LEAD: f32 = 0.09;
 const ARM: f32 = 0.62;
 /// Dónde se pone quien batea.
 pub const STANCE: Vec3 = Vec3::new(-0.98, 0.0, 0.05);
+/// Lo que se queda la cámara con el golpe antes de irse con la bola.
+const HOLD: f32 = 0.42;
 /// Compañeros que pone el juego en cada equipo.
 const MATES: usize = 6;
 
@@ -1038,17 +1040,17 @@ fn hud(p: &mut Ballpark, court: &mut Court) {
 }
 
 /// Detrás del plato: quien batea a la izquierda, y enfrente quien lanza.
-fn at_bat(narrow: bool) -> (Vec3, Vec3, f32) {
+pub fn at_bat(narrow: bool) -> (Vec3, Vec3, f32) {
     if narrow { (Vec3::new(-0.42, 2.75, 6.1), Vec3::new(-0.10, 0.80, -6.0), 0.72) } else { (Vec3::new(-0.42, 2.75, 6.1), Vec3::new(0.05, 0.75, -6.0), 0.60) }
 }
 
 /// Detrás de quien lanza: la zona, al fondo, y quien batea.
-fn on_mound(narrow: bool) -> (Vec3, Vec3, f32) {
+pub fn on_mound(narrow: bool) -> (Vec3, Vec3, f32) {
     if narrow { (Vec3::new(1.15, 2.95, -18.6), Vec3::new(-0.10, 1.05, 0.0), 0.42) } else { (Vec3::new(1.7, 2.9, -18.8), Vec3::new(-0.35, 1.05, 0.0), 0.36) }
 }
 
 fn film(p: &mut Ballpark, cams: &mut Cameras, dt: f32) {
-    let duel = matches!(p.step, Step::Ready | Step::Windup(_) | Step::Flight | Step::Called) || p.step == Step::After && p.play.is_none();
+    let duel = matches!(p.step, Step::Ready | Step::Windup(_) | Step::Flight | Step::Called) || p.step == Step::After && p.play.is_none() || p.step == Step::Live && p.t < HOLD;
     let goal = match p.step {
         Step::Live if p.trot => p.play.as_ref().and_then(|x| x.runs[0]).map_or(p.ball, |r| r.at(p.t).0 + Vec3::Y * 1.2),
         Step::Live | Step::After if p.play.is_some() => p.ball,
@@ -1083,7 +1085,7 @@ fn film(p: &mut Ballpark, cams: &mut Cameras, dt: f32) {
     if matches!(p.step, Step::Switch | Step::Over) || p.play.is_none() {
         return;
     }
-    let first = !cams.on() && p.step == Step::Live && p.t < 2.0 * dt || cams.on();
+    let first = p.step == Step::Live && p.t < HOLD + 1.5 * dt;
     cams.aside(true);
     if p.trot {
         cams.main.aim(p.focus * 0.55 + Vec3::new(0.0, 1.4, -6.5), p.focus, 0.52);
