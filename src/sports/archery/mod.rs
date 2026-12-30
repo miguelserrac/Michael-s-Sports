@@ -1,6 +1,9 @@
 //! Tiro con arco.
 
+mod ai;
+mod course;
 mod physics;
+mod rules;
 
 use bevy::prelude::*;
 
@@ -67,6 +70,11 @@ pub static SPORT: SportDef = SportDef {
     venue,
     poster,
 };
+
+/// Cuánto se corrige la flecha de una persona hacia la perfecta.
+fn aid(level: crate::state::Difficulty) -> f32 {
+    level.pick(0.38, 0.16, 0.0)
+}
 
 fn plugin(_app: &mut App) {}
 
