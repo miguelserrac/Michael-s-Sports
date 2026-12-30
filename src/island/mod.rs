@@ -28,7 +28,7 @@
 //! - **Oleaje**: `swell(x, z, t)` en coordenadas de la isla es la altura del agua que se dibuja,
 //!   para que lo que flota suba y baje con ella (`Ground::swell` en las del mundo).
 //! - **Golf y disco**: `links::holes()`, dieciocho hoyos con tee, calle, green, búnkeres y par, ya
-//!   modelados y segados en el terreno.
+//!   modelados y segados en el terreno. `trunks()` son los árboles, para chocar con ellos.
 //! - **Puntos de interés**: `sights::SIGHTS`, ochenta, con nombre, frase, sitio y horario.
 //! - **Menús**: `plaza()` es el marco de los menús; los encuadres de cada pantalla están en
 //!   `views` y la cámara los recorre en `ui::scenery`.
@@ -51,6 +51,7 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 
+pub use flora::{Trunk, trunks};
 pub use life::Shown;
 pub use pieces::hot_air_balloon;
 pub use sights::When;
