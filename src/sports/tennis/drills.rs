@@ -92,7 +92,9 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
             gear::hold(&mut kit, e, gear::RIGHT, gear::Piece::Racket, gear::Look::of(PLAYER_COLORS[i], progress.skill(&session.players[i].spec.id, Sport::Tennis)));
         }
         scene::halo(&mut kit, e, i);
-        fx::name_over(&mut kit, e, i, &session, if i == me { -0.32 } else { 2.1 });
+        if i != me {
+            fx::name_over(&mut kit, e, i, &session, 2.1);
+        }
         kids.push(e);
     }
     kit.adopt(root, &kids);
