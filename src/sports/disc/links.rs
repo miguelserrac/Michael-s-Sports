@@ -301,6 +301,24 @@ mod tests {
         assert!(in_ >= 50, "{in_} de 54");
     }
 
+    /// «De lejos» y «A la primera» están al alcance de quien acierta con la fuerza y la línea.
+    #[test]
+    fn long_throws_and_aces_can_go_in() {
+        let g = DiscGolf;
+        let (mut long, mut aces) = (0, 0);
+        for k in 0..18 {
+            let f = Field::basket(k);
+            let d = (f.tee - f.cup).xz().normalize();
+            let q = f.cup.xz() + d * 31.0;
+            for (p, n) in [(Vec3::new(q.x, f.height(q), q.y), &mut long), (f.tee, &mut aces)] {
+                let tool = g.choose(&f, p);
+                *n += g.run(&f, p, &g.solve(&f, p, tool, f.cup, breeze(k)), breeze(k), true).holed as u32;
+            }
+        }
+        println!("de 18: {long} desde 31 m y {aces} a la primera");
+        assert!(long >= 9 && aces >= 3, "{long} y {aces}");
+    }
+
     #[test]
     fn each_level_plays_better_than_the_one_below() {
         let fields: Vec<Field> = (0..18).map(Field::basket).collect();

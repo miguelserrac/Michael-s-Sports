@@ -221,5 +221,7 @@ pub mod tests {
         assert!(t.windows(2).all(|w| w[0].0 > w[1].0 + 0.4), "{t:?}");
         assert!((1.8..6.5).contains(&t[0].0), "la fácil se deja ganar: {t:?}");
         assert!((-3.4..-0.6).contains(&t[3].0), "la campeona baja del par: {t:?}");
+        // Y «Bajo par» y «Pajarería» (tres seguidos) se pueden ganar.
+        assert!(t[2].1 <= -1.0 && t[3].1 <= -3.0, "{t:?}");
     }
 }

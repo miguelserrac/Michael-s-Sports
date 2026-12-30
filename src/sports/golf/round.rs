@@ -1190,7 +1190,7 @@ fn board(court: &mut Court, r: &Round) {
     let meters = r.field.left(ball);
     // De metro en metro mientras vuela: así no se redibuja sin parar.
     let meters = if meters > 10.0 { meters.round() } else { (meters * 10.0).round() / 10.0 };
-    court.hud.pin("hoyo", 0, None, Corner::TopLeft, Piece::Hole { hole: r.holes[r.now] + 1, par: r.par(), stroke: stroke.max(1), meters });
+    court.hud.pin("hoyo", 0, None, Corner::TopLeft, Piece::Hole { hole: r.holes[r.now] + 1, par: r.par(), stroke: stroke.max(1), meters, word: if r.craft.leaves_hand() { "Tiro" } else { "Golpe" } });
     let d = r.dir();
     let (ahead, right) = (r.wind.xz().dot(d), r.wind.xz().perp_dot(d) * -1.0);
     let speed = (r.wind.length() * 10.0).round() / 10.0;
