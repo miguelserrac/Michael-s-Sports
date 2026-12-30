@@ -292,15 +292,20 @@ fn bead() -> Mesh {
     ball
 }
 
+/// Blanco con la luz de pleno día encima: sin luces, el blanco liso sale gris.
+fn white(day: f32) -> Color {
+    Color::linear_rgba(2.5 * day, 2.8 * day, 2.9 * day, CLEAR)
+}
+
 /// Sin luces ni sombras: una gota a contraluz sigue siendo clara. `tint` la apaga con la hora.
 fn dew(kit: &mut Kit, name: &'static str) -> Handle<StandardMaterial> {
-    kit.material(name, Color::srgba(0.96, 1.0, 1.0, CLEAR), |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() })
+    kit.material(name, Color::WHITE, |_| StandardMaterial { base_color: white(1.0), unlit: true, alpha_mode: AlphaMode::Blend, ..default() })
 }
 
 /// Las gotas toman algo del color de la bruma, y de noche no brillan solas.
 fn tint(mood: Res<Mood>, spray: Res<Spray>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let now = &mood.now;
-    let c = Color::srgb(0.96, 1.0, 1.0).mix(&now.haze, 0.30 + 0.45 * now.night).with_alpha(CLEAR);
+    let (now, dim) = (&mood.now, 1.0 - 0.86 * mood.now.night);
+    let c = white(dim).mix(&Color::from(now.haze.to_linear() * 1.6 * dim), 0.25).with_alpha(CLEAR);
     if materials.get(&spray.paint).is_some_and(|m| m.base_color != c) {
         materials.get_mut(&spray.paint).unwrap().base_color = c;
     }

@@ -56,13 +56,12 @@ impl Pilot {
         if self.rand.unit() > 0.20 + 0.80 * self.skill {
             return;
         }
-        let greedy = self.rand.unit() < 0.04 + 0.50 * (1.0 - self.skill);
+        let greedy = self.rand.unit() < 0.02 + 0.30 * (1.0 - self.skill);
         let wait = self.rand.range(0.08, 0.10 + 0.25 * (1.0 - self.skill));
         if greedy {
-            // Se ha venido arriba: pide uno que no le va a dar tiempo a cerrar.
-            let time = r.left() - wait;
-            if let Some(t) = Trick::ALL.into_iter().find(|t| (0.52..0.70).contains(&(time / t.time()))) {
-                self.trick = Some((t, r.air + wait));
+            // Se ha venido arriba: lo pide tan tarde que no le da tiempo a cerrar.
+            if let Some(t) = Trick::ALL.into_iter().rev().find(|t| t.time() * 0.6 < r.left() - 0.08) {
+                self.trick = Some((t, r.flight - t.time() * 0.6));
                 return;
             }
         }

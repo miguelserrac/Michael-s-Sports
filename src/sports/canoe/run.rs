@@ -186,8 +186,6 @@ impl Run {
         let pass = self.race.follow(i, r.boat.pos, STEP);
         let q = &mut self.race.runners[i];
         let (done, side) = (q.done, q.side);
-        if q.end.is_none() {
-        }
         while let Some(g) = self.course.gates.get(r.next).filter(|g| done >= g.s) {
             let k = r.next;
             r.next += 1;
