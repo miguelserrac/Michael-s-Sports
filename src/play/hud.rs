@@ -129,10 +129,15 @@ pub enum Piece {
     Combo { n: u32, text: String },
     /// Duelo: dos lados con vida, aguante y asaltos ganados (boxeo) o tocados (esgrima).
     Versus { sides: [Fighter; 2], text: String },
+    /// Carros de balones del concurso de triples, uno por fila: cada balón, sin tirar, dentro o fuera. El último
+    /// de cada carro es el dorado.
+    Racks { shots: Vec<bool>, carts: usize, each: usize },
     /// Hoja de bolos: diez entradas por jugador.
     Sheet(Vec<Frames>),
     /// Béisbol: carreras, entrada, bases ocupadas y bolas, strikes y eliminados.
     Baseball(Diamond),
+    /// Dos equipos con nombre, color, caras y puntos; `ball`, el que tiene el balón.
+    Teams { rows: [(String, u32, Color); 2], players: [Vec<usize>; 2], ball: Option<usize> },
     /// Tenis, tenis de mesa o vóley: una fila por lado con sets o juegos y los puntos.
     Rally(Vec<Side>),
     /// Tarjeta de golf completa: par de cada hoyo y golpes de cada jugador.
@@ -545,8 +550,10 @@ impl Piece {
             Piece::Place { .. } => vec2(140.0, 76.0),
             Piece::Combo { .. } => vec2(200.0, 86.0),
             Piece::Versus { sides, .. } => vec2(900.0, if sides.iter().any(|s| s.stamina.is_some()) { 100.0 } else { 84.0 }),
+            Piece::Racks { carts, each, .. } => vec2(22.0 + *each as f32 * 27.0, 22.0 + *carts as f32 * 27.0),
             Piece::Sheet(rows) => vec2(880.0, 8.0 + 64.0 * rows.len() as f32),
             Piece::Baseball(_) => vec2(348.0, 150.0),
+            Piece::Teams { players, .. } => vec2(216.0 + 32.0 * players.iter().map(Vec::len).max().unwrap_or(0) as f32, 110.0),
             Piece::Rally(rows) => vec2(256.0 + 40.0 * rows.iter().map(|r| r.games.len()).max().unwrap_or(0) as f32, 14.0 + 48.0 * rows.len() as f32),
             Piece::Golf { pars, rows, .. } => vec2(276.0 + 46.0 * pars.len() as f32, 86.0 + 44.0 * rows.len() as f32),
             Piece::Hole { .. } => vec2(230.0, 108.0),
@@ -687,7 +694,36 @@ impl Piece {
             }
             Piece::Versus { sides, text } => versus(p, s, sides, text, cast),
             Piece::Sheet(rows) => sheet(p, s, rows, cast),
+            Piece::Racks { shots, carts, each } => plate(p, all, 18.0, AMBER, false, |p| {
+                for k in 0..carts * each {
+                    let (x, y) = (10.0 + (k % each) as f32 * 27.0, 9.0 + (k / each) as f32 * 27.0);
+                    let gold = k % each == each - 1;
+                    let (d, fill, edge) = match shots.get(k) {
+                        Some(true) => (22.0, if gold { GOLD } else { hex(0xff7a1f) }, Color::WHITE),
+                        Some(false) => (14.0, hex(0xb4bfd3), hex(0xe1e9f5)),
+                        None => (if k == shots.len() { 22.0 } else { 18.0 }, Color::WHITE, if gold { GOLD } else { hex(0xf0a56b) }),
+                    };
+                    let node = Node { border: UiRect::all(px(3.0)), border_radius: BorderRadius::MAX, ..at(x + (22.0 - d) / 2.0, y + (22.0 - d) / 2.0, d, d) };
+                    p.spawn((node, BackgroundColor(fill), BorderColor::all(edge)));
+                }
+            }),
             Piece::Baseball(d) => baseball(p, s, d),
+            Piece::Teams { rows, players, ball } => plate(p, all, 22.0, TEAL, false, |p| {
+                for (k, (name, points, c)) in rows.iter().enumerate() {
+                    let y = 8.0 + 46.0 * k as f32;
+                    p.spawn((Node { border_radius: BorderRadius::all(px(11.0)), justify_content: JustifyContent::SpaceBetween, padding: UiRect::horizontal(px(9.0)), ..row([8.0, y, 164.0, 41.0], 4.0) }, jelly(*c))).with_children(|p| {
+                        let (t, size) = fit(name, 98.0, 22.0);
+                        stroked(p, &t, Stroke::light(size, darken(*c, 0.5)));
+                        p.spawn((Node::default(), Beat(points.to_string()), Spring::default())).with_children(|p| stroked(p, &points.to_string(), Stroke::light(28.0, darken(*c, 0.5))));
+                    });
+                    if *ball == Some(k) {
+                        p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::MAX, ..at(176.0, y + 12.0, 18.0, 18.0) }, BackgroundColor(hex(0xff8a2a)), BorderColor::all(hex(0x8f3f0c))));
+                    }
+                    for (q, i) in players[k].iter().enumerate() {
+                        p.spawn(at(198.0 + 32.0 * q as f32 - 2.0, y + 3.0, 36.0, 36.0)).with_children(|p| cast.face(p, *i, 36.0));
+                    }
+                }
+            }),
             Piece::Rally(rows) => rally(p, s, rows, cast),
             Piece::Golf { pars, rows, hole } => golf(p, s, pars, rows, *hole, cast),
             Piece::Hole { hole, par, stroke, meters, word } => plate(p, all, 20.0, MINT, false, |p| {

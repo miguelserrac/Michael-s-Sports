@@ -315,12 +315,14 @@ struct SlowMo {
     base: f32,
 }
 
+/// Con `speed` por encima de 1, al revés: avance rápido, para no esperar a la CPU. Si se llama en
+/// cada fotograma, dura mientras se llame.
 pub fn slow_mo(kit: &mut Kit, speed: f32, seconds: f32) {
     kit.commands.queue(move |world: &mut World| {
         // Si ya iba lento, la de antes es la que estaba apuntada.
         let last = world.resource::<SlowMo>();
         let base = if last.left > 0.0 { last.base } else { world.resource::<Time<Virtual>>().relative_speed() };
-        world.insert_resource(SlowMo { left: seconds, seconds, speed: speed.clamp(0.05, 1.0), base });
+        world.insert_resource(SlowMo { left: seconds, seconds, speed: speed.clamp(0.05, 3.0), base });
     });
 }
 

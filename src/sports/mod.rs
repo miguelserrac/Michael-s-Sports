@@ -44,3 +44,6 @@ pub fn plugin(app: &mut App) {
         (s.plugin)(app);
     }
 }
+
+#[cfg(test)]
+pub mod trial;
