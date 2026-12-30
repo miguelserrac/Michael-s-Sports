@@ -419,6 +419,8 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], at: &[Transform
     }
     for (i, tv) in who {
         let (eye, look, fov) = st.crafts[i].behind(&st.duel.who[i].plane, at[i].translation, dt);
+        // Un poco más atrás que en el sobrevuelo, para ver la ristra entera.
+        let eye = eye - st.duel.who[i].plane.dir() * 4.5 + Vec3::Y * 1.0;
         let eye = eye.with_y(eye.y.max(crate::island::height(eye.x, eye.z).max(0.0) + 2.0));
         let rig = if tv { &mut *cams.main } else { cams.rig(i) };
         rig.speed = CHASE;

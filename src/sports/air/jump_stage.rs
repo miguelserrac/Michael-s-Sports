@@ -10,8 +10,8 @@ use super::scene::target;
 use super::tour_stage::shoreline;
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::anim::{joy, woe};
-use crate::avatar::rig::smooth;
-use crate::avatar::{Action, Anim, AvatarAnim, Limb, Target};
+use crate::avatar::rig::{FOOT, NECK_BONE, WRIST, smooth};
+use crate::avatar::{Action, Anim, AvatarAnim, AvatarParts, Limb, Target};
 use crate::catalog::Sport;
 use crate::decor::*;
 use crate::gear::{self, Piece as Gear, Ride};
@@ -49,9 +49,9 @@ struct Body {
     swing: Vec2,
 }
 
-/// Un jirón de tela que ondea al viento: de quién es, dónde nace y su compás.
+/// Una cinta que ondea al viento: de quién es, de qué hueso sale y su compás.
 #[derive(Component)]
-pub struct Flutter(usize, Vec3, f32);
+pub struct Flutter(usize, usize, f32);
 
 /// La vela de uno y su tamaño cuando está abierta.
 #[derive(Component)]
@@ -96,10 +96,10 @@ impl Stage {
 }
 
 
-/// Bufanda ondulada que sale hacia +Y desde el origen.
-fn scarf(c: Color, long: f32) -> Geo {
+/// Cinta ondulada que sale hacia +Y desde el origen.
+fn scarf(c: Color, long: f32, wide: f32) -> Geo {
     let mut g = Geo::new();
-    let at = move |u: f32, v: f32| Vec3::new((u - 0.5) * (0.13 + 0.05 * v), v * long, 0.05 * v * (v * 11.0).sin());
+    let at = move |u: f32, v: f32| Vec3::new((u - 0.5) * wide * (1.0 + 0.4 * v), v * long, 0.06 * v * (v * 13.0).sin());
     g.tex(Tex::Cloth).surface(3, 14, false, at, |_, _| c);
     g.surface(3, 14, false, move |u, v| at(1.0 - u, v) - Vec3::Z * 0.004, |_, _| darken(c, 0.08));
     g
@@ -129,7 +129,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         let (look, avatar) = if i < n {
             let points = if game.champion == Some(i) { crate::progress::skill::CHAMPION } else { progress.skill(&session.players[i].spec.id, Sport::Air) };
             let e = fx::player(&mut kit, &session, i, Transform::IDENTITY, Anim::Freefall);
-            if views > 0 { fx::name_in_views(&mut kit, e, i, &session, 1.3, views) } else if n > 1 { fx::name_over(&mut kit, e, i, &session, 1.3) }
+            if views > 0 { fx::name_in_views(&mut kit, e, i, &session, 2.05, views) } else if n > 1 { fx::name_over(&mut kit, e, i, &session, 2.05) }
             (gear::Look::of(PLAYER_COLORS[i], points), e)
         } else {
             (gear::Look::plain([hex(0xf4efe4), hex(0xc9d6de)][i % 2]), kit.avatar_playing(&crate::booth::cast(i * 5 + 3), Transform::IDENTITY, Anim::Freefall, i as f32 * 0.9))
@@ -138,9 +138,9 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::wear(&mut kit, avatar, Gear::JumpHelmet, look);
         let canopy = gear::wear(&mut kit, avatar, Gear::Canopy, look);
         kit.commands.entity(canopy).insert(Sail(i, None));
-        for (k, (at, long)) in [(Vec3::new(0.0, 0.30, 0.42), 0.85), (Vec3::new(0.34, 0.12, 0.30), 0.34), (Vec3::new(-0.34, 0.12, 0.30), 0.34), (Vec3::new(0.20, 0.10, -0.62), 0.36), (Vec3::new(-0.20, 0.10, -0.62), 0.36)].into_iter().enumerate() {
-            let mesh = kit.cached_kind("tela al viento", i * 2 + usize::from(k > 0), || scarf(look.color, long));
-            kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::default(), Flutter(i, at, k as f32 * 1.7), NotShadowCaster)).id());
+        for (k, (bone, long, wide)) in [(NECK_BONE, 0.95, 0.15), (WRIST, 0.50, 0.055), (WRIST + 1, 0.50, 0.055), (FOOT, 0.55, 0.055), (FOOT + 1, 0.55, 0.055)].into_iter().enumerate() {
+            let mesh = kit.cached_kind("tela al viento", i * 2 + usize::from(k > 0), || scarf(look.color, long, wide));
+            kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::default(), Flutter(i, bone, k as f32 * 1.7), NotShadowCaster)).id());
         }
         let rush = people.contains(&i).then(|| rush::spawn(&mut kit, 3.0));
         kids.push(avatar);
@@ -212,6 +212,8 @@ pub struct Bits<'w, 's> {
     hoops: Query<'w, 's, (&'static Hoop, &'static mut Transform), (Free, Without<Flutter>)>,
     bird: Query<'w, 's, &'static mut Transform, (With<Bird>, Free, Without<Flutter>, Without<Hoop>)>,
     rushes: Query<'w, 's, &'static mut Rush>,
+    parts: Query<'w, 's, (&'static AvatarParts, &'static GlobalTransform)>,
+    bones: Query<'w, 's, &'static GlobalTransform>,
 }
 
 pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: Cameras, mut w: Around, mut q: Bits) {
@@ -261,7 +263,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         st.end = Some(0.0);
         cams.join();
         cams.main.cut = true;
-        ["mapa", "altura", "viento", "aviso"].iter().for_each(|k| court.hud.drop(k));
+        ["mapa", "altura", "viento", "aviso", "diana"].iter().for_each(|k| court.hud.drop(k));
         let win = star(st);
         for i in 0..n {
             // Todos a la diana, con quien gana en el centro.
@@ -461,7 +463,10 @@ fn draw(st: &mut Stage, court: &Court, w: &mut Around, q: &mut Bits, dt: f32) {
             // Hacia donde se va el aire, dando latigazos.
             let up = (-d.vel).normalize_or(Vec3::Y);
             let whip = Quat::from_rotation_z(0.30 * (now * 21.0 + f.2).sin()) * Quat::from_rotation_x(0.24 * (now * 27.0 + f.2 * 2.0).sin());
-            t.translation = pos + Vec3::Y * 0.92 + turned(yaw, -b.swing.y, b.swing.x) * f.1;
+            // El hueso y su dueño llevan el mismo fotograma de retraso: la resta es buena.
+            let parts = q.parts.get(b.avatar);
+            let bone = parts.ok().and_then(|(p, own)| q.bones.get(p.joints[f.1]).ok().map(|x| x.translation() - own.translation()));
+            t.translation = pos + bone.unwrap_or(Vec3::Y * 0.9);
             t.rotation = Quat::from_rotation_arc(Vec3::Y, up) * whip * Quat::from_rotation_y(yaw + f.2);
             t.scale = Vec3::new(1.0, 0.9 + 0.12 * (now * 31.0 + f.2).sin(), 1.0 + 0.9 * (now * 24.0 + f.2).sin());
         }
@@ -516,10 +521,14 @@ fn cameras(st: &Stage, cams: &mut Cameras, people: &[usize]) {
                 let c = Vec3::new(c.x, j.level, c.y) + Vec3::NEG_Y * 34.0 * 2.0 / (SPEED * 1.75);
                 (c + ahead * 4.2 + right * 1.2 + Vec3::Y * 4.4, c + Vec3::Y * 0.8, 0.80)
             }
-            Mode::Fall => (p - ahead * 3.7 + Vec3::Y * 6.6, p + ahead * 1.5 - Vec3::Y * 0.6, 1.0),
+            Mode::Fall => (p - ahead * 2.6 + Vec3::Y * 7.4, p + ahead * 0.9, 1.0),
             Mode::Canopy => {
                 let near = ((40.0 - (pos.y - j.target.y)) / 40.0).clamp(0.0, 1.0);
-                (p - dir * (8.4 - 1.5 * near) + Vec3::Y * (4.6 - 0.8 * near), p + dir * (7.0 - 3.0 * near) - Vec3::Y * (2.2 - 1.0 * near), 0.95)
+                // Con la diana delante, se mira más hacia abajo para no perderla de vista.
+                let to = j.target - pos;
+                let steep = (-to.y).atan2(to.xz().length()).clamp(0.35, 0.72) * (0.6 + 0.4 * to.xz().normalize_or_zero().dot(dir.xz()).clamp(0.0, 1.0));
+                let down = dir * steep.cos() - Vec3::Y * steep.sin();
+                (p - down * (8.6 - 1.6 * near) + Vec3::Y * (2.6 - 0.6 * near), p + down * 5.0 + Vec3::Y * (0.4 + 0.8 * near), 1.0)
             }
             Mode::Down { .. } => {
                 let a = yaw + 0.6 + d.t * 0.2;
@@ -568,11 +577,20 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
             },
             Mode::Canopy => {
                 let far = d.pos.xz().distance(j.target.xz());
-                if up < 14.0 { "¡Frena ahora para posarte!".into() } else { format!("Diana a {} m", far.round() as u32) }
+                court.hud.pin("diana", i, own, Corner::TopLeft, Piece::Fact("Diana".into(), format!("{} m", far.round() as u32)));
+                if up < 14.0 { "¡Frena ahora para posarte!".into() } else if d.t < 5.0 { "Gira a los lados hacia la diana. Frena para bajar más recto.".into() } else { String::new() }
             }
             Mode::Down { .. } => String::new(),
         };
-        court.hud.pin("aviso", i, own, Corner::Bottom, if line.is_empty() { Piece::Fact("Aros".into(), format!("{} de {}", d.hoops.len(), j.hoops.len())) } else { Piece::Hint(line) });
+        let silent = line.is_empty();
+        court.hud.pin("aviso", i, own, Corner::Bottom, Piece::Hint(line));
+        if silent {
+            court.hud.drop_one("aviso", i);
+        }
+        // Los aros dejan su sitio a la distancia a la diana.
+        if d.mode == Mode::Fall {
+            court.hud.pin("diana", i, own, Corner::TopLeft, Piece::Fact("Aros".into(), format!("{} de {}", d.hoops.len(), j.hoops.len())));
+        }
         if d.mode == Mode::Canopy {
             let speed = j.wind.length();
             // Respecto a hacia dónde mira la cámara.

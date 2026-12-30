@@ -40,7 +40,7 @@ pub fn spawn(kit: &mut Kit, session: &Session, game: &Match, progress: &Progress
     for x in [-2.35, 2.35] {
         gear::trail(kit, plane, Vec3::new(x, 1.7, 0.2), look);
     }
-    if views > 0 { fx::name_in_views(kit, avatar, i, session, 2.6, views) } else if session.len() > 1 { fx::name_over(kit, avatar, i, session, 2.6) }
+    if views > 0 { fx::name_in_views(kit, plane, i, session, 2.6, views) } else if session.len() > 1 { fx::name_over(kit, plane, i, session, 2.6) }
     let rush = rush::spawn(kit, 4.2);
     Craft { plane, avatar, rush, heading: p.dir(), prop: 0.0 }
 }

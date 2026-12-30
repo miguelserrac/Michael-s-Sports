@@ -42,8 +42,8 @@ struct Racer {
     /// Metros rodados, para las ruedas.
     rolled: f32,
     up: bool,
-    /// Rumbo suavizado de su cámara.
-    heading: Vec3,
+    /// Lo que se levanta su cámara cuando alguien la tapa por detrás.
+    hop: f32,
     dust: f32,
 }
 
@@ -90,7 +90,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
             let bike = gear::spawn(&mut kit, Gear::Bike, look, at);
             let avatar = fx::player(&mut kit, &session, i, Transform::IDENTITY, Anim::Bike);
             gear::suit_up(&mut kit, avatar, Sport::Cycling, look);
-            if views > 0 { fx::name_in_views(&mut kit, avatar, i, &session, 2.05, views) } else if n > 1 { fx::name_over(&mut kit, avatar, i, &session, 2.05) }
+            if views > 0 { fx::name_in_views(&mut kit, bike, i, &session, 2.05, views) } else if n > 1 { fx::name_over(&mut kit, bike, i, &session, 2.05) }
             (bike, avatar)
         } else {
             let look = gear::Look::plain(JERSEYS[i % JERSEYS.len()]);
@@ -103,7 +103,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         kit.adopt(bike, &[avatar]);
         kit.commands.entity(bike).insert(Recorded);
         kids.push(bike);
-        racers.push(Racer { bike, avatar, rolled: 0.0, up: false, heading: spot.dir, dust: 0.0 });
+        racers.push(Racer { bike, avatar, rolled: 0.0, up: false, hop: 0.0, dust: 0.0 });
     }
     let rushes: Vec<(usize, Entity)> = people.iter().map(|i| (*i, rush::spawn(&mut kit, 2.6))).collect();
     kids.extend(rushes.iter().map(|r| r.1));
@@ -384,6 +384,11 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
     }
     for i in people.iter().copied() {
         let (eye, look, fov) = behind(&st.run, i, lead(st.run.riders[i].legs.speed));
+        let (done, side) = st.run.at(i);
+        let tail = (0..st.run.riders.len()).filter(|k| *k != i).any(|k| { let (d, s) = st.run.at(k); (1.4..6.4).contains(&(done - d)) && (s - side).abs() < 1.1 });
+        let hop = &mut st.racers[i].hop;
+        *hop += (f32::from(tail) - *hop) * (1.0 - (-3.0 * dt).exp());
+        let eye = eye + Vec3::Y * 1.35 * *hop;
         let rig = cams.rig(i);
         rig.speed = CHASE;
         rig.aim(eye, look, fov);

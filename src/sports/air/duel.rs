@@ -124,10 +124,10 @@ impl Fighter {
         self.balls.iter().filter(|b| b.up).count()
     }
 
-    /// Dónde le toca ir al globo `k`.
+    /// Dónde le toca ir al globo `k`: en abanico tras la cola, sin tapar la vista a quien vuela.
     fn place(&self, k: usize) -> Vec3 {
         let q = self.plane.rotation();
-        self.tail() + q * Vec3::new([0.0, 1.0, -1.0, 0.75, -0.75][k], [1.3, 0.7, 0.7, 1.9, 1.9][k], -1.5 - 0.95 * k as f32)
+        self.tail() + q * Vec3::new([0.0, 1.75, -1.75, 3.3, -3.3][k], [1.9, 1.15, 1.15, 0.3, 0.3][k], [-2.3, -2.0, -2.0, -1.5, -1.5][k])
     }
 
     fn dress(&mut self) {
@@ -154,7 +154,7 @@ impl Duel {
                 // En corro, de cara al centro.
                 let a = i as f32 / n as f32 * std::f32::consts::TAU + 0.6;
                 let at = Vec3::new(ZONE.0.x + a.sin() * 120.0, 48.0 + 5.0 * i as f32, ZONE.0.y + a.cos() * 120.0);
-                let plane = Plane::new(at, heading((ZONE.0 - at.xz()).extend(0.0).xzy()) + 0.35);
+                let plane = Plane::new(at, heading((ZONE.0 - at.xz()).extend(0.0).xzy()) + 1.1);
                 let mut f = Fighter { plane, balls: default(), score: 0, pops: 0, lost: 0, tank: 1.0, boost: 0.0, reload: 0.0, bare: 0.0, streak: [-9.0; 3], triple: false, brain: default() };
                 f.dress();
                 f
