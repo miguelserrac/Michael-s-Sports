@@ -1,4 +1,22 @@
-//! Tenis de mesa.
+//! Tenis de mesa: partido y reto de devoluciones.
+//!
+//! - `physics`: vuelo, efecto, bote en la mesa y red; `over` calcula la bola que cae donde se quiere.
+//! - `strokes`: del gesto a la bola, lo que cuesta devolver un efecto y lo que hace una CPU.
+//! - `rules`: marcador y saques.
+//! - `rally`: el partido entero sin pantalla; `duel` lo lleva a la mesa.
+//! - `drill`: el reto de devoluciones sin pantalla; `returns` lo lleva a la mesa.
+//! - `scene`: el rincón del paseo, la máquina y todo lo que se mueve.
+
+pub mod drill;
+pub mod duel;
+pub mod physics;
+pub mod rally;
+pub mod returns;
+pub mod rules;
+pub mod scene;
+pub mod strokes;
+#[cfg(test)]
+mod trial;
 
 use bevy::prelude::*;
 
@@ -8,6 +26,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::state::Screen;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::TableTennis,
@@ -21,7 +40,7 @@ pub static SPORT: SportDef = SportDef {
             slug: "mesa-partido",
             title: "Partido",
             text: "Duelo a 6, 11 o 21 puntos. Golpes cortos, efecto con la muñeca y mucha colocación.",
-            minutes: "4-10",
+            minutes: "3-7",
             players: (2, 2),
             humans: 2,
             pace: Pace::Together,
@@ -53,7 +72,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Efecto mariposa", text: "Da 200 golpes con efecto.", test: Test::Total("spins", 200.0) },
                 Badge { title: "Más rápido que Mei", text: "Gana a Mei Topspín.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
         Spec {
             id: ActivityId::Returns,
@@ -83,16 +102,16 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Cada diez seguidas, los puntos valen más.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "bolas", digits: 0, lower: false },
-            solo: [20.0, 45.0, 99.0],
+            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            solo: [30.0, 120.0, 320.0],
             badges: [
-                Badge { title: "Cincuenta", text: "Devuelve 50 bolas en un reto.", test: Test::Mark(50.0) },
-                Badge { title: "Noventa y nueve", text: "Devuelve 99 bolas en un reto.", test: Test::Mark(99.0) },
+                Badge { title: "Cincuenta", text: "Devuelve 50 bolas en un reto.", test: Test::Stat("returned", 50.0) },
+                Badge { title: "Noventa y nueve", text: "Devuelve 99 bolas en un reto.", test: Test::Stat("returned", 99.0) },
                 Badge { title: "Racha de hierro", text: "Encadena 30 devoluciones.", test: Test::Stat("streak", 30.0) },
                 Badge { title: "Máquina contra máquina", text: "Devuelve 1000 bolas en total.", test: Test::Total("returned", 1000.0) },
                 Badge { title: "Lata de refresco", text: "Hay blancos que no salen en las instrucciones.", test: Test::Secret("can", 1.0) },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {
@@ -105,12 +124,19 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    crate::play::install(app, ActivityId::PingPong, duel::setup, duel::play);
+    crate::play::install(app, ActivityId::Returns, returns::setup, returns::play);
+    // La mesa del paseo vuelve a su sitio al salir.
+    app.add_systems(OnExit(Screen::Match), |mut q: Query<&mut Visibility, With<scene::Central>>| q.iter_mut().for_each(|mut v| *v = Visibility::Inherited));
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
-fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+fn poster(kit: &mut Kit, id: ActivityId, kids: &mut Vec<Entity>) -> View {
+    if id == ActivityId::Returns { scene::poster_drill(kit, kids) } else { scene::poster(kit, kids) }
 }

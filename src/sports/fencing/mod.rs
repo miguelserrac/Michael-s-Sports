@@ -1,5 +1,9 @@
 //! Esgrima.
 
+pub mod bout;
+pub mod cuts;
+pub mod rules;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;
