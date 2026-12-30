@@ -78,7 +78,7 @@ impl Studio {
         let only = std::env::var("ONLY").ok();
         // Las fotos de las tarjetas tardan casi un minuto: solo se hacen si se van a ver.
         let cards = ["sports", "activities", "setup"];
-        if only.as_ref().is_some_and(|o| !o.split(',').any(|o| cards.iter().any(|c| o.contains(c) || c.contains(o)))) {
+        if part().is_some() || only.as_ref().is_some_and(|o| !o.split(',').any(|o| cards.iter().any(|c| o.contains(c) || c.contains(o)))) {
             crate::booth::skip_cards(app.world_mut());
         }
         Self { app, target, folder, only, size }
@@ -218,6 +218,9 @@ fn avatars(s: &mut Studio) {
 fn shots() {
     let mut s = Studio::new();
     s.run(0.5);
+    if part().is_some() {
+        return activities(&mut s);
+    }
     avatars(&mut s);
     posters(&mut s);
     menus(&mut s);
@@ -228,7 +231,17 @@ fn shots() {
     views(&mut s);
     pieces(&mut s);
     finales(&mut s);
-    activities(&mut s);
+    if std::env::var("PART").is_err() {
+        activities(&mut s);
+    }
+}
+
+/// `PART=1/4`: solo la segunda de cuatro partes de las actividades y los retos; cualquier otra
+/// palabra (`PART=resto`), todo menos eso. Así Actions lo reparte entre varias máquinas.
+fn part() -> Option<(usize, usize)> {
+    let v = std::env::var("PART").ok()?;
+    let (k, n) = v.split_once('/')?;
+    Some((k.parse().ok()?, n.parse().ok().filter(|n| *n > 0)?))
 }
 
 /// `hud-0` a `hud-2`: las piezas del marcador; `hud-split-2` a `-4`, con la pantalla partida.
@@ -786,7 +799,7 @@ fn activities(s: &mut Studio) {
     // Los retos se graban igual, con el nombre `drill-<slug>`: los hace también la CPU.
     let drills = Drill::ALL.into_iter().filter(|d| d.info().ready).map(|d| (d.info().activity, Some(d), format!("drill-{}", d.info().slug)));
     let games = ActivityId::ALL.into_iter().filter(|a| a.spec().ready).map(|a| (a, None, format!("play-{}", a.spec().slug)));
-    for (id, drill, name) in games.chain(drills) {
+    for (_, (id, drill, name)) in games.chain(drills).enumerate().filter(|(i, _)| part().is_none_or(|(k, n)| i % n == k)) {
         let spec = id.spec();
         if !s.only.as_ref().is_none_or(|o| o.split(',').any(|o| name.contains(o) || o.starts_with(&name))) {
             continue;
