@@ -32,7 +32,7 @@ pub static SPORT: SportDef = SportDef {
             slug: "basket-triples",
             title: "Concurso de triples",
             text: "Cinco carros, veinticinco balones y sesenta segundos. El último de cada carro vale doble.",
-            minutes: "2-9",
+            minutes: "1-9",
             players: (1, 8),
             humans: 8,
             pace: Pace::Turns,
