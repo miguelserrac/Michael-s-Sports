@@ -6,6 +6,8 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::physics::*;
+use crate::avatar::{Action, Anim, Limb, Target};
+use crate::booth::View;
 use crate::decor::*;
 use crate::gear::{self, Look, Piece};
 use crate::geo::*;
@@ -393,4 +395,96 @@ pub fn halo(kit: &mut Kit, avatar: Entity, i: usize) {
     });
     let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), Transform::from_xyz(0.0, 0.035, 0.0).with_scale(Vec3::new(0.55, 1.0, 0.55)), NotShadowCaster)).id();
     kit.commands.entity(avatar).add_child(e);
+}
+
+// ---------------------------------------------------------------- Fotos de las tarjetas
+
+/// Escena de tarjeta: la canasta a la izquierda y la playa detrás.
+fn shore(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    let (hoop, net) = (kit.cached("canasta", hoop), kit.cached("red de canasta", net));
+    let (toy, mesh, glow) = (kit.mats.toy.clone(), kit.mats.net.clone(), kit.mats.glow.clone());
+    // El aro queda en (−1,75, 3,05, −0,9) y mira hacia quien tira.
+    let turn = Quat::from_rotation_y(1.05);
+    let at = Transform::from_translation(Vec3::new(-1.75, 0.0, -0.9) - turn * HOOP.with_y(0.0)).with_rotation(turn);
+    kids.push(kit.commands.spawn((Mesh3d(hoop), MeshMaterial3d(toy), at)).id());
+    kids.push(kit.commands.spawn((Mesh3d(net), MeshMaterial3d(mesh), at * Transform::from_translation(HOOP))).id());
+    let mut g = Geo::new();
+    g.tex(Tex::Court).block(Vec3::new(0.0, -0.05, -3.0), Vec3::new(14.0, 0.05, 9.0), SEA);
+    g.block(Vec3::new(-2.6, -0.045, -1.4), Vec3::new(3.0, 0.05, 2.4), CORAL);
+    arc(&mut g, Vec3::new(-1.75, 0.012, -0.9), 3.55, 3.63, 0.0, TAU, CREAM);
+    g.tex(Tex::Sand).block(Vec3::new(0.0, -0.06, -16.0), Vec3::new(40.0, 0.05, 6.0), hex(0xf6e2b4));
+    g.tex(Tex::Wood);
+    for k in 0..33 {
+        g.slat(Vec3::new(k as f32 * 0.8 - 13.0, 0.5, -10.6), Vec3::new(0.37, 0.52 + 0.1 * (k as f32 * 0.9).sin(), 0.04), [CORAL, hex(0xffa45c), GOLD, hex(0x6fcfc0), SEA, hex(0x6fcfc0), GOLD, hex(0xffa45c)][k % 8]);
+    }
+    kids.push(kit.toy(g, Transform::IDENTITY));
+    let mut g = Geo::new();
+    g.tex(Tex::Plain).block(Vec3::new(0.0, 0.9, -34.0), Vec3::new(70.0, 1.9, 0.2), hex(0x3fb6cf));
+    kids.push(kit.geo(g, &glow, Transform::IDENTITY));
+    for (k, x) in [-7.8f32, 4.6, 7.8].into_iter().enumerate() {
+        kids.push(kit.toy(props::palm(x.signum() * 0.3), put(x, 0.0, -13.0 - (k % 2) as f32 * 1.6, k as f32, 1.25)));
+    }
+    for (k, (x, y)) in [(-9.0f32, 8.6f32), (3.0, 9.6), (13.0, 7.4)].into_iter().enumerate() {
+        kids.push(kit.toy(props::cloud(k), put(x, y, -30.0, 0.0, 1.5)));
+    }
+}
+
+/// Alguien congelado a mitad de un gesto.
+fn caught(kit: &mut Kit, who: usize, at: Transform, anim: Anim, action: Action, k: f32) -> Entity {
+    let e = kit.avatar_playing(&crate::booth::cast(who), at, anim, 0.3);
+    kit.commands.queue(move |world: &mut World| {
+        if let Some(mut a) = world.get_mut::<crate::avatar::AvatarAnim>(e) {
+            a.scrub(action, k);
+        }
+    });
+    e
+}
+
+fn trail(kit: &mut Kit, path: &[Vec3], wide: f32, kids: &mut Vec<Entity>) {
+    let mut g = Geo::new();
+    g.tex(Tex::Plain).tube_tapered(path, |t| 0.01 + wide * t, Color::WHITE);
+    let m = kit.material("estela de tarjeta", Color::srgba(1.0, 1.0, 1.0, 0.42), |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
+    kids.push(kit.geo(g, &m, Transform::IDENTITY));
+}
+
+/// Un triple que va para dentro, con el carro al lado.
+pub fn poster_threes(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
+    shore(kit, kids);
+    let turn = Quat::from_rotation_y(-0.80);
+    kids.push(caught(kit, 5, Transform::from_xyz(1.55, 0.24, 1.0).with_rotation(turn), Anim::Idle, Action::JumpShot, 0.66));
+    let c = Transform::from_xyz(2.45, 0.0, 0.1).with_rotation(Quat::from_rotation_y(1.1));
+    kids.push(kit.toy(cart(), c));
+    for j in 0..4 {
+        let gold = j == 3;
+        let at = c.transform_point(Vec3::new(0.0, TOP + 0.03, (j as f32 - 1.5) * PITCH));
+        kids.push(gear::spawn(kit, Piece::Basketball, Look::plain(if gold { GOLD } else { CORAL }), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(j as f32))));
+    }
+    let (from, to) = (Vec3::new(1.25, 2.35, 1.3), Vec3::new(-0.72, 3.72, 0.35));
+    let path: Vec<Vec3> = (0..=18).map(|k| { let t = k as f32 / 18.0; from.lerp(to, t) + Vec3::Y * 0.9 * t * (1.0 - t) }).collect();
+    trail(kit, &path, 0.11, kids);
+    kids.push(gear::spawn(kit, Piece::Basketball, Look::plain(CORAL), Transform::from_translation(to).with_scale(Vec3::splat(1.5)).with_rotation(Quat::from_rotation_z(0.6))));
+    (Vec3::new(0.35, 1.75, 7.6), Vec3::new(0.12, 2.02, 0.0), 0.60, hex(0xa6e1f2))
+}
+
+/// Un mate por encima de la defensa.
+pub fn poster_street(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
+    shore(kit, kids);
+    let rim = Vec3::new(-1.75, 3.05, -0.9);
+    let at = Transform::from_xyz(-0.85, 1.30, -0.30).with_rotation(Quat::from_rotation_y(-1.25));
+    let flyer = caught(kit, 1, at, Anim::Idle, Action::JumpShot, 0.50);
+    let ball = rim + Vec3::new(0.30, 0.30, 0.20);
+    let hand = at.compute_affine().inverse().transform_point3(ball + Vec3::new(0.10, 0.13, 0.04));
+    kit.commands.queue(move |world: &mut World| {
+        if let Some(mut a) = world.get_mut::<crate::avatar::AvatarAnim>(flyer) {
+            a.reach(Limb::RightHand, Target::Local(hand));
+            a.reach(Limb::LeftHand, Target::Local(Vec3::new(0.55, 1.35, 0.10)));
+        }
+    });
+    kids.push(flyer);
+    kids.push(gear::spawn(kit, Piece::Basketball, Look::plain(CORAL), Transform::from_translation(ball).with_scale(Vec3::splat(1.15))));
+    kids.push(caught(kit, 2, Transform::from_xyz(0.85, 0.22, -0.7).with_rotation(Quat::from_rotation_y(-0.9)), Anim::Defend, Action::Rebound, 0.5));
+    kids.push(kit.avatar_playing(&crate::booth::cast(4), Transform::from_xyz(2.35, 0.0, 0.9).with_rotation(Quat::from_rotation_y(-0.7)), Anim::Cheer, 0.45));
+    let path: Vec<Vec3> = (0..=18).map(|k| { let t = k as f32 / 18.0; Vec3::new(2.6, 0.7, 1.6).lerp(Vec3::new(-0.9, 1.9, -0.1), t) + Vec3::Y * 1.3 * t * (1.0 - t) }).collect();
+    trail(kit, &path, 0.16, kids);
+    (Vec3::new(0.35, 1.45, 7.4), Vec3::new(0.10, 1.98, 0.0), 0.60, hex(0xffd9b8))
 }

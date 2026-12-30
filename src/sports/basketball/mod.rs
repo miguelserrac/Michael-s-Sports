@@ -30,7 +30,7 @@ pub static SPORT: SportDef = SportDef {
             slug: "basket-triples",
             title: "Concurso de triples",
             text: "Cinco carros, veinticinco balones y sesenta segundos. El último de cada carro vale doble.",
-            minutes: "3-8",
+            minutes: "2-9",
             players: (1, 8),
             humans: 8,
             pace: Pace::Turns,
@@ -124,6 +124,6 @@ fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
 }
 
 /// Maqueta para la foto de la tarjeta.
-fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+fn poster(kit: &mut Kit, id: ActivityId, kids: &mut Vec<Entity>) -> View {
+    if id == ActivityId::ThreePoint { scene::poster_threes(kit, kids) } else { scene::poster_street(kit, kids) }
 }
