@@ -313,6 +313,28 @@ fn rematches_and_lessons_start_over() {
     assert_eq!(g.phase(), Phase::Tutorial);
 }
 
+/// En el tutorial, un gesto de una persona cuenta; la CPU prueba sola y nada se cierra sin permiso.
+#[test]
+fn practice_is_recognised() {
+    let Some(id) = ActivityId::ALL.into_iter().find(|a| a.spec().ready && a.spec().players.1 > 1) else { return };
+    let mut g = Playtest::new();
+    g.act(UiAction::Goto(Screen::Setup));
+    g.app.world_mut().resource_mut::<Lobby>().choose(id);
+    g.act(UiAction::SetPlayers(2));
+    g.act(UiAction::Start);
+    g.run(1.0);
+    let tries = |g: &Playtest| crate::play::tutorial::tries(g.app.world());
+    assert_eq!((g.phase(), tries(&g)[0], tries(&g)[1]), (Phase::Tutorial, 0, 0));
+    let swing = crate::motion::Swing { power: 0.7, side: 0.0, lift: 0.0, spin: 0.0, ago: 0.0 };
+    g.app.world_mut().write_message(crate::motion::Move { seat: 0, act: crate::motion::Act::Throw(swing) });
+    g.run(0.2);
+    assert_eq!(tries(&g)[0], 1);
+    g.run(24.0);
+    assert!(g.phase() == Phase::Tutorial && tries(&g)[0] == 1 && tries(&g)[1] >= 2);
+    g.act(UiAction::Begin);
+    assert_ne!(g.phase(), Phase::Tutorial);
+}
+
 #[test]
 fn drills_reach_their_medal() {
     let ready: Vec<Drill> = Drill::ALL.into_iter().filter(|d| d.info().ready && wanted(d.info().slug)).collect();

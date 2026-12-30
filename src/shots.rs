@@ -189,6 +189,10 @@ fn avatars(s: &mut Studio) {
     });
     crate::avatar::sheet::sheets(s);
     crate::gear::sheets(s);
+    crate::play::crowd::sheets(s);
+    crate::play::fx::sheets(s);
+    crate::play::tutorial::demo::sheets(s);
+    crate::avatar::dog::sheets(s);
 }
 
 #[test]
@@ -562,7 +566,7 @@ fn finales(s: &mut Studio) {
 
 /// Cada actividad que ya se puede jugar: `play-<slug>-tutorial`, `play-<slug>-<segundo>` y
 /// `play-<slug>-final`. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan y `OPTION` y
-/// `TIME` (0 día, 1 atardecer, 2 noche) lo demás. Los juega todos la CPU, para que haya acción.
+/// `LESSON=5,9` añade instantes del tutorial y `TIME` (0 día, 1 atardecer, 2 noche) lo demás. Los juega todos la CPU, para que haya acción.
 fn activities(s: &mut Studio) {
     let var = |name: &str| std::env::var(name).ok();
     let number = |name: &str| var(name).and_then(|v| v.parse::<usize>().ok());
@@ -591,6 +595,13 @@ fn activities(s: &mut Studio) {
         s.act(UiAction::Start);
         s.run(1.0);
         s.snap(&format!("{name}-tutorial"));
+        // `LESSON=5,9`: más instantes del tutorial.
+        let mut t = 1.0;
+        for at in var("LESSON").iter().flat_map(|v| v.split(',')).filter_map(|v| v.parse::<f32>().ok()) {
+            s.run(at - t);
+            t = at;
+            s.snap(&format!("{name}-tutorial-{at}"));
+        }
         s.act(UiAction::Begin);
         let phase = |s: &Studio| s.app.world().resource::<Match>().phase;
         for _ in 0..400 {
