@@ -6,6 +6,7 @@
 
 pub mod anim;
 mod body;
+pub mod dog;
 pub mod build;
 pub mod face;
 mod gait;
@@ -33,6 +34,8 @@ pub struct Animated;
 
 impl Plugin for AvatarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, (anim::animate_avatars, face::wear).chain().in_set(Animated).before(TransformSystems::Propagate));
+        app.add_systems(PostUpdate, ((anim::animate_avatars, face::wear).chain(), dog::animate).in_set(Animated).before(TransformSystems::Propagate));
+        #[cfg(test)]
+        app.add_systems(PostUpdate, dog::hold_still.after(dog::animate).before(TransformSystems::Propagate));
     }
 }

@@ -324,6 +324,11 @@ mod tests {
             for i in -8..=8 {
                 for j in -8..=8 {
                     let p = Vec2::new(i as f32, j as f32) / 8.0 * v.flat;
+                    // El tiro con arco tiene un estanque en medio.
+                    let (c, r) = crate::sports::archery::POND;
+                    if s == Sport::Archery && ((Vec2::new(p.x, p.y - v.ahead) - c) / (r + 2.0)).length() < 1.0 {
+                        continue;
+                    }
                     let h = g.height(p.x, p.y - v.ahead);
                     assert!((-0.3..if s == Sport::Golf { 0.3 } else { 0.02 }).contains(&h), "{s:?} en {p}: {h}");
                 }

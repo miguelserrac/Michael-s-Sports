@@ -143,6 +143,10 @@ impl Geo {
 
     /// Caja que lo contiene todo.
     #[cfg(test)]
+    pub fn triangles(&self) -> usize {
+        self.idx.len() / 3
+    }
+
     pub fn bounds(&self) -> (Vec3, Vec3) {
         (self.pos.iter().copied().fold(Vec3::MAX, Vec3::min), self.pos.iter().copied().fold(Vec3::MIN, Vec3::max))
     }
@@ -407,6 +411,32 @@ impl Geo {
         self.box_res::<1>(c, q, half, radius, color)
     }
 
+    /// Caja de canto vivo, 12 triángulos: listones, tablas y todo lo fino que se repite. `block`
+    /// mata los cantos y cuesta 108.
+    pub fn slat(&mut self, c: Vec3, half: Vec3, color: Color) -> &mut Self {
+        self.slat_q(c, Quat::IDENTITY, half, color)
+    }
+
+    pub fn slat_q(&mut self, c: Vec3, q: Quat, half: Vec3, color: Color) -> &mut Self {
+        let col = rgba(color);
+        for axis in 0..3 {
+            for sign in [-1.0f32, 1.0] {
+                let base = self.pos.len() as u32;
+                for (u, v) in [(-1.0, -1.0), (sign, -sign), (1.0, 1.0), (-sign, sign)] {
+                    let mut p = Vec3::ZERO;
+                    (p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3]) = (sign, u, v);
+                    let mut n = Vec3::ZERO;
+                    n[axis] = sign;
+                    self.pos.push(c + q * (p * half));
+                    self.nor.push(q * n);
+                    self.col.push(col);
+                }
+                self.idx.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+            }
+        }
+        self
+    }
+
     /// Disco plano mirando hacia arriba.
     pub fn disc(&mut self, c: Vec3, r: f32, color: Color) -> &mut Self {
         self.lathe(c, &[(r, 0.0), (0.0, 0.0)], 40, color)
@@ -533,6 +563,51 @@ impl Geo {
         self
     }
 
+    /// Pinta con colores lisos y corta los triángulos justo donde cambian, para que el borde del
+    /// dibujo quede limpio aunque la malla sea basta. Para degradados, `paint`.
+    pub fn crisp(&mut self, f: impl Fn(Vec3) -> Color) -> &mut Self {
+        self.settle();
+        self.paint(|p, _| f(p));
+        let color = |p: Vec3| rgba(f(p));
+        let mut idx = Vec::with_capacity(self.idx.len());
+        for t in std::mem::take(&mut self.idx).chunks(3) {
+            // El vértice que se queda solo, si los otros dos son del mismo color.
+            let c = [0, 1, 2].map(|k| self.col[t[k] as usize]);
+            let far = |a: [f32; 4], b: [f32; 4]| (0..4).any(|k| (a[k] - b[k]).abs() > 0.03);
+            let Some(k) = (0..3).find(|k| far(c[*k], c[(k + 1) % 3]) && c[(k + 1) % 3] == c[(k + 2) % 3]) else {
+                idx.extend_from_slice(t);
+                continue;
+            };
+            let [a, b, d] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+            let [p, q] = [b, d].map(|to| {
+                let (from, end) = (self.pos[a as usize], self.pos[to as usize]);
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..9 {
+                    let mid = (lo + hi) * 0.5;
+                    if color(from.lerp(end, mid)) == c[k] { lo = mid } else { hi = mid }
+                }
+                self.between(a, to, lo)
+            });
+            idx.extend([a, p, q, p + 1, b, d, p + 1, d, q + 1]);
+        }
+        self.idx = idx;
+        self
+    }
+
+    /// Dos vértices a medio camino entre `a` y `b`: el primero con el color de `a`; el segundo,
+    /// con el de `b`.
+    fn between(&mut self, a: u32, b: u32, k: f32) -> u32 {
+        let (i, j, n) = (a as usize, b as usize, self.pos.len() as u32);
+        for from in [i, j] {
+            self.pos.push(self.pos[i].lerp(self.pos[j], k));
+            self.nor.push(self.nor[i].lerp(self.nor[j], k).try_normalize().unwrap_or(self.nor[i]));
+            self.grain.push(self.grain[i].lerp(self.grain[j], k));
+            self.layer.push(self.layer[from]);
+            self.col.push(self.col[from]);
+        }
+        n
+    }
+
     /// Pesos por vértice (sin espacio de color) que interpreta el sombreador de terreno.
     pub fn weigh(&mut self, f: impl Fn(Vec3, Vec3) -> Vec4) -> &mut Self {
         for i in 0..self.pos.len() {
@@ -588,6 +663,18 @@ pub fn heart_outline(size: f32) -> Vec<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slat_is_a_closed_box_facing_out() {
+        let mut g = Geo::new();
+        g.slat(Vec3::ZERO, Vec3::new(1.0, 2.0, 3.0), Color::WHITE);
+        assert_eq!(g.triangles(), 12);
+        for t in g.idx.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| g.pos[t[i] as usize]);
+            let n = (b - a).cross(c - a).normalize();
+            assert!(n.dot(g.nor[t[0] as usize]) > 0.99 && n.dot(a) > 0.0);
+        }
+    }
 
     /// Las caras deben mirar hacia fuera; si no, el motor las descartaría.
     fn outward(g: &Geo) -> f32 {
