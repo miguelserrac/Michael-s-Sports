@@ -143,6 +143,10 @@ impl Geo {
 
     /// Caja que lo contiene todo.
     #[cfg(test)]
+    pub fn triangles(&self) -> usize {
+        self.idx.len() / 3
+    }
+
     pub fn bounds(&self) -> (Vec3, Vec3) {
         (self.pos.iter().copied().fold(Vec3::MAX, Vec3::min), self.pos.iter().copied().fold(Vec3::MIN, Vec3::max))
     }
@@ -407,6 +411,32 @@ impl Geo {
         self.box_res::<1>(c, q, half, radius, color)
     }
 
+    /// Caja de canto vivo, 12 triángulos: listones, tablas y todo lo fino que se repite. `block`
+    /// mata los cantos y cuesta 108.
+    pub fn slat(&mut self, c: Vec3, half: Vec3, color: Color) -> &mut Self {
+        self.slat_q(c, Quat::IDENTITY, half, color)
+    }
+
+    pub fn slat_q(&mut self, c: Vec3, q: Quat, half: Vec3, color: Color) -> &mut Self {
+        let col = rgba(color);
+        for axis in 0..3 {
+            for sign in [-1.0f32, 1.0] {
+                let base = self.pos.len() as u32;
+                for (u, v) in [(-1.0, -1.0), (sign, -sign), (1.0, 1.0), (-sign, sign)] {
+                    let mut p = Vec3::ZERO;
+                    (p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3]) = (sign, u, v);
+                    let mut n = Vec3::ZERO;
+                    n[axis] = sign;
+                    self.pos.push(c + q * (p * half));
+                    self.nor.push(q * n);
+                    self.col.push(col);
+                }
+                self.idx.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+            }
+        }
+        self
+    }
+
     /// Disco plano mirando hacia arriba.
     pub fn disc(&mut self, c: Vec3, r: f32, color: Color) -> &mut Self {
         self.lathe(c, &[(r, 0.0), (0.0, 0.0)], 40, color)
@@ -633,6 +663,18 @@ pub fn heart_outline(size: f32) -> Vec<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slat_is_a_closed_box_facing_out() {
+        let mut g = Geo::new();
+        g.slat(Vec3::ZERO, Vec3::new(1.0, 2.0, 3.0), Color::WHITE);
+        assert_eq!(g.triangles(), 12);
+        for t in g.idx.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| g.pos[t[i] as usize]);
+            let n = (b - a).cross(c - a).normalize();
+            assert!(n.dot(g.nor[t[0] as usize]) > 0.99 && n.dot(a) > 0.0);
+        }
+    }
 
     /// Las caras deben mirar hacia fuera; si no, el motor las descartaría.
     fn outward(g: &Geo) -> f32 {

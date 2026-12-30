@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::build::{CLAY, IRON, LIME, STONE, TIMBER, WARM, hull, kiosk, quad};
+use super::build::{CLAY, chunk, IRON, LIME, STONE, TIMBER, WARM, hull, kiosk, quad};
 use super::life::{Leap, plume};
 use super::relief::height;
 use crate::decor::{self, dice, put, xyz};
@@ -29,19 +29,21 @@ fn v(p: [f32; 3]) -> Vec3 {
 }
 
 fn cube(g: &mut Geo, t: Tex, at: [f32; 3], half: [f32; 3], c: Color) {
-    g.tex(t).block(v(at), v(half), c);
+    chunk(g.tex(t), v(at), Quat::IDENTITY, v(half), c);
 }
 
 fn tilted(g: &mut Geo, t: Tex, at: [f32; 3], q: Quat, half: [f32; 3], c: Color) {
-    g.tex(t).block_q(v(at), q, v(half), c);
+    chunk(g.tex(t), v(at), q, v(half), c);
 }
 
 fn ball(g: &mut Geo, t: Tex, at: [f32; 3], r: [f32; 3], c: Color) {
-    g.tex(t).ellipsoid_res(v(at), v(r), c, 12, 8);
+    let size = v(r).max_element();
+    let (nu, nv) = if size < 0.2 { (6, 4) } else if size < 0.5 { (8, 6) } else { (12, 8) };
+    g.tex(t).ellipsoid_res(v(at), v(r), c, nu, nv);
 }
 
 fn big(g: &mut Geo, t: Tex, at: [f32; 3], r: [f32; 3], c: Color) {
-    g.tex(t).ellipsoid_res(v(at), v(r), c, 26, 16);
+    g.tex(t).ellipsoid_res(v(at), v(r), c, 20, 12);
 }
 
 /// Palo entre dos puntos.
@@ -51,6 +53,25 @@ fn pole(g: &mut Geo, t: Tex, a: [f32; 3], b: [f32; 3], r: f32, c: Color) {
     let mut p = Geo::new();
     p.tex(t).lathe(Vec3::ZERO, &[(0.0, 0.0), (r, 0.0), (r, a.distance(b)), (0.0, a.distance(b))], 8, c);
     g.append(&p, Transform::from_translation(a).with_rotation(q));
+}
+
+/// Tubo fino de seis caras, con las puntas cerradas en pico: patas, cuellos y cuerdas.
+fn cord(g: &mut Geo, t: Tex, pts: &[[f32; 3]], r0: f32, r1: f32, c: Color) {
+    let pts: Vec<Vec3> = pts.iter().map(|p| v(*p)).collect();
+    let n = pts.len() - 1;
+    g.tex(t).surface(6, n + 2, true, |u, w| {
+        let k = (w * (n + 2) as f32).round() as usize;
+        let i = k.saturating_sub(1).min(n);
+        let dir = (pts[(i + 1).min(n)] - pts[i.saturating_sub(1)]).normalize_or(Vec3::Y);
+        let side = dir.any_orthonormal_vector();
+        let (a, tip) = (u * TAU, k == 0 || k == n + 2);
+        pts[i] + (side * a.cos() + side.cross(dir) * a.sin()) * if tip { 0.0 } else { r0 + (r1 - r0) * i as f32 / n as f32 }
+    }, |_, _| c);
+}
+
+/// Rodillo tumbado a lo largo de X.
+fn roller(g: &mut Geo, t: Tex, at: [f32; 3], r: f32, half: f32, c: Color) {
+    pole(g, t, [at[0] - half, at[1], at[2]], [at[0] + half, at[1], at[2]], r, c);
 }
 
 /// Corro de `n` cosas a `r` del centro: ángulo y punto de cada una.
@@ -354,8 +375,8 @@ pub(super) fn beaver_dam() -> Geo {
         let (x, y) = (12.0 * (dice(k) - 0.5), 1.5 * dice(k + 60));
         let q = Quat::from_euler(EulerRot::YXZ, 1.2 * (dice(k + 9) - 0.5) + if k % 3 == 0 { PI / 2.0 } else { 0.0 }, 0.5 * (dice(k + 20) - 0.5), 0.3 * (dice(k + 30) - 0.5));
         let mut l = Geo::new();
-        l.tex(Tex::Bark).cylinder_z(Vec3::ZERO, 0.13 + 0.1 * dice(k + 40), 1.3 + dice(k + 50), mix(hex(0x9a7350), hex(0xc7a172), dice(k + 70)));
-        g.append(&l, Transform::from_xyz(x, y - 0.5, 1.2 * (dice(k + 80) - 0.5)).with_rotation(q));
+        l.tex(Tex::Bark).lathe(Vec3::ZERO, &{ let (r, h) = (0.13 + 0.1 * dice(k + 40), 1.3 + dice(k + 50)); [(0.0, -h), (r, -h), (r, h), (0.0, h)] }, 7, mix(hex(0x9a7350), hex(0xc7a172), dice(k + 70)));
+        g.append(&l, Transform::from_xyz(x, y - 0.5, 1.2 * (dice(k + 80) - 0.5)).with_rotation(q * Quat::from_rotation_x(PI / 2.0)));
     }
     let c = hex(0x9a6238);
     big(&mut g, Tex::Hair, [1.0, 1.75, 0.0], [0.55, 0.62, 0.5], c);
@@ -439,7 +460,7 @@ pub(super) fn giant_ball() -> Geo {
         let y = 1.0 - 2.0 * k as f32 / 90.0;
         let (r, a) = ((1.0 - y * y).sqrt(), k as f32 * 2.4);
         let d = Vec3::new(a.cos() * r, y, a.sin() * r);
-        g.tex(Tex::Plain).ellipsoid_res(Vec3::Y * 3.7 + d * 2.33, Vec3::splat(0.13), hex(0xd5dbe6), 6, 4);
+        g.tex(Tex::Plain).ellipsoid_res(Vec3::Y * 3.7 + d * 2.33, Vec3::splat(0.13), hex(0xd5dbe6), 5, 3);
     }
     g
 }
@@ -447,9 +468,9 @@ pub(super) fn giant_ball() -> Geo {
 fn wheels(g: &mut Geo, x: f32, z: f32, r: f32) {
     for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         let mut w = Geo::new();
-        w.tex(Tex::Leather).cylinder_z(Vec3::ZERO, r, 0.12, COAL);
-        w.tex(Tex::Plain).cylinder_z(Vec3::ZERO, r * 0.55, 0.14, LIME);
-        g.append(&w, Transform::from_xyz(sx * x, r, sz * z).with_rotation(Quat::from_rotation_y(PI / 2.0)));
+        roller(&mut w, Tex::Leather, [0.0; 3], r, 0.12, COAL);
+        roller(&mut w, Tex::Plain, [0.0; 3], r * 0.55, 0.14, LIME);
+        g.append(&w, Transform::from_xyz(sx * x, r, sz * z));
     }
 }
 
@@ -535,7 +556,7 @@ pub(super) fn hives() -> Geo {
         let (x, z) = (k as f32 * 1.7 - 3.4, 0.5 * (k as f32 * 1.7).sin());
         cube(&mut g, Tex::Wood, [x, 0.3, z], [0.62, 0.07, 0.55], TIMBER);
         for s in [-0.45, 0.45] { cube(&mut g, Tex::Wood, [x + s, 0.05, z], [0.06, 0.25, 0.4], TIMBER); }
-        for j in 0..5 { g.tex(Tex::Thatch).torus(Vec3::new(x, 0.52 + j as f32 * 0.22, z), 0.5 - 0.022 * (j * j) as f32, 0.15, [hex(0xf0c860), hex(0xe8b04a)][j % 2]); }
+        for j in 0..5 { let r = 0.62 - 0.025 * (j * j) as f32; g.tex(Tex::Thatch).lathe(Vec3::new(x, 0.38 + j as f32 * 0.22, z), &[(r * 0.86, 0.0), (r, 0.07), (r, 0.16), (r * 0.84, 0.23)], 14, [hex(0xf0c860), hex(0xe8b04a)][j % 2]); }
         ball(&mut g, Tex::Thatch, [x, 1.5, z], [0.24, 0.16, 0.24], hex(0xe8b04a));
         ball(&mut g, Tex::Plain, [x, 0.62, z + 0.58], [0.13, 0.11, 0.05], COAL);
         for b in 0..3 { let i = k * 3 + b; let p = [x + 1.4 * (dice(i) - 0.5), 1.2 + dice(i + 9), z + 0.8 + 0.6 * dice(i + 4)]; ball(&mut g, Tex::Plain, p, [0.05, 0.05, 0.085], SUN); }
@@ -566,9 +587,9 @@ pub(super) fn clock_tower() -> Geo {
         let q = Quat::from_rotation_y(k as f32 * PI / 2.0);
         let mut f = Geo::new();
         f.tex(Tex::Dusk).disc_z(Vec3::new(0.0, 9.2, 1.96), 1.15, hex(0xfff0c8));
-        f.tex(Tex::Metal).torus_oriented(Vec3::new(0.0, 9.2, 1.95), Quat::from_rotation_x(PI / 2.0), 1.2, 0.1, SEAFOAM);
-        for h in 0..12 { let a = h as f32 / 12.0 * TAU; f.tex(Tex::Plain).block_q(Vec3::new(a.sin() * 0.94, 9.2 + a.cos() * 0.94, 1.98), Quat::from_rotation_z(-a), Vec3::new(0.035, 0.1, 0.02), COAL); }
-        for (a, l) in [(1.0f32, 0.62), (-0.7, 0.86)] { f.tex(Tex::Plain).block_q(Vec3::new(a.sin() * l / 2.0, 9.2 + a.cos() * l / 2.0, 2.0), Quat::from_rotation_z(-a), Vec3::new(0.05, l / 2.0, 0.02), COAL); }
+        f.append(Geo::new().tex(Tex::Metal).lathe(Vec3::ZERO, &[(1.32, 0.0), (1.28, 0.1), (1.12, 0.1), (1.1, 0.0)], 28, SEAFOAM), Transform::from_xyz(0.0, 9.2, 1.93).with_rotation(Quat::from_rotation_x(PI / 2.0)));
+        for h in 0..12 { let a = h as f32 / 12.0 * TAU; f.tex(Tex::Plain).slat_q(Vec3::new(a.sin() * 0.94, 9.2 + a.cos() * 0.94, 1.98), Quat::from_rotation_z(-a), Vec3::new(0.035, 0.1, 0.02), COAL); }
+        for (a, l) in [(1.0f32, 0.62), (-0.7, 0.86)] { f.tex(Tex::Plain).slat_q(Vec3::new(a.sin() * l / 2.0, 9.2 + a.cos() * l / 2.0, 2.0), Quat::from_rotation_z(-a), Vec3::new(0.05, l / 2.0, 0.02), COAL); }
         // Arcos del campanario.
         for x in [-1.75, 1.75] { cube(&mut f, Tex::Concrete, [x, 12.6, 1.75], [0.28, 1.4, 0.28], hex(0xffe8c8)); }
         cube(&mut f, Tex::Window, [0.0, 5.4, 1.92], [0.35, 0.8, 0.05], WARM);
@@ -598,12 +619,26 @@ fn awning(g: &mut Geo, at: Transform, w: f32, c: Color) {
     g.append(&a, at);
 }
 
+/// Cajón de fruta de medio metro.
+fn fruit_box() -> Geo {
+    let mut g = Geo::new();
+    for (at, half) in [([0.0, 0.25, 0.36], [0.4, 0.24, 0.03]), ([0.0, 0.25, -0.36], [0.4, 0.24, 0.03]), ([0.4, 0.25, 0.0], [0.03, 0.24, 0.39]), ([-0.4, 0.25, 0.0], [0.03, 0.24, 0.39]), ([0.0, 0.2, 0.0], [0.38, 0.18, 0.34])] { cube(&mut g, Tex::Wood, at, half, TIMBER); }
+    for k in 0..12 { ball(&mut g, Tex::Plain, [(k % 4) as f32 * 0.2 - 0.3, 0.44 + 0.04 * dice(k), (k / 4) as f32 * 0.24 - 0.24], [0.12, 0.12, 0.12], hex(0xffa53a)); }
+    g
+}
+
+/// Valla baja a lo largo de Z.
+fn fence(g: &mut Geo, x: f32) {
+    for y in [0.35, 0.7] { cube(g, Tex::Wood, [x, y, 0.0], [0.03, 0.05, 4.8], LIME); }
+    for k in 0..13 { cube(g, Tex::Wood, [x, 0.4, k as f32 * 0.8 - 4.8], [0.05, 0.5, 0.05], LIME); }
+}
+
 pub(super) fn market() -> Geo {
     let mut g = Geo::new();
     for (k, (x, z, yaw)) in [(-3.4, 0.0, 0.35), (0.0, -1.6, 0.0), (3.4, 0.0, -0.35), (-2.0, 4.0, 2.9), (2.2, 4.1, 3.4)].into_iter().enumerate() {
         awning(&mut g, put(x, 0.0, z, yaw, 1.0), 1.4, [CORAL, SEAFOAM, SUN, hex(0x7a5cc8), hex(0x5aa845)][k]);
     }
-    for (x, z) in [(-1.6, 1.2), (1.4, 1.0), (4.6, 2.2)] { g.append(&decor::crate_box(0.8, Some(hex(0xffa53a))), put(x, 0.0, z, x, 1.0)); }
+    for (x, z) in [(-1.6, 1.2), (1.4, 1.0), (4.6, 2.2)] { g.append(&fruit_box(), put(x, 0.0, z, x, 1.0)); }
     g
 }
 
@@ -623,7 +658,7 @@ pub(super) fn vegetable_patch() -> Geo {
     let mut g = Geo::new();
     for r in 0..5 {
         let z = r as f32 * 1.9 - 3.8;
-        g.tex(Tex::Clay).append(Geo::new().tex(Tex::Clay).cylinder_z(Vec3::ZERO, 0.5, 4.4, hex(0xb98a66)), Transform::from_xyz(0.0, -0.18, z).with_rotation(Quat::from_rotation_y(PI / 2.0)));
+        roller(&mut g, Tex::Clay, [0.0, -0.18, z], 0.5, 4.4, hex(0xb98a66));
         for k in 0..8 {
             let x = k as f32 * 1.1 - 3.85;
             let i = r * 8 + k;
@@ -636,7 +671,7 @@ pub(super) fn vegetable_patch() -> Geo {
             }
         }
     }
-    for x in [-4.9f32, 4.9] { decor::fence(&mut g, Vec3::new(x, 0.0, -4.8), Vec3::new(x, 0.0, 4.8), 0.9, LIME); }
+    for x in [-4.9f32, 4.9] { fence(&mut g, x); }
     g
 }
 
@@ -713,7 +748,7 @@ pub(super) fn bandstand() -> Geo {
 pub(super) fn lanterns(kit: &mut Kit) -> Vec<Entity> {
     let mesh = kit.cached("farolillo volador", || {
         let mut g = Geo::new();
-        g.tex(Tex::Lamp).lathe(Vec3::ZERO, &[(0.42, 0.0), (0.62, 0.7), (0.5, 1.15), (0.0, 1.35)], 10, hex(0xffa64a));
+        g.tex(Tex::Lamp).lathe(Vec3::ZERO, &[(0.42, 0.0), (0.62, 0.7), (0.5, 1.15), (0.0, 1.35)], 10, hex(0xe8702a));
         g
     });
     let toy = kit.mats.toy.clone();
@@ -877,12 +912,21 @@ pub(super) fn surfboards() -> Geo {
 
 const MARBLE: Color = hex(0xf6ead2);
 
+/// Columna con basa y capitel; de lejos y de cerca, 200 triángulos.
+fn column(h: f32) -> Geo {
+    let mut g = Geo::new();
+    cube(&mut g, Tex::Masonry, [0.0, 0.12, 0.0], [0.58, 0.14, 0.58], MARBLE);
+    g.tex(Tex::Masonry).lathe(Vec3::ZERO, &[(0.52, 0.24), (0.52, 0.36), (0.42, 0.44), (0.36, h - 0.42), (0.52, h - 0.24)], 14, MARBLE);
+    cube(&mut g, Tex::Masonry, [0.0, h - 0.13, 0.0], [0.58, 0.13, 0.58], MARBLE);
+    g
+}
+
 pub(super) fn temple() -> Geo {
     let mut g = Geo::new();
     g.tex(Tex::Masonry).lathe(Vec3::ZERO, &[(6.8, -2.0), (6.8, 0.3), (6.3, 0.3), (6.3, 0.6), (5.8, 0.6), (5.8, 0.9), (0.0, 0.9)], 36, MARBLE);
     for (k, a, p) in around(10, 4.9) {
         let broken = k == 3 || k == 4;
-        g.append(&decor::column(if broken { 2.4 } else { 5.2 }, 0.42, MARBLE), put(p.x, 0.9, p.z, a, 1.0));
+        g.append(&column(if broken { 2.4 } else { 5.2 }), put(p.x, 0.9, p.z, a, 1.0));
         if !broken && k != 2 {
             let m = a + TAU / 20.0;
             g.tex(Tex::Masonry).block_q(Vec3::new(m.cos() * 4.75, 6.4, m.sin() * 4.75), Quat::from_rotation_y(-m), Vec3::new(0.5, 0.36, 1.62), MARBLE);
@@ -970,7 +1014,7 @@ pub(super) fn amphitheatre() -> Geo {
         let mut l = Geo::new();
         ball(&mut l, Tex::Tiles, [0.0, 0.1, 0.0], [0.12, 0.09, 0.32], hex(0x7ab84a));
         ball(&mut l, Tex::Tiles, [0.0, 0.2, 0.36], [0.1, 0.09, 0.14], hex(0x8fcc55));
-        l.tube_tapered(&[[0.0, 0.08, -0.25], [0.1, 0.05, -0.55], [-0.05, 0.05, -0.8]].map(v), |t| 0.06 * (1.0 - 0.8 * t), hex(0x7ab84a));
+        cord(&mut l, Tex::Tiles, &[[0.0, 0.08, -0.25], [0.1, 0.05, -0.55], [-0.05, 0.05, -0.8]], 0.06, 0.012, hex(0x7ab84a));
         g.append(&l, put(a.cos() * d, y, a.sin() * d, -a - PI / 2.0, 1.2));
     }
     g
@@ -1033,9 +1077,9 @@ pub(super) fn stork_nest() -> Geo {
         for d in [-0.1, 0.1] { pole(&mut g, Tex::Plain, [x + d, 8.7, 0.0], [x + d, 9.6, 0.0], 0.025, CORAL); }
         ball(&mut g, Tex::Plain, [x, 9.85, 0.0], [0.27, 0.27, 0.48], Color::WHITE);
         ball(&mut g, Tex::Plain, [x, 9.85, -0.4 * s], [0.2, 0.15, 0.3], COAL);
-        g.tex(Tex::Plain).tube(&[Vec3::new(x, 10.0, 0.3 * s), Vec3::new(x, 10.5, 0.5 * s), Vec3::new(x, 10.85, 0.45 * s)], 0.07, Color::WHITE);
+        cord(&mut g, Tex::Plain, &[[x, 10.0, 0.3 * s], [x, 10.5, 0.5 * s], [x, 10.85, 0.45 * s]], 0.07, 0.07, Color::WHITE);
         ball(&mut g, Tex::Plain, [x, 10.95, 0.5 * s], [0.13, 0.13, 0.15], Color::WHITE);
-        g.tex(Tex::Plain).tube_tapered(&[Vec3::new(x, 10.93, 0.6 * s), Vec3::new(x, 10.85, 1.15 * s)], |t| 0.05 * (1.0 - 0.8 * t), CORAL);
+        cord(&mut g, Tex::Plain, &[[x, 10.93, 0.6 * s], [x, 10.85, 1.15 * s]], 0.05, 0.01, CORAL);
     }
     g
 }
@@ -1045,7 +1089,7 @@ pub fn hot_air_balloon(colors: [Color; 2]) -> Geo {
     let mut g = Geo::new();
     let mut top = Geo::new();
     envelope(&mut top, [colors[0], colors[1], colors[0], colors[1]]);
-    g.append(&top, Transform::from_xyz(0.0, 1.4, 0.0).with_scale(Vec3::splat(0.62)));
+    g.append(&top, Transform::from_xyz(0.0, 1.8, 0.0).with_scale(Vec3::splat(0.5)));
     // La cesta es más ancha y baja que la del otro: que se vea a los pasajeros.
     for (x, z) in [(-1.15, -0.65), (1.15, -0.65), (-1.15, 0.65), (1.15, 0.65)] { pole(&mut g, Tex::Linen, [x, 0.9, z], [x * 0.5, 3.6, z * 0.6], 0.025, IRON); }
     g.tex(Tex::Thatch).rounded_box(Vec3::Y * 0.42, Vec3::new(1.2, 0.52, 0.7), 0.14, TIMBER);
@@ -1138,7 +1182,7 @@ pub(super) fn sunflowers() -> Geo {
             if x * x + z * z > 86.0 { continue }
             let h = 1.7 + 0.5 * dice(k + 40);
             g.tex(Tex::Leaf).lathe(Vec3::new(x, -0.3, z), &[(0.05, 0.0), (0.04, h + 0.25)], 5, hex(0x6aa83c));
-            for s in [-1.0f32, 1.0] { g.ellipsoid_res(Vec3::new(x + s * 0.26, h * 0.5, z), Vec3::new(0.27, 0.05, 0.14), hex(0x6aa83c), 6, 4); }
+            for s in [-1.0f32, 1.0] { g.ellipsoid_res(Vec3::new(x + s * 0.26, h * 0.5, z), Vec3::new(0.27, 0.05, 0.14), hex(0x6aa83c), 5, 3); }
             let q = Quat::from_euler(EulerRot::YXZ, 0.65, 0.35 + 0.1 * dice(k), 0.0);
             let mut f = Geo::new();
             let rim: Vec<Vec3> = (0..16).map(|p| { let a = p as f32 / 16.0 * TAU; (Vec2::from_angle(a) * if p % 2 == 0 { 0.44 } else { 0.27 }).extend(0.0) }).collect();
@@ -1152,21 +1196,31 @@ pub(super) fn sunflowers() -> Geo {
     g
 }
 
+/// Juncos de la charca.
+fn reeds(c: Color, k: usize) -> Geo {
+    let mut g = Geo::new();
+    for i in 0..7 {
+        let (a, h) = ((i + k) as f32 * 2.4, 0.25 + 0.2 * dice(i + k * 7));
+        cord(&mut g, Tex::Leaf, &[[a.cos() * 0.06, -0.05, a.sin() * 0.06], [a.cos() * 0.10, h * 0.6, a.sin() * 0.10], [a.cos() * 0.19, h, a.sin() * 0.19]], 0.014, 0.003, c);
+    }
+    g
+}
+
 pub(super) fn flamingos() -> Geo {
     let mut g = Geo::new();
     g.tex(Tex::Plain).lathe(Vec3::ZERO, &[(7.6, 0.10), (4.0, 0.14), (0.0, 0.15)], 32, hex(0x55b8c8));
-    for (k, a, p) in around(18, 7.8) { if k % 2 == 0 { g.append(&props::rock(hex(0xd8ccba), k as f32), put(p.x, 0.05, p.z, a, 1.8 + dice(k))); } else { g.append(&decor::tuft(hex(0x8cc84a), k), put(p.x, 0.0, p.z, a, 2.4)); } }
+    for (k, a, p) in around(18, 7.8) { if k % 2 == 0 { g.append(&props::rock(hex(0xd8ccba), k as f32), put(p.x, 0.05, p.z, a, 1.8 + dice(k))); } else { g.append(&reeds(hex(0x8cc84a), k), put(p.x, 0.0, p.z, a, 2.4)); } }
     for k in 0..7 {
         let a = k as f32 * 2.4;
         let r = 1.3 + 1.6 * (k as f32).sqrt();
         let mut f = Geo::new();
         let c = mix(hex(0xff7fa0), hex(0xffa8b8), dice(k));
         pole(&mut f, Tex::Plain, [0.0, 0.0, 0.0], [0.0, 1.15, 0.0], 0.03, hex(0xf06080));
-        f.tex(Tex::Plain).tube(&[[0.0, 1.1, 0.06], [0.0, 0.75, 0.22], [0.0, 1.02, 0.0]].map(v), 0.028, hex(0xf06080));
+        cord(&mut f, Tex::Plain, &[[0.0, 1.1, 0.06], [0.0, 0.75, 0.22], [0.0, 1.02, 0.0]], 0.03, 0.03, hex(0xf06080));
         ball(&mut f, Tex::Plain, [0.0, 1.35, 0.0], [0.24, 0.26, 0.42], c);
-        f.tex(Tex::Plain).tube(&[[0.0, 1.45, 0.3], [0.0, 1.75, 0.55], [0.0, 2.1, 0.4], [0.0, 2.35, 0.5], [0.0, 2.3, 0.7]].map(v), 0.065, c);
+        cord(&mut f, Tex::Plain, &[[0.0, 1.45, 0.3], [0.0, 1.75, 0.55], [0.0, 2.1, 0.4], [0.0, 2.35, 0.5], [0.0, 2.3, 0.7]], 0.07, 0.06, c);
         ball(&mut f, Tex::Plain, [0.0, 2.3, 0.72], [0.1, 0.1, 0.13], c);
-        f.tex(Tex::Plain).tube_tapered(&[[0.0, 2.28, 0.82], [0.0, 2.15, 0.98]].map(v), |t| 0.05 * (1.0 - 0.6 * t), COAL);
+        cord(&mut f, Tex::Plain, &[[0.0, 2.28, 0.82], [0.0, 2.15, 0.98]], 0.05, 0.02, COAL);
         g.append(&f, put(a.cos() * r, 0.05, a.sin() * r, a * 1.7, 0.95));
     }
     g
@@ -1209,11 +1263,29 @@ pub(super) fn shipwreck() -> Geo {
     g
 }
 
+/// Cofre entornado, rebosante.
+fn chest() -> Geo {
+    let mut g = Geo::new();
+    cube(&mut g, Tex::Wood, [0.0, 0.25, 0.0], [0.5, 0.25, 0.32], hex(0xa8683a));
+    tilted(&mut g, Tex::Wood, [0.0, 0.68, -0.3], Quat::from_rotation_x(-0.7), [0.5, 0.1, 0.32], hex(0xa8683a));
+    for x in [-0.42, 0.42] { cube(&mut g, Tex::Metal, [x, 0.25, 0.0], [0.05, 0.26, 0.335], hex(0xe9b949)); }
+    cube(&mut g, Tex::Metal, [0.0, 0.36, 0.33], [0.08, 0.1, 0.02], hex(0xe9b949));
+    for k in 0..22 { let a = k as f32 * 2.4; let r = 0.075 * (k as f32).sqrt(); ball(&mut g, Tex::Metal, [a.cos() * r, 0.52 + 0.05 * dice(k), a.sin() * r * 0.65], [0.07, 0.03, 0.07], SUN); }
+    g
+}
+
+fn barrel() -> Geo {
+    let mut g = Geo::new();
+    g.tex(Tex::Wood).lathe(Vec3::ZERO, &[(0.3, 0.0), (0.4, 0.3), (0.4, 0.6), (0.3, 0.9), (0.0, 0.9)], 14, TIMBER);
+    for y in [0.16, 0.72] { g.tex(Tex::Metal).lathe(Vec3::Y * y, &[(0.375, -0.035), (0.385, 0.035)], 14, IRON); }
+    g
+}
+
 pub(super) fn treasure() -> Geo {
     let mut g = Geo::new();
     for s in [-1.0f32, 1.0] { tilted(&mut g, Tex::Plain, [0.0, 0.12, 0.0], Quat::from_rotation_y(s * PI / 4.0), [0.42, 0.10, 2.8], hex(0xe4303a)); }
-    g.append(&props::chest(), put(2.8, 0.1, -2.2, -0.6, 2.0));
-    g.append(&props::barrel(IRON), put(-3.0, 0.0, -2.4, 0.4, 1.3));
+    g.append(&chest(), put(2.8, 0.1, -2.2, -0.6, 2.0));
+    g.append(&barrel(), put(-3.0, 0.0, -2.4, 0.4, 1.3));
     pole(&mut g, Tex::Wood, [-2.6, -0.3, 2.4], [-2.4, 3.2, 2.4], 0.07, TIMBER);
     for (k, y) in [2.7, 2.1].into_iter().enumerate() { tilted(&mut g, Tex::Wood, [-2.2, y, 2.5], Quat::from_rotation_y(0.4 - k as f32), [0.85, 0.2, 0.05], lighten(TIMBER, 0.2)); }
     tilted(&mut g, Tex::Wood, [1.3, 0.8, 2.0], Quat::from_rotation_z(0.35), [0.05, 0.9, 0.05], TIMBER);

@@ -1,7 +1,7 @@
 //! Calidad de los gráficos: `music::Settings::quality`, que se guarda con los demás ajustes.
 //! Cambiar el ajuste basta; `apply` y `sky::weather` hacen el resto.
 
-use bevy::light::DirectionalLightShadowMap;
+use bevy::light::{DirectionalLightShadowMap, ShadowFilteringMethod};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -62,6 +62,11 @@ impl Quality {
     fn msaa(self) -> Msaa {
         if self == Quality::Low { Msaa::Off } else { Msaa::Sample4 }
     }
+
+    /// Borde de las sombras: difuminado, o de una sola lectura.
+    fn soften(self) -> ShadowFilteringMethod {
+        if self == Quality::Low { ShadowFilteringMethod::Hardware2x2 } else { ShadowFilteringMethod::Gaussian }
+    }
 }
 
 /// Planta prescindible: se ve solo si `Quality::plants` llega a su número, de 0 a 1.
@@ -73,10 +78,13 @@ pub fn plugin(app: &mut App) {
 }
 
 /// También alcanza a las cámaras y plantas que aparezcan después.
-fn apply(settings: Res<Settings>, mut last: Local<Option<Quality>>, mut map: ResMut<DirectionalLightShadowMap>, mut cameras: Query<(&Camera, &mut Msaa), With<Camera3d>>, mut extras: Query<(&Extra, &mut Visibility)>, fresh: Query<(), Added<Extra>>) {
+fn apply(settings: Res<Settings>, mut last: Local<Option<Quality>>, mut map: ResMut<DirectionalLightShadowMap>, mut commands: Commands, mut cameras: Query<(Entity, &Camera, &mut Msaa, Option<&ShadowFilteringMethod>), With<Camera3d>>, mut extras: Query<(&Extra, &mut Visibility)>, fresh: Query<(), Added<Extra>>) {
     let q = settings.quality;
-    for (_, mut m) in cameras.iter_mut().filter(|c| c.0.order >= 0) {
+    for (e, _, mut m, soft) in cameras.iter_mut().filter(|c| c.1.order >= 0) {
         m.set_if_neq(q.msaa());
+        if soft != Some(&q.soften()) {
+            commands.entity(e).insert(q.soften());
+        }
     }
     if *last == Some(q) && fresh.is_empty() {
         return;

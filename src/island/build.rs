@@ -50,7 +50,12 @@ pub(super) fn quad(g: &mut Geo, p: [Vec3; 4], c: Color) {
 }
 
 fn cube(g: &mut Geo, t: Tex, at: [f32; 3], half: [f32; 3], c: Color) {
-    g.tex(t).block(at.into(), half.into(), c);
+    chunk(g.tex(t), at.into(), Quat::IDENTITY, half.into(), c);
+}
+
+/// Caja con los cantos matados si es gruesa; si es un listón, de canto vivo, que nadie lo nota.
+pub(super) fn chunk(g: &mut Geo, at: Vec3, q: Quat, half: Vec3, c: Color) {
+    if half.min_element() > 0.3 { g.block_q(at, q, half, c) } else { g.slat_q(at, q, half, c) };
 }
 
 // ---------------------------------------------------------------- Pueblo
@@ -245,19 +250,23 @@ fn lamp_post() -> Geo {
 
 pub(super) fn lamp(kit: &mut Kit, kids: &mut Kids, p: Vec2) {
     set(kit, kids, "farola", 0, 0.0, 420.0, xyz(p.x, height(p.x, p.y), p.y), lamp_post);
-    // Sin una luz de verdad por farola: el corro del suelo y el halo van pintados.
+    glow(kit, kids, xyz(p.x, height(p.x, p.y), p.y));
+}
+
+/// Luz de farola sin luz de verdad: el corro del suelo y el halo van pintados, y solo de noche.
+fn glow(kit: &mut Kit, kids: &mut Kids, at: Transform) {
     let m = crate::decor::light_material(kit);
     let mesh = kit.cached("luz de farola", || {
         let mut g = Geo::new();
-        let lit = |k: f32| Color::linear_rgba(1.0, 0.55, 0.20, k);
-        g.surface(24, 6, true, |u, v| { let a = -u * TAU; Vec3::new(a.cos(), 0.0, a.sin()) * 6.0 * (1.0 - v) + Vec3::Y * 0.07 }, move |p, _| lit(0.40 * (1.0 - p.xz().length() / 6.0).max(0.0).powi(2)));
+        let lit = |k: f32| Color::linear_rgba(1.0, 0.50, 0.16, k);
+        g.surface(24, 6, true, |u, v| { let a = -u * TAU; Vec3::new(a.cos(), 0.0, a.sin()) * 7.5 * (1.0 - v) + Vec3::Y * 0.09 }, move |p, _| lit(0.95 * (1.0 - p.xz().length() / 7.5).max(0.0).powf(1.7)));
         for k in 0..3 {
             let q = Quat::from_rotation_y(k as f32 / 3.0 * PI);
-            g.surface(16, 4, true, |u, v| { let a = u * TAU; q * Vec3::new(a.cos(), a.sin(), 0.0) * 0.95 * (1.0 - v) + Vec3::Y * 4.0 }, move |p, _| lit(0.22 * (1.0 - p.distance(Vec3::Y * 4.0) / 0.95).max(0.0).powi(2)));
+            g.surface(16, 4, true, |u, v| { let a = u * TAU; q * Vec3::new(a.cos(), a.sin(), 0.0) * 1.3 * (1.0 - v) + Vec3::Y * 4.0 }, move |p, _| lit(0.35 * (1.0 - p.distance(Vec3::Y * 4.0) / 1.3).max(0.0).powi(2)));
         }
         g
     });
-    let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), xyz(p.x, height(p.x, p.y), p.y), NotShadowCaster, super::life::Shown(super::sights::When::Night)));
+    let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), at, NotShadowCaster, super::life::Shown(super::sights::When::Night)));
     kids.push(e.id());
 }
 
@@ -311,7 +320,7 @@ fn promenade_front(kit: &mut Kit, kids: &mut Kids) {
 fn plaza(kit: &mut Kit, kids: &mut Kids) {
     let mut g = Geo::new();
     g.tex(Tex::Paving).lathe(Vec3::Y * 0.02, &[(7.4, -0.3), (7.4, 0.0), (0.0, 0.0)], 56, hex(0xf3dcb4));
-    g.tex(Tex::Tiles);
+    g.tex(Tex::Plain);
     for (y, a, b, c) in [(0.032, 7.3f32, 6.9f32, hex(0x2f9fa8)), (0.032, 4.9, 4.7, hex(0x2f9fa8))] { g.lathe(Vec3::Y * y, &[(a, 0.0), (b, 0.0)], 56, c); }
     g.lathe(Vec3::Y * 0.036, &[(2.3, 0.0), (0.0, 0.0)], 40, hex(0xffc94d));
     for k in 0..16 {
@@ -339,12 +348,13 @@ fn plaza(kit: &mut Kit, kids: &mut Kids) {
             let at = |t: f32| top(a).lerp(top(b), t) - Vec3::Y * 3.2 * t * (1.0 - t);
             if i < 14 {
                 let (p, q) = (at(t), at(t + 1.0 / 14.0));
-                g.tex(Tex::Plain).block_q((p + q) / 2.0, Quat::from_rotation_arc(Vec3::X, (q - p).normalize()), Vec3::new(p.distance(q) / 2.0, 0.015, 0.015), IRON);
+                g.tex(Tex::Plain).slat_q((p + q) / 2.0, Quat::from_rotation_arc(Vec3::X, (q - p).normalize()), Vec3::new(p.distance(q) / 2.0, 0.015, 0.015), IRON);
             }
             g.tex(Tex::Dusk).ellipsoid_res(at(t) - Vec3::Y * 0.16, Vec3::new(0.12, 0.15, 0.12), [WARM, hex(0xff9f8a), hex(0x9fe8ff)][i % 3], 8, 6);
         }
     }
     kids.push(kit.toy(g, Transform::from_translation(town::PLAZA)));
+    for p in posts { glow(kit, kids, Transform::from_translation(town::PLAZA + p).with_scale(Vec3::new(1.5, 1.27, 1.5))) }
 }
 
 /// Muro del muelle con su albardilla y sus bolardos, del ángulo `a` al `b`.
@@ -537,7 +547,7 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
         }
         for k in 0..n {
             let p = on((k as f32 + 0.5) / n as f32, side * 1.03, 0.65);
-            rail.block(p, Vec3::new(0.05, 0.5, 0.05), white);
+            rail.slat(p, Vec3::new(0.05, 0.5, 0.05), white);
         }
     }
     // Cables: parábola en el centro y tirantes rectos hasta los estribos.
@@ -548,13 +558,19 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
     for side in [-1.0f32, 1.0] {
         let cable = |s: f32| { let p = r.at(s); p.beside(side * (p.half + 2.1)) + Vec3::Y * sag(s) };
         let pts: Vec<Vec3> = (0..=80).map(|k| cable((k as f32 / 40.0 - 1.0) * (end - 4.0))).collect();
-        rail.tex(Tex::Metal).tube(&pts, 0.24, white);
+        rail.tex(Tex::Metal).surface(6, 80, true, |u, v| {
+            let k = (v * 80.0).round() as usize;
+            let dir = (pts[(k + 1).min(80)] - pts[k.saturating_sub(1)]).normalize();
+            let across = dir.cross(Vec3::Y).normalize();
+            let a = u * TAU;
+            pts[k] + (across * a.cos() + across.cross(dir) * a.sin()) * 0.24
+        }, |_, _| white);
         let m = ((end - 8.0) * 2.0 / 6.5) as usize;
         for k in 0..=m {
             let s = (k as f32 / m as f32 * 2.0 - 1.0) * (end - 8.0);
             let (top, foot) = (cable(s), { let p = r.at(s); p.beside(side * (p.half + 1.8)) });
             if top.y - foot.y > 1.5 {
-                rail.block((top + foot) / 2.0, Vec3::new(0.055, (top.y - foot.y) / 2.0, 0.055), hex(0xe9e4da));
+                rail.slat((top + foot) / 2.0, Vec3::new(0.055, (top.y - foot.y) / 2.0, 0.055), hex(0xe9e4da));
             }
         }
     }
