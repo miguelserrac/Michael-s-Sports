@@ -127,6 +127,9 @@ pub enum Piece {
     Combo { n: u32, text: String },
     /// Duelo: dos lados con vida, aguante y asaltos ganados (boxeo) o tocados (esgrima).
     Versus { sides: [Fighter; 2], text: String },
+    /// Carros de balones del concurso de triples: cada balón, sin tirar, dentro o fuera. El último
+    /// de cada carro es el dorado.
+    Racks { shots: Vec<bool>, carts: usize, each: usize },
     /// Hoja de bolos: diez entradas por jugador.
     Sheet(Vec<Frames>),
     /// Béisbol: carreras, entrada, bases ocupadas y bolas, strikes y eliminados.
@@ -507,6 +510,7 @@ impl Piece {
             Piece::Place { .. } => vec2(140.0, 76.0),
             Piece::Combo { .. } => vec2(200.0, 86.0),
             Piece::Versus { sides, .. } => vec2(900.0, if sides.iter().any(|s| s.stamina.is_some()) { 100.0 } else { 84.0 }),
+            Piece::Racks { carts, each, .. } => vec2(14.0 + *carts as f32 * (*each as f32 * 25.0 + 12.0), 46.0),
             Piece::Sheet(rows) => vec2(880.0, 8.0 + 64.0 * rows.len() as f32),
             Piece::Baseball(_) => vec2(348.0, 150.0),
             Piece::Rally(rows) => vec2(256.0 + 40.0 * rows.iter().map(|r| r.games.len()).max().unwrap_or(0) as f32, 14.0 + 48.0 * rows.len() as f32),
@@ -640,6 +644,19 @@ impl Piece {
             }
             Piece::Versus { sides, text } => versus(p, s, sides, text, cast),
             Piece::Sheet(rows) => sheet(p, s, rows, cast),
+            Piece::Racks { shots, carts, each } => plate(p, all, 18.0, AMBER, false, |p| {
+                for k in 0..carts * each {
+                    let x = 9.0 + k as f32 * 25.0 + (k / each) as f32 * 12.0;
+                    let gold = k % each == each - 1;
+                    let (d, fill, edge) = match shots.get(k) {
+                        Some(true) => (22.0, if gold { GOLD } else { hex(0xff7a1f) }, Color::WHITE),
+                        Some(false) => (14.0, hex(0xb4bfd3), hex(0xe1e9f5)),
+                        None => (if k == shots.len() { 22.0 } else { 18.0 }, Color::WHITE, if gold { GOLD } else { hex(0xf0a56b) }),
+                    };
+                    let node = Node { border: UiRect::all(px(3.0)), border_radius: BorderRadius::MAX, ..at(x + (22.0 - d) / 2.0, (s.y - 6.0 - d) / 2.0, d, d) };
+                    p.spawn((node, BackgroundColor(fill), BorderColor::all(edge)));
+                }
+            }),
             Piece::Baseball(d) => baseball(p, s, d),
             Piece::Rally(rows) => rally(p, s, rows, cast),
             Piece::Golf { pars, rows, hole } => golf(p, s, pars, rows, *hole, cast),

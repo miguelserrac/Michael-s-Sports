@@ -49,6 +49,12 @@ pub struct Ball {
     left: f32,
 }
 
+/// De 0 a 1 con salida y llegada suaves.
+pub fn ease(k: f32) -> f32 {
+    let k = k.clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
 /// Punto más cercano de una caja.
 fn on_box(p: Vec3, c: Vec3, half: Vec3) -> Vec3 {
     c + (p - c).clamp(-half, half)

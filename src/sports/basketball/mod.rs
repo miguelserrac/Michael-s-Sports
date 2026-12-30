@@ -1,7 +1,12 @@
 //! Baloncesto.
 
+mod feel;
 mod physics;
 mod rules;
+mod scene;
+mod three_point;
+#[cfg(test)]
+mod trial;
 
 use bevy::prelude::*;
 
@@ -11,6 +16,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::play;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Basketball,
@@ -56,7 +62,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Quinientos triples", text: "Mete 500 triples en total.", test: Test::Total("threes", 500.0) },
                 Badge { title: "Tablero, aro y dentro", text: "Los rebotes raros también cuentan.", test: Test::Secret("lucky", 1.0) },
             ],
-            ready: false,
+            ready: true,
         },
         Spec {
             id: ActivityId::Streetball,
@@ -108,10 +114,14 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    play::install(app, ActivityId::ThreePoint, three_point::setup, three_point::play);
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
 fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
