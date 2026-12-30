@@ -29,9 +29,9 @@ pub enum News {
     /// Nadie le ha dado a la bola lanzada: vuelve a la mano.
     Caught(usize),
     /// El brazo arranca: el impacto será dentro de `wait` segundos en `at`.
-    Strike { who: usize, stroke: Stroke, wait: f32, at: Vec3 },
+    Strike { who: usize, stroke: Stroke, when: f32, at: Vec3 },
     /// Impacto. `u` es el momento de una persona (0, perfecto); `None`, la CPU.
-    Hit { who: usize, stroke: Stroke, shot: Shot, power: f32, u: Option<f32> },
+    Hit { who: usize, stroke: Stroke, shot: Shot, power: f32, u: Option<f32>, at: Vec3, when: f32 },
     /// Golpe al aire: pronto (−), tarde (+) o a una bola que no era suya.
     Air { who: usize, late: Option<f32> },
     Bounce { at: Vec3, hard: f32, good: bool },
@@ -81,6 +81,8 @@ pub struct Body {
     frozen: f32,
     /// Se dejó pasar un turno de saque: a la siguiente se le espera menos.
     asleep: bool,
+    /// Talla del tenista (`AvatarSpec::scale`).
+    pub tall: f32,
     /// Lo que suele retrasarse: la tele y las manos de cada casa tienen su tiempo.
     habit: f32,
 }
@@ -150,6 +152,8 @@ pub const LIMIT: f32 = 20.0;
 pub const WARN: f32 = 8.0;
 /// Con cuánta antelación arranca el brazo de una CPU.
 const WINDUP: f32 = 0.42;
+/// Lo menos que tarda la raqueta en llegar a la bola desde que se decide el golpe.
+const SOONEST: f32 = 0.05;
 /// Vallas del recinto.
 pub const WALL: Vec2 = Vec2::new(11.2, 18.2);
 
@@ -181,7 +185,7 @@ impl Rally {
             let end = ends[teams[i]];
             let lane = if (0..i).any(|k| teams[k] == teams[i]) { -1.0 } else { 1.0 };
             let at = Vec2::new(lane * 1.7 * end, 6.0 * end);
-            Body { at, v: Vec2::ZERO, goal: at, route: vec![], hurry: 1.0, run: if human[i] { 5.6 } else { legs(skill[i]) }, skill: skill[i], human: human[i], front: false, lane, rest: 0.0, frozen: 0.0, asleep: false, habit: 0.0 }
+            Body { at, v: Vec2::ZERO, goal: at, route: vec![], hurry: 1.0, run: if human[i] { 5.6 } else { legs(skill[i]) }, skill: skill[i], human: human[i], front: false, lane, rest: 0.0, frozen: 0.0, asleep: false, tall: 1.0, habit: 0.0 }
         });
         let mut r = Self {
             clock: 0.0,
@@ -312,7 +316,15 @@ impl Rally {
 
     fn walk(&mut self, dt: f32) {
         let clock = self.clock;
-        for b in &mut self.bodies {
+        let reach = self.closing_in();
+        for (i, b) in self.bodies.iter_mut().enumerate() {
+            if let Some((to, left)) = reach.filter(|r| r.0 == i).map(|r| (r.1, r.2)) {
+                // Los últimos pasos, para llegar justo a la vez que la bola.
+                let want = ((to - b.at) / left.max(0.03)).clamp_length_max((b.run * 1.7).max(6.5));
+                b.v += (want - b.v).clamp_length_max(90.0 * dt);
+                b.at += b.v * dt;
+                continue;
+            }
             let to = if clock < b.frozen { b.at } else { b.route.first().copied().unwrap_or(b.goal) };
             let d = to - b.at;
             let far = d.length();
@@ -323,9 +335,20 @@ impl Rally {
             // Frena a tiempo: v² = 2·a·d.
             let top = (b.run * b.hurry).min(if b.route.is_empty() { (2.0 * LEGS * 0.8 * far).sqrt() } else { 99.0 });
             let want = d.normalize_or_zero() * if far < 0.02 { 0.0 } else { top };
-            b.v += (want - b.v).clamp_length_max(LEGS * 1.6 * dt);
+            let brake = if b.v.length() > b.run { 3.0 } else { 1.6 };
+            b.v += (want - b.v).clamp_length_max(LEGS * brake * dt);
             b.at += b.v * dt;
         }
+    }
+
+    /// Quien está a punto de golpear, dónde tiene que poner los pies y cuánto le queda. Si una persona
+    /// se retrasa, su tenista recula con la bola.
+    fn closing_in(&self) -> Option<(usize, Vec2, f32)> {
+        let d = self.due.filter(|d| self.stage == Stage::Live && !d.beaten)?;
+        let human = self.bodies[d.plan.who].human;
+        let when = if d.armed.is_some() { d.when } else { d.when.max(self.clock + SOONEST) };
+        let near = d.armed.is_some() || human && when - self.clock < WINDUP;
+        near.then(|| (d.plan.who, d.plan.stroke.stand(self.track.at(when - self.launched), self.end(d.plan.who), self.bodies[d.plan.who].tall), when - self.clock))
     }
 
     /// En el cambio de lado: ¿han pasado ya todos la red?
@@ -382,7 +405,7 @@ impl Rally {
             Stage::Live => match self.due {
                 Some(d) if d.plan.who == i && d.armed.is_none() => {
                     let late = made - (d.when - LEAD + self.bodies[i].habit);
-                    match timing(late, &self.touch) {
+                    match timing(late, &self.patience(&d)) {
                         Some(u) => {
                             self.learn(i, late);
                             let stretch = (-d.plan.spare * 2.0).clamp(0.0, 1.0);
@@ -398,6 +421,14 @@ impl Rally {
             },
             _ => {}
         }
+    }
+
+    /// Lo que se le perdona a una persona con esta bola: a una muy rápida no se le puede dar tarde,
+    /// porque ya está a la espalda.
+    fn patience(&self, d: &Due) -> Touchiness {
+        let t = d.when - self.launched;
+        let speed = (self.track.at(t + 0.05) - self.track.at(t)).length() / 0.05;
+        Touchiness { late: self.touch.late.min(LEAD - SOONEST + 1.3 / speed.max(1.0)), ..self.touch }
     }
 
     /// El juego se acostumbra poco a poco a lo que tarda cada uno.
@@ -417,7 +448,7 @@ impl Rally {
     }
 
     fn serve_point(&self) -> Vec3 {
-        Stroke::Serve.contact(self.bodies[self.server].at, self.end(self.server))
+        Stroke::Serve.contact(self.bodies[self.server].at, self.end(self.server), self.bodies[self.server].tall)
     }
 
     fn toss(&mut self) {
@@ -428,11 +459,12 @@ impl Rally {
 
     /// El golpe ya está decidido: el brazo arranca y el impacto llega a su hora.
     fn arm(&mut self, who: usize, stroke: Stroke, when: f32, shot: Shot, power: f32, u: Option<f32>) {
-        let when = when.max(self.clock + 0.06);
+        // En un paso justo, para que la bola esté donde se ha dicho.
+        let when = self.clock + ((when - self.clock).max(if matches!(stroke, Stroke::Serve | Stroke::Smash) { 0.09 } else { SOONEST }) / STEP).ceil() * STEP - STEP * 0.05;
         let at = self.expected(when, stroke, who);
         let plan = self.due.map_or(Plan { who, stroke, t: when - self.launched, at, stand: self.bodies[who].at, spare: 0.0 }, |d| d.plan);
         self.due = Some(Due { plan, when, armed: Some((shot, power, u)), beaten: false });
-        self.events.push(News::Strike { who, stroke, wait: when - self.clock, at });
+        self.events.push(News::Strike { who, stroke, when, at });
     }
 
     /// Dónde estará la bola en ese momento.
@@ -440,8 +472,8 @@ impl Rally {
         match self.stage {
             Stage::Toss(t) => {
                 let k = when - t - RELEASE;
-                let p = stroke.contact(self.bodies[who].at, self.end(who));
-                Vec3::new(p.x, toss_height(k).max(1.3), p.z)
+                let p = stroke.contact(self.bodies[who].at, self.end(who), self.bodies[who].tall);
+                Vec3::new(p.x, toss_height(k, p.y).max(1.3), p.z)
             }
             _ => self.track.at(when - self.launched),
         }
@@ -463,7 +495,7 @@ impl Rally {
         if u.is_some_and(|u| u.abs() < SWEET) {
             self.tally[who].perfect += 1;
         }
-        self.events.push(News::Hit { who, stroke, shot, power, u });
+        self.events.push(News::Hit { who, stroke, shot, power, u, at: from, when: self.clock });
         // Quien ha golpeado cerca de la red se queda; si no, vuelve atrás.
         let near = from.z.abs();
         let b = &mut self.bodies[who];
@@ -489,7 +521,7 @@ impl Rally {
         let receiver = self.receiver();
         let runners: Vec<(usize, Runner)> = pair.iter().filter(|i| !serve || **i == receiver).map(|i| {
             let b = &self.bodies[*i];
-            (*i, Runner { at: b.at, run: b.run, react: if b.human { 0.10 } else { mix(0.36, 0.18, b.skill) }, human: b.human })
+            (*i, Runner { at: b.at, run: b.run, react: if b.human { 0.10 } else { mix(0.36, 0.18, b.skill) }, human: b.human, tall: b.tall })
         }).collect();
         // A un saque que se va fuera no se le tira.
         if serve && !self.in_box() {
@@ -553,10 +585,8 @@ impl Rally {
         match d.armed {
             Some((shot, power, u)) if left <= 0.0 => self.launch(shot, power, u, d.plan.stroke, who),
             None if late > 0.0 => {
-                // La persona aún puede llegar tarde: su tenista recula con la bola.
-                let (ball, end) = (self.ball.at, self.end(who));
-                self.bodies[who].goal = d.plan.stroke.stand(ball, end);
-                if late > self.touch.late - LEAD + self.bodies[who].habit + 0.06 {
+                // La persona aún puede llegar tarde.
+                if late > self.patience(&d).late - LEAD + self.bodies[who].habit + 0.06 {
                     self.due = None;
                 }
             }
@@ -645,7 +675,7 @@ impl Rally {
     fn serving(&mut self, t: f32) {
         let who = self.server;
         let at = self.serve_point();
-        self.ball = Ball { at: Vec3::new(at.x, toss_height((t - RELEASE).max(0.0)), at.z), ..default() };
+        self.ball = Ball { at: Vec3::new(at.x, toss_height((t - RELEASE).max(0.0), at.y), at.z), ..default() };
         let auto = !self.bodies[who].human || self.tosses >= 2 && t > 0.6;
         if auto && self.due.is_none() && t > RELEASE + TOSS - 0.38 {
             let end = self.end(who);
@@ -750,9 +780,9 @@ impl Rally {
     }
 }
 
-/// Altura de la bola lanzada, a los `t` segundos de soltarla: a los `TOSS` pasa por la raqueta.
-pub fn toss_height(t: f32) -> f32 {
-    let top = Stroke::Serve.reach().y;
+/// Altura de la bola lanzada, a los `t` segundos de soltarla: a los `TOSS` pasa por la raqueta, que
+/// está a `top`.
+pub fn toss_height(t: f32, top: f32) -> f32 {
     let v = (top - HAND) / TOSS + 4.905 * TOSS;
     HAND + v * t - 4.905 * t * t
 }

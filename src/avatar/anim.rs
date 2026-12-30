@@ -441,6 +441,8 @@ pub struct AvatarAnim {
     offset: Pose,
     offset_v: Pose,
     rate: f32,
+    /// Lo que se ha movido para que la pieza pase por la bola.
+    fix: Pose,
     drag: [f32; 2],
     leaning: Chase,
     aiming: Chase,
@@ -463,7 +465,7 @@ impl Default for AvatarAnim {
     fn default() -> Self {
         Self {
             anim: Anim::Idle, before: Anim::Idle, t: 0.0, speed: 1.0, clock: 0.0, eyes: None, expr: None, lean: Vec2::ZERO, aim: Vec2::ZERO, crank: None, look: None, blade: None, clench: [0.0; 2],
-            limbs: [None; 4], doing: None, struck: false, cut: None, pose: None, drift: Pose::ZERO, offset: Pose::ZERO, offset_v: Pose::ZERO, rate: RATE, drag: [0.0; 2], leaning: default(),
+            limbs: [None; 4], doing: None, struck: false, cut: None, pose: None, drift: Pose::ZERO, offset: Pose::ZERO, offset_v: Pose::ZERO, rate: RATE, fix: Pose::ZERO, drag: [0.0; 2], leaning: default(),
             aiming: default(), head: default(), head_w: 0.0, sword: Vec3::Z, sword_palm: Vec3::X, sword_w: 0.0, held: [(Vec3::ZERO, 0.0); 4], swinging: 1.0, gait: default(), was: None, solved: None,
             scale: 1.0,
             #[cfg(test)]
@@ -525,9 +527,9 @@ impl AvatarAnim {
         let wait = (secs - longest).max(0.0);
         let lead = secs - wait;
         let (from, quick) = match self.doing {
-            Some(d) if d.action == action && matches!(d.mode, Mode::Held(_)) && d.k <= b.top => {
+            Some(d) if d.action == action && matches!(d.mode, Mode::Held(_)) && d.k < b.hit => {
                 // Ya no da tiempo a subir más: baja desde la altura equivalente.
-                if lead < b.down + 0.4 * b.prep * (1.0 - d.k / b.top) { (b.hit - (b.hit - b.top) * d.k / b.top, true) } else { (d.k, false) }
+                if d.k > b.top { (d.k, true) } else if lead < b.down + 0.4 * b.prep * (1.0 - d.k / b.top) { (b.hit - (b.hit - b.top) * d.k / b.top, true) } else { (d.k, false) }
             }
             _ => (b.top * 0.8 * (1.0 - lead / natural).max(0.0), false),
         };
@@ -708,7 +710,7 @@ impl AvatarAnim {
     }
 
     /// Postura de este fotograma. `find` lleva un objetivo al espacio del avatar, sin escala.
-    fn step(&mut self, at: &Transform, scale: f32, dt: f32, find: &dyn Fn(Target) -> Option<Vec3>) -> Pose {
+    fn step(&mut self, at: &Transform, scale: f32, dt: f32, find: &dyn Fn(Target) -> Option<Vec3>, solve: &dyn Fn(&Pose) -> Solved) -> Pose {
         self.scale = scale;
         if self.pose.is_some() {
             self.t += dt * self.speed;
@@ -724,13 +726,7 @@ impl AvatarAnim {
         };
         let base = stance(self.anim, &ctx);
         let mut pose = match self.doing {
-            Some(d) => {
-                let mut p = perform(d.action, d.k, &base, &ctx);
-                if let Some(to) = d.meet.and_then(find) {
-                    meet(&mut p, &d, &base, &ctx, to);
-                }
-                p
-            }
+            Some(d) => perform(d.action, d.k, &base, &ctx),
             None => base,
         };
         self.wield(&mut pose, dt);
@@ -741,6 +737,15 @@ impl AvatarAnim {
         let free = if self.doing.is_some() || self.blade.is_some() { 0.0 } else { self.anim.arms() };
         self.swinging += (free - self.swinging) * (1.0 - (-14.0 * dt).exp());
         pose = self.gait.apply(pose, self.swinging);
+        // Al final, cuando ya se sabe dónde queda todo: así la zancada no aparta la raqueta.
+        self.fix = Pose::ZERO;
+        if let Some(d) = self.doing
+            && let Some(to) = d.meet.and_then(find)
+        {
+            let was = pose;
+            meet(&mut pose, &d, &base, &ctx, to, solve);
+            self.fix = pose.zip(&was, |a, b| a - b);
+        }
         self.gaze(&mut pose, dt, find);
         self.stretch(&mut pose, dt, find);
         for i in 0..2 {
@@ -783,7 +788,8 @@ impl AvatarAnim {
         if let Some(rate) = self.cut.take()
             && self.pose.is_some()
         {
-            self.offset = last.zip(pose, |a, b| a - b);
+            // Con lo que se había corregido para llegar a la bola: si no, daría un salto.
+            self.offset = last.zip(&self.fix, |a, b| a + b).zip(pose, |a, b| a - b);
             self.offset.body = unwind(self.offset.body);
             self.offset_v = self.drift.zip(&Pose::ZERO, |a, _| a.clamp_length_max(6.0));
             self.rate = rate;
@@ -880,34 +886,55 @@ impl AvatarAnim {
     }
 }
 
-/// Corrige un golpe para que la pieza pase por `to` en el impacto: la mitad la pone el brazo y la
-/// otra mitad, la dirección de la pieza. Lejos del impacto no se nota.
-fn meet(p: &mut Pose, d: &Doing, base: &Pose, ctx: &Ctx, to: Vec3) {
+/// Corrige un golpe para que la pieza pase por `to` en el impacto: un poco el cuerpo, y el resto a
+/// medias entre el brazo y la dirección de la pieza. Se comprueba con el esqueleto ya resuelto, que
+/// es quien sabe hasta dónde llegan el brazo y la muñeca. Lejos del impacto no se nota.
+fn meet(p: &mut Pose, d: &Doing, base: &Pose, ctx: &Ctx, to: Vec3, solve: &dyn Fn(&Pose) -> Solved) {
     let b = d.action.beat();
     let near = if d.k < b.hit { smooth(b.top * 0.7, b.hit, d.k) } else { 1.0 - smooth(b.hit, b.hit + 0.55 * (1.0 - b.hit), d.k) };
     if near <= 0.0 {
         return;
     }
     let (i, far) = (d.action.hand(), d.action.reach() / ctx.scale);
-    let hit = perform(d.action, b.hit, base, ctx);
-    let m = hit.shoulders();
-    let tip = |hand: Vec3, tool: Vec3| m.transform_point(hand + tool.normalize_or(Vec3::Z) * far);
-    let miss = (to - tip(hit.hands[i], hit.tools[i])).clamp_length_max(0.60);
+    let tip = |p: &Pose| { let g = solve(p).grips[i]; g.translation + g.rotation * Vec3::Z * far };
+    let drawn = |k: f32| { let q = perform(d.action, k, base, ctx); q.shoulders().transform_point(q.hands[i] + q.tools[i].normalize_or(Vec3::Z) * far) };
+    // Por dónde pasaría en el impacto si nadie hiciera nada, con lo que ahora lo desvía el resto.
+    let now = tip(p);
+    let miss = to - (drawn(b.hit) + now - drawn(d.k));
+    let want = now + miss.clamp_length_max(MOST) * near;
     // Agacharse o estirarse ayuda; en un remate ya se está en el aire.
-    let jump = d.action == Action::Smash;
-    let sink = (miss.y * if jump { 0.7 } else { 0.30 }).clamp(-0.14, if jump { 0.22 } else { 0.05 });
-    p.root.y += sink * near;
-    p.root.x += miss.x * 0.18 * near;
-    let left = miss - v(miss.x * 0.18, sink, 0.0);
-    let back = m.rotation.inverse();
-    let shift = if far > 0.05 { left * 0.55 } else { left };
-    let hand = hit.hands[i] + back * shift;
-    p.hands[i] += back * shift * near;
-    if far > 0.05 {
-        let aim = back * (to - m.translation - (miss - left)) - hand;
-        p.tools[i] = p.tools[i].lerp((p.tools[i] + aim.normalize_or(Vec3::Z) - hit.tools[i].normalize_or(Vec3::Z)).normalize_or(Vec3::Z), near);
+    let (low, high) = if d.action == Action::Smash { (-0.26, 0.45) } else { (-0.16, 0.07) };
+    let mut moved = Vec3::ZERO;
+    for k in 0..8 {
+        let gap = want - if k == 0 { now } else { tip(p) };
+        if gap.length_squared() < 2.5e-5 {
+            break;
+        }
+        // Lo que el brazo no alcance en las primeras vueltas lo va poniendo el cuerpo.
+        let share = if k == 0 { v(0.20, 0.35, 0.20) } else { Vec3::splat(0.4) };
+        let next = moved + gap * share;
+        let next = next.xz().clamp_length_max(0.36).extend(next.y.clamp(low, high)).xzy();
+        p.root += next - moved;
+        let left = p.shoulders().rotation.inverse() * (gap - (next - moved));
+        moved = next;
+        if far > 0.05 {
+            // A lo largo de la pieza solo puede ir la mano; a los lados, también la muñeca.
+            let long = p.tools[i].length().max(0.2);
+            let axis = p.tools[i] / long;
+            let turn = left.reject_from(axis.normalize_or(Vec3::Z)) * 0.4;
+            p.hands[i] += left - turn;
+            p.tools[i] = (axis * far + turn).normalize_or(Vec3::Z) * long;
+        } else {
+            p.hands[i] += left;
+        }
     }
+    // Lo que no dan las piernas se salta.
+    let hop = (moved.y - 0.05).max(0.0);
+    p.feet.iter_mut().for_each(|f| f.y += hop);
 }
+
+/// Lo más que se desvía un golpe para llegar a la bola, en metros de avatar.
+const MOST: f32 = 0.85;
 
 /// ¿Tiene los ojos abiertos? Los cierra ~0,12 s cada pocos segundos.
 fn eyes_open(clock: f32) -> bool {
@@ -931,7 +958,8 @@ pub fn animate_avatars(time: Res<Time>, mut avatars: Query<(Entity, &Transform, 
                 };
                 Some(p / scale)
             };
-            a.step(at, scale, dt, &find)
+            let (last, a) = (a.solved.map(|s| (s.memory, dt)), &mut *a);
+            a.step(at, scale, dt, &find, &|p| solve(p, &ids.bones, ids.skirt, last))
         };
         let s = solve(&pose, &ids.bones, ids.skirt, a.solved.map(|s| (s.memory, dt)));
         a.solved = Some(s);
@@ -1017,7 +1045,8 @@ mod tests {
                 Target::Local(p) => Some(p),
                 Target::On(..) => None,
             };
-            let p = self.a.step(&at, 1.0, DT, &find);
+            let (last, bones) = (self.a.solved.map(|s| (s.memory, DT)), self.bones);
+            let p = self.a.step(&at, 1.0, DT, &find, &|p| solve(p, &bones, false, last));
             assert!(p.is_finite(), "{:?} {:?}", self.a.anim, self.a.acting());
             let s = solve(&p, &self.bones, false, self.a.solved.map(|s| (s.memory, DT)));
             assert!(s.turns.iter().all(|q| q.is_finite() && q.is_normalized()), "{:?} {:?}", self.a.anim, self.a.acting());

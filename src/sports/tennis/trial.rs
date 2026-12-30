@@ -15,6 +15,8 @@ use bevy::time::TimeUpdateStrategy;
 use super::doubles::Duel;
 use super::rally::Stage;
 use crate::avatar::AvatarAnim;
+use crate::gear::{self, Held};
+use crate::playtest::Playtest;
 use crate::catalog::ActivityId;
 use crate::motion::{Act, Move, Swing};
 use crate::play::{Actor, Match, Phase, replay::Replay};
@@ -126,4 +128,77 @@ fn people_on_court() {
         let middle = |f: fn(&(Vec3, f32)) -> f32| { let mut l: Vec<f32> = v.iter().map(f).collect(); l.sort_by(f32::total_cmp); l[l.len() / 2] };
         println!("{what}: {} golpes, de la raqueta a la bola {:.2} de mediana ({:.2} a los lados, {:.2} en alto, {:.2} de fondo), altura {:.2}", v.len(), middle(|m| m.0.length()), middle(|m| m.0.x.abs()), middle(|m| m.0.y), middle(|m| m.0.z.abs()), middle(|m| m.1));
     }
+}
+
+/// El centro del cordaje pasa por la bola en el instante del golpe, en un partido entero con gente
+/// y CPU de todas las tallas. Se mide con las transformaciones ya propagadas.
+#[test]
+fn rackets_meet_the_ball() {
+    let mut g = Playtest::new().coarse(60.0);
+    let mut all: BTreeMap<String, Vec<(f32, Vec3, f32, bool)>> = default();
+    for people in [2, 4] {
+        g.play(ActivityId::Tennis, 1, people, 4);
+        let (mut was, mut last, mut swung): (Option<(f32, [Vec3; 4])>, _, _) = (None, None, [false; 4]);
+        for _ in 0..60 * 150 {
+            g.step();
+            if g.phase() == Phase::Results {
+                break;
+            }
+            let world = g.app.world_mut();
+            if world.resource::<Replay>().active() || world.get_resource::<Duel>().is_none() {
+                was = None;
+                continue;
+            }
+            let heads: Vec<(usize, Vec3)> = world.run_system_once(|q: Query<(&Held, &GlobalTransform)>, who: Query<&Actor>| {
+                q.iter().filter(|(h, _)| h.hand == Some(gear::RIGHT)).filter_map(|(h, t)| Some((who.get(h.by).ok()?.0, t.transform_point(Vec3::Y * 0.47)))).collect::<Vec<_>>()
+            }).unwrap();
+            let mut now = [Vec3::ZERO; 4];
+            heads.into_iter().for_each(|(i, p)| now[i] = p);
+            let r = &world.resource::<Duel>().r;
+            let clock = r.clock;
+            let hit = world.resource::<Duel>().hit;
+            if hit != last && let (Some(h), Some((t, old))) = (hit, was) {
+                let k = ((h.when - t) / (clock - t)).clamp(0.0, 1.0);
+                let miss = old[h.who].lerp(now[h.who], k) - h.at;
+                let b = &r.bodies[h.who];
+                all.entry(format!("{:?}", h.stroke)).or_default().push((miss.length(), miss, h.at.distance(h.stroke.contact(b.at, r.end(h.who), b.tall)), b.human));
+            }
+            (last, was) = (hit, Some((clock, now)));
+            let moves = drive(r, people, &mut swung);
+            world.write_message_batch(moves);
+        }
+        g.act(UiAction::ExitToMenu);
+    }
+    for (what, v) in &all {
+        let mean = v.iter().map(|m| m.0).sum::<f32>() / v.len() as f32;
+        let worst = v.iter().max_by(|a, b| a.0.total_cmp(&b.0)).expect("hay golpes");
+        println!("{what}: {} golpes, a {mean:.3} de media; el peor a {:.3} ({:.2}), con la bola a {:.2} de su sitio, persona: {}", v.len(), worst.0, worst.1, worst.2, worst.3);
+        for m in v.iter().filter(|m| m.0 > 0.2) { println!("     {:.2} {:.2} {:.2} {}", m.0, m.1, m.2, m.3); }
+    }
+    for (what, v) in &all {
+        let mean = v.iter().map(|m| m.0).sum::<f32>() / v.len() as f32;
+        assert!(mean < 0.12 && v.iter().all(|m| m.0 < 0.25), "{what}: la raqueta no pasa por la bola");
+    }
+    assert!(all.len() == 6, "faltan golpes por ver: {:?}", all.keys());
+}
+
+/// Lo que hacen las personas de mentira: sacan al segundo y golpean, unas veces pronto y otras tarde.
+fn drive(r: &super::rally::Rally, people: usize, swung: &mut [bool; 4]) -> Vec<Move> {
+    let mut moves = vec![];
+    for i in 0..people {
+        match r.countdown(i) {
+            Some((left, _)) => {
+                let when = [-0.12, 0.0, 0.1, -0.02][(r.strokes as usize + i) % 4];
+                if left < when && !swung[i] {
+                    swung[i] = true;
+                    moves.push(Move { seat: i, act: Act::Swing(Swing::new(0.8).spin([-0.8, 0.1, 0.7][r.strokes as usize % 3])) });
+                }
+            }
+            None => swung[i] = false,
+        }
+    }
+    if let Stage::Ready(t) = r.stage && r.clock - t > 1.0 {
+        moves.push(Move { seat: r.server, act: Act::Swing(Swing::new(0.5)) });
+    }
+    moves
 }
