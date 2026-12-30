@@ -100,7 +100,9 @@ pub fn course(option: usize) -> Course {
                 s = r.0 + 46.0;
                 continue;
             }
-            let side = (0.6 + wide * (s / len).powf(0.7)) * if red { 1.0 } else { -1.0 };
+            // En las curvas cerradas el zigzag se estrecha: ya hay bastante con la curva.
+            let bend = track.at(s - 18.0).dir.xz().angle_to(track.at(s + 18.0).dir.xz()).abs();
+            let side = (0.6 + wide * (s / len).powf(0.7) * (1.0 - bend).max(0.2)) * if red { 1.0 } else { -1.0 };
             buoys.push(Buoy { s, side, red, at: spot(s, side) });
             red = !red;
             s += gap;

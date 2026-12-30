@@ -4,6 +4,8 @@ mod ai;
 mod course;
 mod physics;
 mod run;
+mod scene;
+mod stage;
 
 use bevy::prelude::*;
 
@@ -13,6 +15,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::play;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Canoe,
@@ -25,12 +28,12 @@ pub static SPORT: SportDef = SportDef {
             id: ActivityId::Canoe,
             slug: "piragua",
             title: "Piragüismo",
-            text: "Rema contra el reloj o en carrera hasta cuatro. Paladas alternas, buen ritmo y ojo a las rocas.",
+            text: "Baja entre puertas o echa una carrera hasta cuatro. Paladas alternas, buen ritmo y ojo a las rocas.",
             minutes: "3-6",
             players: (1, 4),
             humans: 4,
             pace: Pace::Together,
-            options: Options { title: "Modo", list: &["Contrarreloj", "Carrera"], default: 1 },
+            options: Options { title: "Modo", list: &["Descenso con puertas", "Carrera"], default: 1 },
             gesture: Gesture::Canoe,
             lesson: [
                 Step {
@@ -58,7 +61,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Diez mil metros", text: "Rema diez kilómetros en total.", test: Test::Total("metres", 10000.0) },
                 Badge { title: "Río revuelto", text: "Gana a Olalla Rápidos.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {
@@ -71,12 +74,16 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    play::install(app, ActivityId::Canoe, stage::setup, stage::play);
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
 fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+    scene::poster(kit, kids)
 }
