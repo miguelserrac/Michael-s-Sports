@@ -277,7 +277,9 @@ pub fn glyph(p: &mut Ui, s: f32, image: Handle<Image>, color: Color) {
 /// Texto de una línea dentro de su hueco: encoge o se acorta para no salirse.
 pub fn line(p: &mut Ui, r: [f32; 4], text: &str, size: f32, color: Color, justify: JustifyContent) {
     let (t, size) = fit(text, r[2], size);
-    p.spawn(Node { align_items: AlignItems::Center, justify_content: justify, ..at(r[0], r[1], r[2], r[3]) }).with_children(|p| label(p, t, size, color));
+    p.spawn(Node { align_items: AlignItems::Center, justify_content: justify, ..at(r[0], r[1], r[2], r[3]) }).with_children(|p| {
+        p.spawn((Text::new(t), bold(size), TextColor(color), TextLayout::new_with_no_wrap()));
+    });
 }
 
 /// Medallón redondo de un color con su icono en blanco.

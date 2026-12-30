@@ -363,7 +363,11 @@ fn waving(s: &mut Studio) {
         s.run(0.05);
     }
     // Las fotos tardan: que no parezca que se han callado.
-    s.app.world_mut().resource_mut::<Trackers>().0.iter_mut().take(n.saturating_sub(1).max(1)).for_each(|t| t.signal.quiet = Some(-60.0));
+    s.app.world_mut().resource_mut::<Trackers>().0.iter_mut().take(n.saturating_sub(1).max(1)).enumerate().for_each(|(i, t)| {
+        let link = crate::network::Link { secure: true, stream: i % 2 == 1 };
+        let os = if i % 2 == 0 { crate::network::Os::Ios } else { crate::network::Os::Android };
+        t.signal = crate::motion::Signal { quiet: Some(-60.0), arrivals: 59.0 - 7.0 * i as f32, delay: 0.024, rtt: Some(0.011), link, os, ..t.signal };
+    });
     s.app.world_mut().write_message(Move { seat: 0, act: Act::Swing(Swing::new(0.92).side(-0.8)) });
     s.run(0.3);
 }
