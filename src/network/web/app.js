@@ -16,6 +16,8 @@ const token=()=>guarda.get("player_token")||"";
    Dos formas de hablar con el PC, con los mismos mensajes: WebSocket, o `EventSource` para oír
    y `POST` para hablar. La segunda está por Safari, que no abre un `wss` con el certificado
    propio del juego aunque se haya aceptado la página. */
+/* Dónde va el dedo mientras arrastra: solo importa lo último. Soltar, en cambio, se dice siempre. */
+const sigueIgual=o=>(o.t==="stick"||o.t==="drag")&&!!(o.x||o.y);
 function enchufeWs(oye,cae){
   const s=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/ws`);
   s.onopen=()=>oye(null);
@@ -23,7 +25,7 @@ function enchufeWs(oye,cae){
   s.onclose=e=>cae(e.code);
   return{
     abierto:()=>s.readyState===1,
-    manda(o){if(s.readyState===1)s.send(JSON.stringify(o))},
+    manda(o){if(s.readyState===1&&!(sigueIgual(o)&&s.bufferedAmount>12e3))s.send(JSON.stringify(o))},
     // Con la Wi-Fi atascada, las muestras viejas sobran: esperan aquí y no en la cola del navegador.
     muestras(l){if(s.readyState!==1||s.bufferedAmount>12e3)return false;s.send(JSON.stringify({t:"motion",s:l}));return true},
     cierra(){s.onopen=s.onmessage=s.onclose=null;try{s.close()}catch{}}
@@ -45,8 +47,8 @@ function enchufeSse(oye,cae){
     volando=true;
     while(!muerto&&(cola.length||moviendo.length)){
       const l=cola.splice(0,40);
-      if(moviendo.length)l.push(JSON.stringify({t:"motion",s:moviendo.splice(0,32)}));
-      const cuerpo=l.join("\n");n++;
+      if(moviendo.length)l.push({t:"motion",s:moviendo.splice(0,32)});
+      const cuerpo=l.map(o=>JSON.stringify(o)).join("\n");n++;
       for(let i=0;;i++){
         const c=new AbortController(),t=setTimeout(()=>c.abort(),3000);let r=0;
         try{r=(await fetch(`/post/${clave}/${n}`,{method:"POST",body:cuerpo,signal:c.signal,cache:"no-store"})).status}catch{}
@@ -61,8 +63,14 @@ function enchufeSse(oye,cae){
   }
   return{
     abierto:()=>!!clave&&!muerto,
-    // Un mensaje va siempre detrás de las muestras que se tomaron antes que él.
-    manda(o){if(moviendo.length){cola.push(JSON.stringify({t:"motion",s:moviendo.splice(0,32)}))}cola.push(JSON.stringify(o));sube()},
+    // Un mensaje va siempre detrás de las muestras que se tomaron antes que él. Con la Wi-Fi
+    // atascada, el dedo que sigue arrastrando pisa lo que aún no ha salido, y nada se acumula.
+    manda(o){
+      const u=cola[cola.length-1];
+      if(u&&u.t===o.t&&sigueIgual(o)&&sigueIgual(u))cola[cola.length-1]=o;
+      else{if(moviendo.length)cola.push({t:"motion",s:moviendo.splice(0,32)});cola.push(o)}
+      sube();
+    },
     muestras(l){moviendo=moviendo.concat(l).slice(-60);sube();return true},
     cierra
   };
