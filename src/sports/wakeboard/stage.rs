@@ -100,7 +100,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<Match>, progress: Re
     }
     let foam = wake::spawn(&mut kit, Shape { wide: 1.0, spread: 2.1, life: 7.0, core: 0.9, arms: 0.5, gap: 1.6 });
     let trail = wake::spawn(&mut kit, Shape { wide: 0.18, spread: 0.45, life: 2.6, core: 0.95, arms: 0.6, gap: 0.8 });
-    wake::pool(&mut kit, 120);
+    wake::pool(&mut kit, 260);
     kids.extend(avatars.iter().chain(&cords).copied());
     kit.adopt(root, &kids);
     // Con muchos jugadores, pasadas más cortas.
@@ -299,7 +299,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             a.release(Limb::LeftHand);
             let hit = (air * 0.8).min(1.0);
             w.spray.fan((6.0 + 16.0 * hit) as usize, pos, dir * SPEED * 0.6 + Vec3::Y * (2.0 + 2.6 * hit), 1.6 + 1.6 * hit, 0.12, 0.8);
-            if air > 0.8 { fx::splash(kit, pos) } else { fx::drops(kit, pos, Vec3::Y, 0.3) }
+            w.spray.plunge(kit, pos, if air > 0.8 { 0.9 } else { 0.35 });
             cams.main.shake += 0.16 * hit;
             court.buzz(i, Haptic::Hit);
             court.stat(i, "air", air);
@@ -324,7 +324,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
         Event::Fall => {
             a.release(Limb::LeftHand);
             a.act(Action::Wipeout);
-            fx::splash(kit, at);
+            w.spray.plunge(kit, at, 1.0);
             w.spray.fan(20, at, dir * SPEED * 0.4 + Vec3::Y * 4.0, 3.2, 0.16, 1.0);
             fx::shout(&mut kit.commands, "¡Al agua!", hex(0x2f9ee0), 1.1);
             sfx(&mut kit.commands, Sfx::Aww);

@@ -86,7 +86,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         kids.push(ski);
         crafts.push(Craft { ski, avatar, wake, heading: at.dir(), swim: None, roll: 0.0, pitch: 0.0, tilted: false, drip: 0.0 });
     }
-    wake::pool(&mut kit, if views > 0 { 150 } else { 110 });
+    wake::pool(&mut kit, if views > 0 { 320 } else { 240 });
     kit.adopt(root, &kids);
     let map = run.race.track.map();
     // La parrilla, desde delante y a ras de agua; al empezar, cada cámara se pone detrás.
@@ -280,7 +280,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             let at = st.run.course.bubbles[k];
             sfx_with(&mut kit.commands, Sfx::Burst, 0.6 * loud, 1.4);
             fx::sparks(kit, at, Vec3::Y, GOLD, if cams.on() { 0.2 } else { 0.6 });
-            fx::drops(kit, at, Vec3::Y, 0.15);
+            w.spray.fan(5, at, Vec3::Y * 2.0, 1.2, 0.10, 0.5);
         }
         Event::Jolt(Jolt::Turbo) => {
             sfx_with(&mut kit.commands, Sfx::Whoosh, loud, 0.8);
@@ -303,7 +303,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             let k = (hit / 7.0).min(1.0);
             w.spray.fan((5.0 + 14.0 * k) as usize, pos, Vec3::Y * (2.5 + 3.0 * k) + v * 0.35, 1.6 + 2.2 * k, 0.13 + 0.06 * k, 0.75);
             if k > 0.45 {
-                if human { fx::splash(kit, pos) } else { fx::drops(kit, pos, Vec3::Y, 0.4) }
+                w.spray.plunge(kit, pos, if human { 0.9 } else { 0.35 });
             }
             if human {
                 cams.rig(i).shake += 0.22 * k;
@@ -315,7 +315,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             }
         }
         Event::Jolt(Jolt::Spill) => {
-            fx::splash(kit, pos);
+            w.spray.plunge(kit, pos, 1.0);
             st.crafts[i].swim = Some(0.0);
             if let Ok((_, mut a)) = riders.actors.get_mut(st.crafts[i].avatar) {
                 a.act(Action::Wipeout);

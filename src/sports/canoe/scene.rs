@@ -16,7 +16,7 @@ use crate::geo::*;
 use crate::island::{Ground, Spot};
 use crate::kit::Kit;
 use crate::motion::Side;
-use crate::play::crowd;
+use crate::play::{crowd, wake};
 use crate::props;
 use crate::state::PLAYER_COLORS;
 use crate::textures::Tex;
@@ -71,7 +71,7 @@ fn gate(k: usize) -> Geo {
     g
 }
 
-/// Roca de río, mojada por abajo, con su collar de espuma y algo de musgo.
+/// Roca de río, mojada por abajo y con algo de musgo. La espuma de alrededor va aparte: `collar`.
 fn rock(k: usize) -> Geo {
     let mut g = Geo::new();
     let lump = |p: Vec3| 1.0 + 0.16 * (p.x * 3.1 + k as f32).sin() * (p.z * 2.7).cos() + 0.10 * (p.y * 5.0 + p.x * 4.0 + 2.0 * k as f32).sin();
@@ -83,17 +83,16 @@ fn rock(k: usize) -> Geo {
         let moss = ((n.y - 0.72) / 0.2).clamp(0.0, 1.0) * ((p.y - 0.45) / 0.2).clamp(0.0, 1.0);
         mix(mix(hex(0xa39a90), hex(0x7fae5a), moss * 0.8), hex(0x5c5a5c), wet * 0.8)
     });
-    // Falda de espuma con el borde roto: alta por donde le da la corriente (−Z) y en cola río abajo.
-    g.tex(Tex::Snow).surface(72, 8, false, |u, v| {
-        let (a, v) = (u * PI * 2.0, 1.0 - v);
-        let (x, z) = (a.sin(), a.cos());
-        let front = (0.5 - 0.5 * z).powi(2);
-        let ragged = 0.10 * (a * 5.0 + k as f32).sin() + 0.07 * (a * 11.0 + 2.0 * k as f32).sin() + 0.04 * (a * 19.0).sin();
-        let tail = 1.9 * z.max(0.0).powi(10) + 0.7 * (0.5 + 0.5 * z).powi(4) * (0.5 + 0.5 * (a * 7.0).sin());
-        let r = 0.80 + (0.42 + ragged + tail) * v;
-        Vec3::new(x * r * (1.0 - 0.15 * v), -0.05 + (0.10 + 0.16 * front) * (v * PI).sin().max(0.0) + 0.045 * (1.0 - v), z * r * 1.05)
-    }, |_, _| Color::WHITE);
     g
+}
+
+/// Encaje de espuma alrededor de una roca de radio 1: ancho por donde le da la corriente (−Z) y en cola río abajo.
+fn collar(kit: &mut Kit, k: usize) -> Handle<Mesh> {
+    wake::collar(kit, 0.86, move |a| {
+        let z = a.cos();
+        let ragged = 0.10 * (a * 5.0 + k as f32).sin() + 0.07 * (a * 11.0 + 2.0 * k as f32).sin();
+        0.52 + ragged + 0.25 * (0.5 - 0.5 * z).powi(2) + 1.5 * z.max(0.0).powi(8)
+    })
 }
 
 /// Pato, mirando a +Z y flotando en y = 0.
@@ -185,10 +184,13 @@ pub fn build(kit: &mut Kit, c: &Course, people: &[usize]) -> Vec<Entity> {
         let rest = Transform::from_translation(g.at).with_rotation(facing(g.dir));
         kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), rest, Poles { k, kick: 0.0, rest })).id());
     }
+    let collars: Vec<_> = (0..4).map(|k| collar(kit, k)).collect();
     for (k, r) in c.rocks.iter().enumerate() {
         let mesh = kit.cached_kind("roca de río", k % 4, || rock(k % 4));
         let dir = c.track.at(r.s).dir;
-        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_translation(r.at).with_rotation(facing(dir)).with_scale(Vec3::splat(r.r)))).id());
+        let spot = Transform::from_translation(r.at).with_rotation(facing(dir)).with_scale(Vec3::splat(r.r));
+        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), spot)).id());
+        kids.push(kit.commands.spawn((Mesh3d(collars[k % 4].clone()), spot, wake::Lace)).id());
     }
     for k in 0..c.ducks.len() {
         for n in 0..5 {
@@ -221,6 +223,8 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     kids.push(kit.toy(gate(0), Transform::from_xyz(-1.9, 0.0, -4.4).with_rotation(Quat::from_rotation_y(0.4))));
     for (x, z, r, k) in [(2.9, -2.6, 0.85, 0), (-3.6, -1.2, 0.60, 1), (5.4, -7.0, 1.25, 2)] {
         kids.push(kit.toy(rock(k), put(x, 0.0, z, 0.6, r)));
+        let foam = collar(kit, k);
+        kids.push(kit.commands.spawn((Mesh3d(foam), put(x, 0.0, z, 0.6, r), wake::Lace)).id());
     }
     for (n, (x, z)) in [(1.55f32, 0.75f32), (2.0, 0.95), (2.3, 0.65), (2.62, 0.90)].into_iter().enumerate() {
         kids.push(kit.toy(duck(n == 0), put(x, 0.0, z, -1.2, 0.62)));
@@ -240,7 +244,7 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
             spray.push((p, 0.008 + 0.028 * dice(k + 324).powi(2) * (1.0 - 0.6 * t)));
         }
     }
-    kids.push(crate::play::wake::still(kit, &spray));
+    kids.push(wake::still(kit, &spray));
     hills(&mut g, Tex::Grass, -0.3, -24.0, hex(0x63b86a));
     hills(&mut g, Tex::Grass, 1.5, -40.0, hex(0x86c98a));
     kids.push(kit.toy(g, Transform::IDENTITY));

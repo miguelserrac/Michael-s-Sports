@@ -58,7 +58,15 @@ impl Pilot {
         }
         let greedy = self.rand.unit() < 0.04 + 0.50 * (1.0 - self.skill);
         let wait = self.rand.range(0.08, 0.10 + 0.25 * (1.0 - self.skill));
-        let room = r.left() - wait - if greedy { -0.30 } else { 0.06 };
+        if greedy {
+            // Se ha venido arriba: pide uno que no le va a dar tiempo a cerrar.
+            let time = r.left() - wait;
+            if let Some(t) = Trick::ALL.into_iter().find(|t| (0.52..0.70).contains(&(time / t.time()))) {
+                self.trick = Some((t, r.air + wait));
+                return;
+            }
+        }
+        let room = r.left() - wait - 0.06;
         let fits: Vec<Trick> = Trick::ALL.into_iter().filter(|t| t.time() < room).collect();
         // Los mejores, los que menos repite.
         let bold = self.rand.unit() < 0.25 + 0.6 * self.skill;

@@ -86,7 +86,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         kids.push(boat);
         crafts.push(Craft { boat, avatar, wake, heading: at.dir(), roll: Vec2::ZERO, dip: None, drip: 0.0, quacks: 0 });
     }
-    wake::pool(&mut kit, if views > 0 { 140 } else { 100 });
+    wake::pool(&mut kit, if views > 0 { 280 } else { 200 });
     kit.adopt(root, &kids);
     let map = run.race.track.map();
     // La salida, río arriba: en el descenso, con la cascada detrás.
@@ -104,7 +104,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
 /// Cámara de persecución, por encima de quien venga pegado detrás.
 fn behind(pos: Vec3, dir: Vec3, speed: f32) -> (Vec3, Vec3, f32) {
     let v = (speed / 8.0).min(1.3);
-    (pos - dir * (4.4 + 0.7 * v) + Vec3::Y * (3.25 + 0.2 * v), pos + dir * (4.6 + 2.0 * v) + Vec3::Y * 0.2, 0.88 + 0.12 * v)
+    (pos - dir * (4.4 + 0.7 * v) + Vec3::Y * (3.25 + 0.2 * v), pos + dir * (3.4 + 1.2 * v), 0.90 + 0.12 * v)
 }
 
 /// Lo que rodea a la partida.
@@ -173,7 +173,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
     }
     float(st, &court, &mut props, dt);
     for i in 0..n {
-        draw(&mut kit, st, i, dt, &mut w, &mut riders, people.contains(&i));
+        draw(st, i, dt, &mut w, &mut riders, people.contains(&i));
     }
     w.gaze.0 = Some(st.run.riders[st.run.race.order()[0]].boat.pos);
     cameras(st, &mut cams, &people, dt);
@@ -292,7 +292,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             st.crafts[i].quacks += 1;
             let c = &st.run.course;
             let at = c.track.at(c.ducks[k].s).beside(c.duck(k, st.run.now()).0);
-            fx::drops(kit, at, Vec3::Y, 0.4);
+            w.spray.plunge(kit, at, 0.4);
             if human {
                 fx::pop_text(kit, at + Vec3::Y * 1.6, "¡Cuac!", 34.0, GOLD, 1.2);
                 sfx_with(&mut kit.commands, Sfx::Whistle, 0.35, 0.45);
@@ -318,7 +318,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
 }
 
 /// Coloca una piragua con quien la lleva, su estela y lo que salpica.
-fn draw(kit: &mut Kit, st: &mut Stage, i: usize, dt: f32, w: &mut Around, riders: &mut Riders, human: bool) {
+fn draw(st: &mut Stage, i: usize, dt: f32, w: &mut Around, riders: &mut Riders, human: bool) {
     let (pos, yaw) = st.run.pose(i);
     let r = &st.run.riders[i];
     let done = st.run.race.runners[i].done;
@@ -347,7 +347,6 @@ fn draw(kit: &mut Kit, st: &mut Stage, i: usize, dt: f32, w: &mut Around, riders
             let x = if *side == Side::Left { 0.62 } else { -0.62 };
             let blade = (at * Vec3::new(x, 0.0, 0.42)).with_y(pos.y + 0.05);
             w.spray.fan((4.0 + 9.0 * *push * shown) as usize, blade, -f * 1.4 + Vec3::Y * (1.3 + 1.2 * *push) + r.boat.vel * 0.5, 0.9, 0.095, 0.55);
-            if human { fx::drops(kit, blade, Vec3::Y, 0.06) }
             c.dip = None;
         }
     }

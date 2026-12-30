@@ -17,9 +17,11 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 
-use super::fx::loose;
+use super::fx::{loose, ring};
+use crate::audio::{Sfx, sfx_with};
 use crate::island::Ground;
 use crate::kit::Kit;
+use crate::sky::Mood;
 use crate::textures;
 
 /// Marcas a lo largo y puntos a lo ancho.
@@ -127,6 +129,42 @@ pub fn spawn(kit: &mut Kit, shape: Shape) -> Entity {
     loose(kit, e)
 }
 
+/// Espuma quieta con la pintura de las estelas: el collar de una roca.
+#[derive(Component)]
+#[require(NotShadowCaster)]
+pub struct Lace;
+
+/// Anillo de espuma sobre el agua, desde el radio `inner` hacia fuera lo que diga `wide` en cada ángulo.
+/// Se deshace hacia el borde. Se crea junto a un `Lace`.
+pub fn collar(kit: &mut Kit, inner: f32, wide: impl Fn(f32) -> f32) -> Handle<Mesh> {
+    const AROUND: usize = 72;
+    const OUT: usize = 5;
+    let (mut pos, mut uvs, mut colors, mut idx) = (vec![], vec![], vec![], vec![]);
+    for j in 0..OUT {
+        let v = j as f32 / (OUT - 1) as f32;
+        for i in 0..=AROUND {
+            let a = i as f32 / AROUND as f32 * std::f32::consts::TAU;
+            let r = inner + wide(a) * v;
+            let p = Vec3::new(a.sin() * r, 0.05 + 0.05 * (1.0 - v), a.cos() * r);
+            pos.push(p.to_array());
+            uvs.push([p.x * 0.42, p.z * 0.42]);
+            colors.push([0.95, 1.0, 1.0, (1.0 - v).powf(0.8)]);
+            if i < AROUND && j + 1 < OUT {
+                let k = (j * (AROUND + 1) + i) as u32;
+                let up = k + AROUND as u32 + 1;
+                idx.extend([k, up, k + 1, k + 1, up, up + 1]);
+            }
+        }
+    }
+    let n = pos.len();
+    kit.meshes.add(Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+        .with_inserted_indices(Indices::U32(idx)))
+}
+
 /// Una sola textura y un solo material para todas las estelas.
 #[derive(Resource)]
 struct Paint(Handle<StandardMaterial>);
@@ -139,7 +177,7 @@ fn mix_paint(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut mate
     })));
 }
 
-fn dress(mut commands: Commands, paint: Res<Paint>, fresh: Query<Entity, Added<Wake>>) {
+fn dress(mut commands: Commands, paint: Res<Paint>, fresh: Query<Entity, Or<(Added<Wake>, Added<Lace>)>>) {
     for e in &fresh {
         commands.entity(e).insert(MeshMaterial3d(paint.0.clone()));
     }
@@ -203,6 +241,7 @@ struct Puff {
 #[derive(Resource, Default)]
 pub struct Spray {
     pool: Vec<Entity>,
+    paint: Handle<StandardMaterial>,
     next: usize,
     ask: Vec<Puff>,
 }
@@ -223,15 +262,26 @@ impl Spray {
         }
     }
 
+    /// Zambullida: columna de agua, ondas y su sonido. `power` 1 es una persona entera.
+    pub fn plunge(&mut self, kit: &mut Kit, at: Vec3, power: f32) {
+        self.fan((26.0 * power) as usize, at, Vec3::Y * (2.6 + 1.6 * power), 1.0 + 0.9 * power, 0.13, 0.9);
+        [0.9, 1.7].into_iter().for_each(|r| ring(kit, at, Vec3::Y, crate::geo::hex(0xeaf9ff), r * power));
+        sfx_with(&mut kit.commands, Sfx::Splash, power, 1.3 - 0.3 * power);
+    }
+
     /// Abanico de `n` gotas hacia `dir`, con lo disperso que sea `wide`.
     pub fn fan(&mut self, n: usize, at: Vec3, dir: Vec3, wide: f32, size: f32, life: f32) {
-        for _ in 0..n {
+        // Muchas y menudas.
+        for _ in 0..n * 2 {
             let r = || rand::random::<f32>() * 2.0 - 1.0;
             let v = dir * (0.75 + 0.3 * r()) + Vec3::new(r(), 0.5 * r(), r()) * wide;
             self.puff(at + Vec3::new(r(), 0.0, r()) * 0.15, v, size * (0.8 + 0.4 * r()), life * (0.85 + 0.3 * r()));
         }
     }
 }
+
+/// Lo que tapa una gota.
+const CLEAR: f32 = 0.55;
 
 /// Gota de radio 1. Con las normales casi hacia arriba no tiene lado oscuro: es espuma, no una canica.
 fn bead() -> Mesh {
@@ -242,8 +292,18 @@ fn bead() -> Mesh {
     ball
 }
 
-fn dew(kit: &mut Kit) -> Handle<StandardMaterial> {
-    kit.material("gotas", Color::srgba(0.97, 1.0, 1.0, 0.68), |c| StandardMaterial { base_color: c, alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.4, reflectance: 0.4, ..default() })
+/// Sin luces ni sombras: una gota a contraluz sigue siendo clara. `tint` la apaga con la hora.
+fn dew(kit: &mut Kit, name: &'static str) -> Handle<StandardMaterial> {
+    kit.material(name, Color::srgba(0.96, 1.0, 1.0, CLEAR), |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() })
+}
+
+/// Las gotas toman algo del color de la bruma, y de noche no brillan solas.
+fn tint(mood: Res<Mood>, spray: Res<Spray>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let now = &mood.now;
+    let c = Color::srgb(0.96, 1.0, 1.0).mix(&now.haze, 0.30 + 0.45 * now.night).with_alpha(CLEAR);
+    if materials.get(&spray.paint).is_some_and(|m| m.base_color != c) {
+        materials.get_mut(&spray.paint).unwrap().base_color = c;
+    }
 }
 
 /// Rociada quieta para una maqueta: el sitio y el radio de cada gota. Translúcida y sin sombra.
@@ -252,20 +312,20 @@ pub fn still(kit: &mut Kit, drops: &[(Vec3, f32)]) -> Entity {
     let mut beads = drops.iter().map(|(at, r)| one.clone().transformed_by(Transform::from_translation(*at).with_scale(Vec3::splat(*r))));
     let mut all = beads.next().unwrap_or(bead());
     beads.for_each(|b| { all.merge(&b).ok(); });
-    let (mesh, paint) = (kit.meshes.add(all), dew(kit));
+    let (mesh, paint) = (kit.meshes.add(all), dew(kit, "gotas de maqueta"));
     kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), Transform::IDENTITY, NotShadowCaster)).id()
 }
 
 /// Prepara `n` gotas para la escena.
 pub fn pool(kit: &mut Kit, n: usize) {
-    let (mesh, paint) = (kit.meshes.add(bead()), dew(kit));
+    let (mesh, paint) = (kit.meshes.add(bead()), dew(kit, "gotas"));
     let pool = (0..n)
         .map(|_| {
             let e = kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::ZERO), Visibility::Hidden, NotShadowCaster, Blob { velocity: Vec3::ZERO, size: 0.0, t: 1.0, life: 0.0 })).id();
             loose(kit, e)
         })
         .collect();
-    kit.commands.insert_resource(Spray { pool, ..default() });
+    kit.commands.insert_resource(Spray { pool, paint, ..default() });
 }
 
 fn fly(time: Res<Time>, mut spray: ResMut<Spray>, mut blobs: Query<(&mut Blob, &mut Transform, &mut Visibility)>) {
@@ -287,13 +347,16 @@ fn fly(time: Res<Time>, mut spray: ResMut<Spray>, mut blobs: Query<(&mut Blob, &
         at.translation += b.velocity * dt;
         let k = (b.t / b.life).min(1.0);
         // Sale pequeña, se abre en bruma y se deshace.
-        at.scale = Vec3::splat(b.size * 0.52 * (0.4 + 1.1 * k) * (1.0 - k * k)).max(Vec3::splat(1e-3));
+        let r = b.size * 0.27 * (0.5 + 0.9 * k) * (1.0 - k * k);
+        // Alargada hacia donde va: se lee como agua y no como una bolita.
+        at.rotation = Quat::from_rotation_arc(Vec3::Y, b.velocity.normalize_or(Vec3::Y));
+        at.scale = Vec3::new(r, r * (1.2 + 0.32 * b.velocity.length()).min(3.6), r).max(Vec3::splat(1e-3));
         seen.set_if_neq(Visibility::Inherited);
     }
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Spray>().add_systems(Startup, mix_paint).add_systems(Update, (dress, (draw, fly).after(super::MatchSet::Play)));
+    app.init_resource::<Spray>().add_systems(Startup, mix_paint).add_systems(Update, (dress, (draw, fly, tint).after(super::MatchSet::Play)));
 }
 
 #[cfg(test)]
