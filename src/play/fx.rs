@@ -132,14 +132,16 @@ pub fn pop_text(kit: &mut Kit, at: Vec3, text: &str, size: f32, color: Color, se
 }
 
 /// Lo mismo pegado a algo que se mueve deprisa: le acompaña en vez de quedarse atrás. `e` tiene que
-/// ir suelto en la escena, no dentro de otro.
-pub fn pop_on(kit: &mut Kit, e: Entity, height: f32, text: &str, size: f32, color: Color, seconds: f32) {
-    pop_beside(kit, e, Vec3::Y * height, text, size, color, seconds);
+/// ir suelto en la escena, no dentro de otro. `view`: en qué vista sale (`views::slot`).
+#[allow(clippy::too_many_arguments)]
+pub fn pop_on(kit: &mut Kit, e: Entity, view: Option<usize>, height: f32, text: &str, size: f32, color: Color, seconds: f32) {
+    pop_beside(kit, e, view, Vec3::Y * height, text, size, color, seconds);
 }
 
 /// Con el sitio exacto, para cuando se mira desde arriba.
-pub fn pop_beside(kit: &mut Kit, e: Entity, at: Vec3, text: &str, size: f32, color: Color, seconds: f32) {
-    let t = tag(&mut kit.commands, WorldLabel { at, ..WorldLabel::over(e, 0.0) }, text, size, color, Color::WHITE);
+#[allow(clippy::too_many_arguments)]
+pub fn pop_beside(kit: &mut Kit, e: Entity, view: Option<usize>, at: Vec3, text: &str, size: f32, color: Color, seconds: f32) {
+    let t = tag(&mut kit.commands, WorldLabel { at, view, ..WorldLabel::over(e, 0.0) }, text, size, color, Color::WHITE);
     kit.commands.entity(t).insert((Ttl(seconds), SceneRoot, DespawnOnExit(Screen::Match)));
 }
 

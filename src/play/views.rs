@@ -158,6 +158,32 @@ impl Cameras<'_> {
     }
 }
 
+/// Algo de la escena que solo ve la persona de ese número: su flecha, su mira, sus rayas de velocidad.
+/// Sin partir la pantalla se ve siempre.
+#[derive(Component)]
+pub struct Only(pub usize);
+
+/// Capa de la vista `k`. La 0 es la de todo lo demás.
+fn layer(k: usize) -> usize {
+    8 + k
+}
+
+/// Lugar de una persona entre las vistas, para sus rótulos; nada, si la pantalla está entera.
+pub fn slot(people: &[usize], i: usize) -> Option<usize> {
+    (people.len() > 1).then(|| people.iter().position(|p| *p == i)).flatten()
+}
+
+fn keep_private(mut commands: Commands, views: Res<Views>, only: Query<(Entity, &Only, Option<&RenderLayers>)>) {
+    for (e, o, now) in &only {
+        let k = views.rigs.iter().position(|r| r.0 == o.0);
+        // Quien se ha ido se queda sin vista, y lo suyo, sin capa que lo pinte.
+        let want = RenderLayers::layer(match k { Some(k) => layer(k), None if views.rigs.is_empty() => layer(0), None => 31 });
+        if now != Some(&want) {
+            commands.entity(e).insert(want);
+        }
+    }
+}
+
 /// Cámara de una vista: su lugar en `Views::rigs`.
 #[derive(Component)]
 pub struct ViewCamera(pub usize);
@@ -178,7 +204,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Views>()
         .init_resource::<Outlet>()
         .add_systems(OnExit(Screen::Match), |mut v: ResMut<Views>| v.rigs.clear())
-        .add_systems(PostUpdate, (arrange, film).chain().after(crate::ui::scenery::camera).before(TransformSystems::Propagate));
+        .add_systems(PostUpdate, (keep_private, arrange, film).chain().after(crate::ui::scenery::camera).before(TransformSystems::Propagate));
 }
 
 /// Lo que hay montado: dueños de las vistas, puntos de la ventana, puntos por punto lógico y
@@ -213,6 +239,8 @@ fn arrange(
     *shown = want;
     old.iter().for_each(|e| commands.entity(e).despawn());
     let (main, mut camera) = main.into_inner();
+    // A pantalla entera ve también lo que es solo de alguien.
+    commands.entity(main).insert(if owners.is_empty() { RenderLayers::from_layers(&[0, layer(0)]) } else { RenderLayers::layer(0) });
     if sizes.is_empty() {
         camera.is_active = true;
         commands.entity(main).insert((IsDefaultUiCamera, outlet.0.clone()));
@@ -231,7 +259,7 @@ fn arrange(
         let mut copy = e.clone_and_spawn_with_opt_out(|b| {
             b.deny::<(MainCamera, IsDefaultUiCamera)>();
         });
-        copy.insert((ViewCamera(k), target(k), Camera { order: 1 + k as isize, ..default() }));
+        copy.insert((ViewCamera(k), target(k), RenderLayers::from_layers(&[0, layer(k)]), Camera { order: 1 + k as isize, ..default() }));
     }
     // Sin capas: así no busca qué objetos de la isla vería.
     commands.spawn((Glass, IsDefaultUiCamera, RenderLayers::none(), Camera2d, Camera { order: 20, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, Msaa::Off, outlet.0.clone()));

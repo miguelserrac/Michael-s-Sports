@@ -268,8 +268,10 @@ fn to_the_podium(part: usize) {
         let options = spec.options.list.len().max(1);
         for (round, (people, total)) in [(1, least), (spec.humans, most)].into_iter().enumerate() {
             // La opción corta con una persona y otra distinta con todas; la larga se queda fuera.
-            g.play(id, round.min(options - 1).min(1), people, total);
-            g.flail(900.0);
+            // En los dos golfes, siempre tres hoyos: con ocho personas ya son muchos turnos.
+            let links = matches!(id, ActivityId::Golf | ActivityId::DiscGolf);
+            g.play(id, if links { 0 } else { round.min(options - 1).min(1) }, people, total);
+            g.flail(if links { 1800.0 } else { 900.0 });
             g.run(0.5);
             let m = g.game();
             assert_eq!(m.reports.len(), total, "{id:?}");

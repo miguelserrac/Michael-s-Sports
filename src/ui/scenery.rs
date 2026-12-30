@@ -208,6 +208,8 @@ impl Plugin for SceneryPlugin {
 fn setup(mut commands: Commands) {
     commands.spawn((
         MainCamera,
+        // La 8 es la de lo que solo ve una persona (`views::Only`).
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, 8]),
         IsDefaultUiCamera,
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection { fov: 0.62, far: 9000.0, ..default() }),

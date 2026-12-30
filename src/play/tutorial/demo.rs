@@ -355,7 +355,7 @@ pub fn stage(kit: &mut Kit, g: Gesture, how: How, spec: &AvatarSpec, color: Colo
         _ => 0.80,
     };
     let f = frame(g, how, 0.0);
-    let high = if g == Gesture::FlyBody { 0.95 } else { 0.0 };
+    let high = if g == Gesture::FlyBody { 0.55 } else { 0.0 };
     let avatar = kit.avatar_playing(spec, Transform::from_xyz(x, high, 0.0).with_rotation(Quat::from_rotation_y(yaw)), f.base, 0.4);
     let hold = holding(g);
     let mut kids = vec![floor, avatar];

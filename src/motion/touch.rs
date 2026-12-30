@@ -65,7 +65,11 @@ pub fn drag(gesture: Gesture, at: Vec2, control: &mut Control) {
             control.aim = ((-at - Vec2::Y * DRAW) / REACH).clamp(-Vec2::ONE, Vec2::ONE);
             control.draw = (at.length() / DRAW).clamp(0.0, 1.0);
         }
-        Gesture::Golf => control.draw = (-at.y / 0.7).clamp(0.0, 1.0),
+        // Como un tirachinas: también se ve hacia dónde saldrá.
+        Gesture::Golf => {
+            control.draw = (-at.y / 0.7).clamp(0.0, 1.0);
+            control.aim.x = -at.x / at.length().max(0.05);
+        }
         Gesture::Blade => {
             // La hoja señala hacia donde está el dedo.
             let v = (at * 1.6).clamp_length_max(1.0);

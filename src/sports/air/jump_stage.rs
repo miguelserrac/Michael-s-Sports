@@ -22,7 +22,7 @@ use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad};
 use crate::play::hud::{Corner, Map, Piece, small_map};
 use crate::play::rush::{self, Rush};
-use crate::play::views::Cameras;
+use crate::play::views::{Cameras, Only, slot};
 use crate::play::{Court, Match, crowd, decimal, fx, rank};
 use crate::progress::Progress;
 use crate::props;
@@ -38,6 +38,8 @@ const LINGER: f32 = 5.0;
 const POSE: f32 = 1.5;
 /// Dibujos de la onda de la ropa.
 const WAVE: usize = 8;
+/// Luz de la luna y del cielo en los saltos de noche.
+const MOON: (f32, f32) = (5_600.0, 1_350.0);
 const PIECES: [&str; 5] = ["mapa", "altura", "viento", "aviso", "diana"];
 const GOLD: Color = hex(0xffc93c);
 const CORAL: Color = hex(0xff7a5c);
@@ -116,7 +118,7 @@ fn baggy(c: Color, long: f32, from: f32, to: f32, k: usize) -> Geo {
     let at = move |u: f32, v: f32| {
         let a = -u * std::f32::consts::TAU;
         // Pliegues que corren de la articulación al borde, cada vez más sueltos.
-        let r = from + (to - from) * v.sqrt() + 0.13 * to * v * ((v * 8.0 - turn).sin() + 0.8 * (a * 3.0 + turn).sin());
+        let r = from + (to - from) * v.sqrt() + 0.19 * to * v * ((v * 8.0 - turn).sin() + 0.8 * (a * 3.0 + turn).sin());
         Vec3::new(a.cos() * r, -v * long, a.sin() * r)
     };
     let paint = move |v: f32| if v > 0.86 { Color::WHITE } else { c };
@@ -192,13 +194,14 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
             kids.push(wisp);
         }
         let rush = people.contains(&i).then(|| rush::spawn(&mut kit, 3.0));
+        if let Some(r) = rush { kit.commands.entity(r).insert(Only(i)); }
         kids.push(avatar);
         kids.extend(rush);
         bodies.push(Body { avatar, rush, open: 0.0, yaw: 0.0, swing: Vec2::ZERO, names });
     }
     for i in people.iter().copied() {
         let mesh = super::craft::arrow(&mut kit, PLAYER_COLORS[i], i);
-        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Guide(i), NotShadowCaster)).id());
+        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Guide(i), Only(i), NotShadowCaster)).id());
     }
     // El avión del club, con las puertas abiertas.
     let look = gear::Look::plain(CORAL);
@@ -339,6 +342,10 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         w.crowd.cheer(1.0);
         w.gaze.wave();
     }
+    // De noche, con luna llena: hay que ver a los demás y el suelo.
+    if w.mood.want.night > 0.9 && w.mood.want.brightness < MOON.1 {
+        (w.mood.want.lux, w.mood.want.brightness) = MOON;
+    }
     draw(st, &court, &mut w, &mut q, dt);
     // Desde tan arriba, el aire tiene que estar más limpio para que se vea la isla.
     let clear = st.haze + (st.jump.level.max(0.0) * 0.08).round() * 60.0;
@@ -380,7 +387,7 @@ fn heading_back(j: &Jump) -> f32 {
 /// Aviso junto a uno: en caída libre, por delante de la cabeza; colgado, por encima.
 fn say(kit: &mut Kit, st: &Stage, i: usize, text: &str, size: f32, c: Color, seconds: f32) {
     let at = if st.jump.who[i].mode == Mode::Fall { st.jump.ahead.extend(0.0).xzy() * 2.3 + Vec3::Y * 0.4 } else { Vec3::Y * 3.1 };
-    fx::pop_beside(kit, st.bodies[i].avatar, at, text, size, c, seconds);
+    fx::pop_beside(kit, st.bodies[i].avatar, slot(&st.split, i), at, text, size, c, seconds);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -553,7 +560,7 @@ fn draw(st: &mut Stage, court: &Court, w: &mut Around, q: &mut Bits, dt: f32) {
         t.scale = Vec3::splat((t.scale.x + (size - t.scale.x) * ease(8.0)).max(1e-3));
         let Some(to) = goal else { t.translation = pos; continue };
         let way = to.normalize_or(face);
-        t.translation = pos + way * 1.9 + Vec3::Y * if falling { 0.5 } else { -0.2 };
+        t.translation = pos + way * 2.3 + Vec3::Y * if falling { 0.7 } else { -0.2 };
         t.rotation = Quat::from_rotation_y((-way.x).atan2(-way.z));
     }
     for (mut t, mut ride) in &mut q.aircraft {
@@ -602,9 +609,10 @@ fn cameras(st: &Stage, cams: &mut Cameras, people: &[usize]) {
             Mode::Fall if st.pose > 0.0 && d.group > 0 => {
                 let c = j.center(j.level);
                 let c = Vec3::new(c.x, j.level, c.y) + Vec3::NEG_Y * 34.0 * 2.0 / (SPEED * 1.75);
-                (c - ahead * 5.2 + right * 0.8 + Vec3::Y * 8.6, c + ahead * 0.6, 0.86)
+                (c - ahead * 2.6 + right * 0.8 + Vec3::Y * 9.8, c + ahead * 0.3, 0.86)
             }
-            Mode::Fall => (p - ahead * 3.0 + Vec3::Y * 7.8, p + ahead * 1.1, 1.0),
+            // Casi a plomo: lo que hay debajo se ve debajo, y la flecha y el aro coinciden.
+            Mode::Fall => (p - ahead * 1.7 + Vec3::Y * 8.2, p + ahead * 0.35, 1.0),
             Mode::Canopy => {
                 let near = ((40.0 - (pos.y - j.target.y)) / 40.0).clamp(0.0, 1.0);
                 // Con la diana delante, se mira más hacia abajo para no perderla de vista.

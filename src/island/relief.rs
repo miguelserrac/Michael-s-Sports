@@ -58,6 +58,11 @@ fn sample(h: &[f32], x: f32, z: f32) -> f32 {
     if s > t { a + (at(1, 0) - a) * s + (c - at(1, 0)) * t } else { a + (at(0, 1) - a) * t + (c - at(0, 1)) * s }
 }
 
+/// Altura de la orilla de un estanque: la del terreno, que se allana a su alrededor.
+pub(super) fn shore(c: Vec2, half: Vec2) -> f32 {
+    (0..16).map(|k| { let p = c + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 16.0) * (half + 0.8); height(p.x, p.y) }).sum::<f32>() / 16.0
+}
+
 pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -380,9 +385,9 @@ fn build() -> Land {
     }
     // Lo último, greens y tees: el hoyo de al lado no los inclina.
     for l in &lies {
-        for (c, r) in [(l.axis[0], 3.5), l.green] {
+        for (c, r, tilt) in [(l.axis[0], 3.5, Vec2::ZERO), (l.green.0, l.green.1, l.tilt)] {
             let y = disc_mean(&h, c, r);
-            stamp(N, STEP, c - (r + 8.0), c + (r + 8.0), |id, p| h[id] = lerp(h[id], y + 0.14 * noise(p, 14.0, 11), smooth(r + 7.0, r + 1.5, p.distance(c)) * smooth(6.5, 9.0, lane.d[id])));
+            stamp(N, STEP, c - (r + 8.0), c + (r + 8.0), |id, p| h[id] = lerp(h[id], y + tilt.dot(p - c) + 0.14 * noise(p, 14.0, 11), smooth(r + 7.0, r + 1.5, p.distance(c)) * smooth(6.5, 9.0, lane.d[id])));
         }
         for (c, r) in &l.bunkers {
             stamp(N, STEP, *c - (*r + 4.0), *c + (*r + 4.0), |id, p| {
@@ -390,6 +395,16 @@ fn build() -> Land {
                 h[id] += 0.35 * smooth(1.7, 1.05, d) - 1.05 * smooth(1.1, 0.35, d);
             });
         }
+    }
+
+    // Los estanques del golf: la orilla a un nivel y el fondo, hondo.
+    for (c, half) in links::basins() {
+        let y = disc_mean(&h, c, half.min_element());
+        stamp(N, STEP, c - half - 9.0, c + half + 9.0, |id, p| {
+            let q = ((p - c) / half).length();
+            let out = (q - 1.0) * half.min_element();
+            h[id] = lerp(h[id], y, smooth(8.0, 1.5, out)) - 2.2 * (1.0 - q * q).max(0.0).sqrt();
+        });
     }
 
     for pad in pads() {
