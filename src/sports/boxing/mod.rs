@@ -55,7 +55,7 @@ pub static SPORT: SportDef = SportDef {
             badges: [
                 Badge { title: "Por la vía rápida", text: "Gana en el primer asalto.", test: Test::Stat("first_round", 1.0) },
                 Badge { title: "Intocable", text: "Gana sin besar la lona.", test: Test::Stat("no_down", 1.0) },
-                Badge { title: "Contragolpe", text: "Conecta cinco contragolpes.", test: Test::Stat("counters", 5.0) },
+                Badge { title: "Contragolpe", text: "Conecta diez contragolpes en un combate.", test: Test::Stat("counters", 10.0) },
                 Badge { title: "Mil guantazos", text: "Conecta 1000 golpes en total.", test: Test::Total("punches", 1000.0) },
                 Badge { title: "Campana final", text: "Gana a Tina Gancho.", test: Test::Champion },
             ],
@@ -106,6 +106,6 @@ mod tests {
         let won = |b: &&bout::Bout| b.result.is_some_and(|r| r.0 == 0);
         assert!(games.iter().filter(won).any(|b| b.round == 1 && b.result.is_some_and(|r| r.1 != How::Points)), "nadie gana en el primero");
         assert!(games.iter().filter(won).any(|b| b.men[0].downs == 0));
-        assert!(games.iter().any(|b| b.men[0].counters >= 5), "{:?}", games.iter().map(|b| b.men[0].counters).max());
+        assert!(games.iter().any(|b| b.men[0].counters >= 10), "{:?}", games.iter().map(|b| b.men[0].counters).max());
     }
 }

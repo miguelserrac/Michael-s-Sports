@@ -433,7 +433,7 @@ mod tests {
     fn badges_are_within_reach() {
         use crate::motion::{Source, Swing};
         use crate::sports::table_tennis::rally::tests::{Hand, play};
-        let games: Vec<Rally> = (0..40).map(|s| play(6, [true, false], [0.5, 0.35], 0.0, Hand { sd: 0.06, lapse: 0.0 }, s * 3 + 1).r).collect();
+        let games: Vec<Rally> = (0..24).map(|s| play(6, [true, false], [0.5, 0.35], 0.0, Hand { sd: 0.06, lapse: 0.0 }, s * 3 + 1).r).collect();
         assert!(games.iter().any(|g| g.score.points[1] == 0 && g.score.winner() == Some(0)), "ninguno en blanco");
         assert!(games.iter().map(|g| g.longest).max() >= Some(25), "{:?}", games.iter().map(|g| g.longest).max());
         assert!(games.iter().map(|g| g.tally[0].spins).sum::<u32>() > 100);

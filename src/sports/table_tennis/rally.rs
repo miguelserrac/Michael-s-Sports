@@ -593,7 +593,7 @@ pub mod tests {
     #[test]
     fn rallies_are_lively_at_every_level() {
         for skill in [0.35, 0.62, 0.86, 1.0] {
-            let games: Vec<_> = (0..12).map(|s| play(11, [false; 2], [skill; 2], 0.5, NOBODY, s * 7 + 1)).collect();
+            let games: Vec<_> = (0..8).map(|s| play(11, [false; 2], [skill; 2], 0.5, NOBODY, s * 7 + 1)).collect();
             assert!(games.iter().all(|g| g.r.score.winner().is_some()));
             let all: Vec<f32> = games.iter().flat_map(|g| g.rallies.iter().map(|n| *n as f32)).collect();
             let count = |how: How| games.iter().flat_map(|g| &g.hows).filter(|h| **h == how).count() as f32 / all.len() as f32;

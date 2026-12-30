@@ -87,7 +87,7 @@ fn behind(f: &Fight, i: usize, narrow: bool) -> (Vec3, Vec3, f32) {
     if narrow {
         (mid + a * 2.0 + side * 3.0 + Vec3::Y * 2.80, mid - a * 0.20 + side * 0.05 + Vec3::Y * 0.95, 0.78)
     } else {
-        (mid + a * 1.75 + side * 2.7 + Vec3::Y * 2.70, mid - a * 0.45 + side * 0.05 + Vec3::Y * 0.95, 0.70)
+        (mid + a * 1.75 + side * 2.7 + Vec3::Y * 2.70, mid - a * 0.45 + side * 0.05 + Vec3::Y * 1.02, 0.64)
     }
 }
 
@@ -466,7 +466,7 @@ fn film(f: &mut Fight, cams: &mut Cameras) {
         Stage::Over => {
             let w = b.result.map_or(0, |r| r.0);
             let (a, p) = (f.axis(w), f.feet[w]);
-            Some((p - a * 2.9 + Vec3::new(a.z, 0.0, -a.x) * 1.2 + Vec3::Y * 1.7, p + Vec3::Y * 1.28, 0.70))
+            Some((p - a * 2.9 + Vec3::new(a.z, 0.0, -a.x) * 1.2 + Vec3::Y * 1.7, p + Vec3::Y * 1.45, 0.72))
         }
         _ => None,
     };

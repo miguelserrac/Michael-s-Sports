@@ -15,17 +15,8 @@ pub const REST: f32 = 5.0;
 pub const COUNT: f32 = 0.85;
 /// Lo buena que es la CPU y lo que se perdona, en fácil, medio y difícil.
 pub const SKILLS: [f32; 3] = [0.30, 0.55, 0.80];
-pub const LEVELS: [f32; 3] = [0.0, 0.40, 0.75];
-pub const CHAMPION: f32 = 1.0;
-
-// Solo mientras se ajusta: el buscador de las pruebas cambia estos números.
-#[cfg(test)]
-thread_local!(pub static KNOBS: std::cell::Cell<[f32; 12]> = const { std::cell::Cell::new([f32::NAN; 12]) });
-fn knob(_k: usize, d: f32) -> f32 {
-    #[cfg(test)]
-    { let v = KNOBS.get()[_k]; if !v.is_nan() { return v } }
-    d
-}
+pub const LEVELS: [f32; 3] = [0.0, 0.48, 0.62];
+pub const CHAMPION: f32 = 0.86;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -256,7 +247,7 @@ impl Bout {
 
     /// Lo que se ve venir un golpe de la CPU.
     fn warn(&self, i: usize, kind: Kind) -> f32 {
-        mix(0.92, knob(11, 0.46), self.level) * mix(1.12, 0.86, self.men[i].skill) * if kind == Kind::Jab { 0.85 } else { 1.1 }
+        mix(0.92, 0.36, self.level) * mix(1.12, 0.86, self.men[i].skill) * if kind == Kind::Jab { 0.85 } else { 1.1 }
     }
 
     /// Puñetazo de una persona. En la lona, ayuda a levantarse.
@@ -312,7 +303,7 @@ impl Bout {
         let now = self.clock;
         let m = &mut self.men[i];
         let weak = m.stamina < 0.12;
-        m.stamina = (m.stamina - blow.kind.cost() * knob(5, 1.0)).max(0.0);
+        m.stamina = (m.stamina - blow.kind.cost() * 1.49).max(0.0);
         m.last = Some((blow.hand, now));
         m.cover = false;
         m.habit = if m.habit.0 == blow.kind { (blow.kind, m.habit.1 + 1) } else { (blow.kind, 1) };
@@ -356,7 +347,7 @@ impl Bout {
             if let Move::Back(until) | Move::Open(until) = m.doing && now >= until {
                 m.doing = Move::Free;
                 // Una CPU con oficio vuelve siempre con los guantes arriba.
-                if !m.human { m.cover = m.stamina > 0.1 && self.luck.unit() < mix(0.10, knob(6, 0.8), m.skill) }
+                if !m.human { m.cover = m.stamina > 0.1 && self.luck.unit() < mix(0.10, 0.57, m.skill) }
             }
             // Pegar cansa; con la guardia arriba se recupera despacio.
             let rate = match m.doing {
@@ -419,12 +410,12 @@ impl Bout {
             return;
         }
         // Pillarle justo cuando va a soltar el puño, o al descubierto.
-        let counter = match d.doing { Move::Open(_) => true, Move::Wind { at, .. } => at - now < knob(0, 0.30), _ => false };
+        let counter = match d.doing { Move::Open(_) => true, Move::Wind { at, .. } => at - now < 0.17, _ => false };
         let was_open = d.open();
         // Antes de tiempo no corta lo que está armando: hay intercambio.
         let tough = !counter && matches!(d.doing, Move::Wind { .. });
         // En fácil, la CPU pega con cariño.
-        let might = if self.men[i].human { knob(1, 0.5) * mix(1.35, 1.0, self.level) } else { mix(0.55, knob(4, 0.95), self.level) * mix(0.9, 1.08, self.men[i].skill) };
+        let might = if self.men[i].human { 0.29 * mix(1.35, 1.0, self.level) } else { mix(0.55, 3.0, self.level) * mix(0.9, 1.08, self.men[i].skill) };
         let harm = blow.kind.harm() * blow.force * might * if counter { 1.6 } else { 1.0 } / 100.0;
         let d = &mut self.men[foe];
         d.health -= harm;
@@ -433,7 +424,7 @@ impl Bout {
         d.combo = 0;
         // Un contragolpe corta lo que estuviera armando; uno normal, no le deja pegado a la lona.
         d.doing = if tough { d.doing } else if counter && !was_open { Move::Open(now + 0.45) } else if matches!(d.doing, Move::Punch { .. }) { d.doing } else { Move::Back(now + 0.16) };
-        d.think = d.think.max(now + mix(0.55, knob(7, 0.20), d.skill));
+        d.think = d.think.max(now + mix(0.55, 0.22, d.skill));
         // Tras encajar uno, la CPU sube los guantes: no se la aporrea sin fin.
         if !d.human && !tough { d.shy = now + if self.luck.unit() < mix(0.40, 0.90, d.skill) { mix(0.75, 1.0, d.skill) } else { 0.0 } }
         let m = &mut self.men[i];
@@ -522,7 +513,7 @@ impl Bout {
             && at - now <= STEP * 1.5 && at - now > STEP * 0.5 && matches!(self.men[i].doing, Move::Free)
         {
             let seen = self.men[foe].habit.1.saturating_sub(1).min(4) as f32;
-            if self.luck.unit() < mix(0.03, knob(2, 0.26), k) + seen * mix(0.03, 0.10, k) {
+            if self.luck.unit() < mix(0.03, 0.46, k) + seen * mix(0.03, 0.10, k) {
                 if blow.kind != Kind::Body && self.luck.unit() < 0.5 {
                     self.men[i].cover = true;
                     self.men[i].think = now + 0.35;
@@ -573,7 +564,7 @@ impl Bout {
             self.men[i].combo = if self.men[i].combo > 0 { self.men[i].combo - 1 } else if self.luck.unit() < mix(0.10, 0.50, k) { 1 + u8::from(self.luck.unit() < k * 0.5) } else { 0 };
             self.men[i].feint = !chain && self.luck.unit() < mix(-0.2, 0.25, k);
             self.men[i].doing = Move::Wind { blow, at: now + secs };
-            self.men[i].think = now + secs + blow.kind.lead() + if self.men[i].combo > 0 { 0.2 } else { mix(0.95, knob(3, 0.35), k) * (0.7 + 0.6 * self.luck.unit()) };
+            self.men[i].think = now + secs + blow.kind.lead() + if self.men[i].combo > 0 { 0.2 } else { mix(0.95, 0.15, k) * (0.7 + 0.6 * self.luck.unit()) };
             self.events.push(News::Wind { who: i, blow, secs: secs + blow.kind.lead() });
         } else if u < 0.92 {
             self.men[i].cover = true;
@@ -737,31 +728,6 @@ pub mod tests {
         let part = |f: &dyn Fn(&Bout) -> f32| g.iter().map(f).sum::<f32>() / g.len() as f32;
         let (won, time) = table(skill, level, hand);
         format!("cpu {skill:.2}, nivel {level:.2}: gana {won:.2}, {time:.0} s, derribos {:.1} y {:.1}, limpios {:.0} y {:.0}, contras {:.1}, a los puntos {:.2}, en el primero {:.2}, sin caer {:.2}", part(&|b| b.men[1].downs as f32), part(&|b| b.men[0].downs as f32), part(&|b| b.men[0].clean as f32), part(&|b| b.men[1].clean as f32), part(&|b| b.men[0].counters as f32), part(&|b| f32::from(b.result.is_some_and(|r| r.1 == How::Points))), part(&|b| f32::from(b.round == 1)), part(&|b| f32::from(b.men[0].downs == 0)))
-    }
-
-    /// Para elegir `SKILLS` y `LEVELS`.
-    #[test]
-    #[ignore]
-    fn sweep() {
-        let mut luck = Luck::new(std::process::id() as u64);
-        let mut best: Vec<(f32, [f32; 12])> = vec![];
-        let from = std::time::Instant::now();
-        while from.elapsed().as_secs() < 100 {
-            let mut r = |a: f32, b: f32| a + (b - a) * luck.unit();
-            let mut k = [r(0.10, 0.26), r(0.25, 0.6), r(0.3, 0.8), r(0.0, 0.3), r(1.2, 4.0), r(1.0, 1.7), r(0.4, 1.0), r(0.0, 0.25), r(0.75, 1.0), r(0.45, 1.0), r(0.3, 0.8), r(0.26, 0.46)];
-            // La mitad de las veces, cerca de lo mejor.
-            if best.len() > 8 && r(0.0, 1.0) < 0.5 { let b = best[(r(0.0, 7.9)) as usize].1; for n in 0..12 { k[n] = b[n] + (k[n] - b[n]) * 0.2 } }
-            KNOBS.set(k);
-            let t = [table(SKILLS[0], LEVELS[0], CHILD), table(SKILLS[1], k[9] * k[10], GOOD), table(SKILLS[2], k[9], GOOD), table(k[8], k[9], GOOD)];
-            let cost = t.iter().zip([0.85, 0.70, 0.42, 0.18]).map(|(t, w)| (t.0 - w).powi(2) * 10.0 + ((t.1 - 165.0).max(0.0) / 60.0).powi(2) + ((85.0 - t.1).max(0.0) / 60.0).powi(2) * 1.5).sum::<f32>();
-            best.push((cost, k));
-            best.sort_by(|a, b| a.0.total_cmp(&b.0));
-        }
-        for (c, k) in &best[..4] {
-            println!("== {c:.3} {k:.3?} de {}", best.len());
-            KNOBS.set(*k);
-            for (s, l, h) in [(SKILLS[0], LEVELS[0], CHILD), (SKILLS[1], k[9] * k[10], GOOD), (SKILLS[2], k[9], GOOD), (k[8], k[9], GOOD)] { println!("{}", report(s, l, h)) }
-        }
     }
 
     #[test]

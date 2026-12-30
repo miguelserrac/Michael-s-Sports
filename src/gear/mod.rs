@@ -503,7 +503,7 @@ mod tests {
     fn clubs_reach_the_ball() {
         for (piece, putt) in [(Piece::Driver, false), (Piece::Iron, false), (Piece::Wedge, false), (Piece::Putter, true)] {
             let far = crate::avatar::stances::golf_ball(putt).distance(crate::avatar::stances::golf_hands(putt));
-            let m = model(piece, 0, &Look::plain(Color::WHITE));
+            let m = model(piece, 0, &Look::of(Color::WHITE, PRO));
             let low = m.matt.points().iter().chain(m.shine.points()).map(|p| p.y).fold(0.0f32, f32::max);
             assert!((low - far).abs() < 0.075, "{piece:?}: {low} y la bola a {far}");
         }
@@ -514,7 +514,7 @@ mod tests {
     fn no_hair_goes_through_a_helmet() {
         use crate::avatar::spec::HAIR_NAMES;
         for piece in [Piece::BattingHelmet, Piece::BikeHelmet, Piece::WaterHelmet, Piece::Headguard] {
-            let m = model(piece, 0, &Look::plain(Color::WHITE));
+            let m = model(piece, 0, &Look::of(Color::WHITE, PRO));
             // La chapa, en casillas de dirección: el punto más hundido de cada una. Lo que queda por
             // debajo de la mandíbula son las tiras.
             let cell = |p: Vec3| { let d = p.normalize(); ((d.x.atan2(d.z) * 12.0).round() as i32, (d.y.asin() * 12.0).round() as i32) };
