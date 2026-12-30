@@ -31,7 +31,7 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 - **Tiro con arco**: tres recorridos de cuatro puestos, con viento.
 - **Resto de los 15 deportes**: las 24 actividades se juegan, con 1 y con el máximo de personas en `playtest.rs`.
 - **Entrenamiento**: 15 retos con medallas, y Test de forma diario.
-- **Calidad automática** (`pulse.rs`): mide los fotogramas y ajusta la imagen; `F3` los enseña y quedan en `michaels-plus.log`.
+- **Calidad automática** (`pulse.rs`): mide los fotogramas y ajusta la imagen; `F3` los enseña y quedan en `michaels-plus.log`. En los menús no sube, para no dar vaivenes al entrar en la partida. Jugadores, público y piezas con mucho detalle proyectan la sombra de una malla sencilla.
 - **Auditoría de código**: nada se queda esperando aunque nadie toque nada (24 actividades y 15 retos), los archivos dañados o bloqueados no se pisan, y una tarde entera de partidas no acumula memoria.
 
 ## Pendiente
