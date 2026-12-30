@@ -20,7 +20,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Map, Piece};
 use crate::play::race::{Pass, clock};
 use crate::play::replay::Recorded;
-use crate::play::views::Cameras;
+use crate::play::views::{Cameras, slot};
 use crate::play::wake::{self, Shape, Spray, Wake};
 use crate::play::{Actor, Court, Match, crowd, decimal, fx};
 use crate::progress::Progress;
@@ -263,7 +263,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if human {
                 sfx_with(&mut kit.commands, Sfx::Good, 0.7, 1.0 + 0.05 * combo.min(FULL) as f32);
                 let text = if close { "¡Rozando!".into() } else if combo > 1 { format!("Racha {combo}") } else { "¡Bien!".to_string() };
-                fx::pop_on(kit, ski, 2.4, &text, 30.0, if close { GOLD } else { TEAL }, 0.8);
+                fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &text, 30.0, if close { GOLD } else { TEAL }, 0.8);
                 court.buzz(i, Haptic::Good);
                 if combo.is_multiple_of(5) {
                     w.crowd.cheer(0.4);
@@ -275,7 +275,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             sfx(&mut kit.commands, Sfx::Bad);
             court.buzz(i, Haptic::Hit);
             let text = if st.run.course.race { "¡Boya fallada!".to_string() } else { format!("+{} s", FINE as u32) };
-            fx::pop_on(kit, ski, 2.4, &text, 34.0, hex(0xf0453f), 1.1);
+            fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &text, 34.0, hex(0xf0453f), 1.1);
         }
         Event::Bubble { k } => {
             let at = st.run.course.bubbles[k];
@@ -310,7 +310,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 cams.rig(i).shake += 0.22 * k;
                 court.buzz(i, Haptic::Hit);
                 if clean && air > 0.75 {
-                    fx::pop_on(kit, ski, 2.4, &format!("¡Vuelo de {} s!", decimal(air, 1)), 28.0, GOLD, 1.0);
+                    fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &format!("¡Vuelo de {} s!", decimal(air, 1)), 28.0, GOLD, 1.0);
                     w.crowd.cheer(0.3);
                 }
             }
@@ -323,7 +323,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             }
             if human {
                 sfx(&mut kit.commands, Sfx::Aww);
-                fx::pop_on(kit, ski, 2.4, "¡Al agua!", 36.0, hex(0x2f9ee0), 1.2);
+                fx::pop_on(kit, ski, slot(&st.split, i), 2.4, "¡Al agua!", 36.0, hex(0x2f9ee0), 1.2);
                 court.buzz(i, Haptic::Hit);
                 w.crowd.sigh();
             }
@@ -353,7 +353,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
         Event::Pass(Pass::Lap(lap)) if human => {
             sfx(&mut kit.commands, Sfx::Gate);
             let text = if lap == st.run.race.track.laps { "¡Última vuelta!".to_string() } else { format!("Vuelta {lap}") };
-            fx::pop_on(kit, ski, 2.4, &text, 38.0, GOLD, 1.4);
+            fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &text, 38.0, GOLD, 1.4);
             w.crowd.cheer(0.5);
         }
         Event::Pass(Pass::Finish(_)) if human => {
