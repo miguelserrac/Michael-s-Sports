@@ -1,5 +1,8 @@
 //! Baloncesto.
 
+mod physics;
+mod rules;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;
