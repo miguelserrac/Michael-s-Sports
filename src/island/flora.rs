@@ -92,7 +92,7 @@ fn sow() -> Vec<Plant> {
         let y = height(p.x, p.y);
         if !(4.0..125.0).contains(&y) { return }
         let wood = town::forest(p, y);
-        let lone = 0.012;
+        let lone = if p.x < -320.0 && p.y > -170.0 && p.y < 270.0 { 0.10 } else if p.x > 230.0 && p.y > -190.0 { 0.035 } else { 0.014 };
         if dice(p, 5) > wood * 0.86 + lone || normal(p.x, p.y).y < 0.80 || soil(p.x, p.y).sand > 0.2 { return }
         if verge(p) < 4.5 || !free(p, 2.2) { return }
         let high = relief::smooth(34.0, 78.0, y + 24.0 * noise(p, 90.0, 77) + if p.y < -300.0 { 16.0 } else { 0.0 });

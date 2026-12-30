@@ -3,6 +3,7 @@
 use std::f32::consts::{PI, TAU};
 
 use bevy::camera::visibility::VisibilityRange;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::relief::{PROMENADE, height, soil};
@@ -25,6 +26,7 @@ pub(super) const WARM: Color = hex(0xffcf82);
 pub(super) fn spawn(kit: &mut Kit, kids: &mut Kids) {
     town(kit, kids);
     promenade_front(kit, kids);
+    plaza(kit, kids);
     pier(kit, kids);
     bridge(kit, kids);
     brook_bridge(kit, kids);
@@ -243,6 +245,20 @@ fn lamp_post() -> Geo {
 
 pub(super) fn lamp(kit: &mut Kit, kids: &mut Kids, p: Vec2) {
     set(kit, kids, "farola", 0, 0.0, 420.0, xyz(p.x, height(p.x, p.y), p.y), lamp_post);
+    // Sin una luz de verdad por farola: el corro del suelo y el halo van pintados.
+    let m = crate::decor::light_material(kit);
+    let mesh = kit.cached("luz de farola", || {
+        let mut g = Geo::new();
+        let lit = |k: f32| Color::linear_rgba(1.0, 0.55, 0.20, k);
+        g.surface(24, 6, true, |u, v| { let a = -u * TAU; Vec3::new(a.cos(), 0.0, a.sin()) * 6.0 * (1.0 - v) + Vec3::Y * 0.07 }, move |p, _| lit(0.40 * (1.0 - p.xz().length() / 6.0).max(0.0).powi(2)));
+        for k in 0..3 {
+            let q = Quat::from_rotation_y(k as f32 / 3.0 * PI);
+            g.surface(16, 4, true, |u, v| { let a = u * TAU; q * Vec3::new(a.cos(), a.sin(), 0.0) * 0.95 * (1.0 - v) + Vec3::Y * 4.0 }, move |p, _| lit(0.22 * (1.0 - p.distance(Vec3::Y * 4.0) / 0.95).max(0.0).powi(2)));
+        }
+        g
+    });
+    let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), xyz(p.x, height(p.x, p.y), p.y), NotShadowCaster, super::life::Shown(super::sights::When::Night)));
+    kids.push(e.id());
 }
 
 // ---------------------------------------------------------------- Paseo marítimo
@@ -289,6 +305,46 @@ fn promenade_front(kit: &mut Kit, kids: &mut Kids) {
             set(kit, kids, "banco", 0, 0.0, 130.0, put(p.x, 3.04, p.z, yaw, 1.0), crate::decor::bench);
         }
     }
+}
+
+/// La plaza de los avatares: un sol de mosaico en el suelo, jardineras y guirnaldas de luces.
+fn plaza(kit: &mut Kit, kids: &mut Kids) {
+    let mut g = Geo::new();
+    g.tex(Tex::Paving).lathe(Vec3::Y * 0.02, &[(7.4, -0.3), (7.4, 0.0), (0.0, 0.0)], 56, hex(0xf3dcb4));
+    g.tex(Tex::Tiles);
+    for (y, a, b, c) in [(0.032, 7.3f32, 6.9f32, hex(0x2f9fa8)), (0.032, 4.9, 4.7, hex(0x2f9fa8))] { g.lathe(Vec3::Y * y, &[(a, 0.0), (b, 0.0)], 56, c); }
+    g.lathe(Vec3::Y * 0.036, &[(2.3, 0.0), (0.0, 0.0)], 40, hex(0xffc94d));
+    for k in 0..16 {
+        let (a, w) = (k as f32 / 16.0 * TAU, 0.17);
+        let at = |a: f32, r: f32| Vec3::new(a.cos() * r, 0.034, a.sin() * r);
+        let tip = at(a, if k % 2 == 0 { 4.5 } else { 3.6 });
+        quad(&mut g, [at(a + w, 2.4), tip, tip, at(a - w, 2.4)], if k % 2 == 0 { hex(0xff8a5c) } else { hex(0xffc94d) });
+    }
+    // Cuatro postes con farolillos de lado a lado, y flores al pie.
+    let posts = [(-6.6f32, -3.4f32), (6.6, -3.4), (-8.6, 3.0), (8.6, 3.0)].map(|(x, z)| Vec3::new(x, 0.0, z));
+    for (k, p) in posts.into_iter().enumerate() {
+        g.tex(Tex::Masonry).lathe(p, &[(0.95, -0.3), (1.0, 0.5), (0.84, 0.52), (0.8, 0.4), (0.0, 0.46)], 18, STONE);
+        g.tex(Tex::Wood).lathe(p, &[(0.09, 0.3), (0.07, 5.2), (0.0, 5.3)], 8, LIME);
+        for i in 0..11 {
+            let a = i as f32 * 2.4;
+            let q = p + Vec3::new(a.cos(), 0.0, a.sin()) * 0.23 * (i as f32).sqrt();
+            g.tex(Tex::Leaf).ellipsoid_res(q + Vec3::Y * 0.52, Vec3::new(0.24, 0.2, 0.24), hex(0x5aa845), 7, 5);
+            g.tex(Tex::Plain).ellipsoid_res(q + Vec3::Y * 0.7, Vec3::splat(0.12), [hex(0xff6f91), hex(0xffd23f), Color::WHITE, hex(0xff8a3d)][(i + k) % 4], 7, 5);
+        }
+    }
+    let top = |k: usize| posts[k] + Vec3::Y * 5.1;
+    for (a, b) in [(0, 1), (0, 2), (1, 3)] {
+        for i in 0..=14 {
+            let t = i as f32 / 14.0;
+            let at = |t: f32| top(a).lerp(top(b), t) - Vec3::Y * 3.2 * t * (1.0 - t);
+            if i < 14 {
+                let (p, q) = (at(t), at(t + 1.0 / 14.0));
+                g.tex(Tex::Plain).block_q((p + q) / 2.0, Quat::from_rotation_arc(Vec3::X, (q - p).normalize()), Vec3::new(p.distance(q) / 2.0, 0.015, 0.015), IRON);
+            }
+            g.tex(Tex::Dusk).ellipsoid_res(at(t) - Vec3::Y * 0.16, Vec3::new(0.12, 0.15, 0.12), [WARM, hex(0xff9f8a), hex(0x9fe8ff)][i % 3], 8, 6);
+        }
+    }
+    kids.push(kit.toy(g, Transform::from_translation(town::PLAZA)));
 }
 
 /// Muro del muelle con su albardilla y sus bolardos, del ángulo `a` al `b`.
@@ -468,7 +524,7 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
     // Tablero: aceras, cantos y panza.
     let line = [(-0.0, -0.05), (1.0, -0.05), (1.0, 0.16), (1.06, 0.16), (1.06, -0.75), (0.7, -1.5), (-0.7, -1.5), (-1.06, -0.75), (-1.06, 0.16), (-1.0, 0.16), (-1.0, -0.05), (0.0, -0.05)];
     for w in line.windows(2) {
-        deck.tex(Tex::Concrete).surface(1, n, false, |u, v| { let p = w[u as usize]; on(1.0 - v, p.0, p.1) }, |_, _| white);
+        deck.tex(Tex::Plain).surface(1, n, false, |u, v| { let p = w[u as usize]; on(1.0 - v, p.0, p.1) }, |_, _| white);
     }
     kids.push(kit.toy(deck, Transform::IDENTITY));
     let mut rail = Geo::new();
@@ -509,13 +565,13 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
         for side in [-1.0f32, 1.0] {
             let x = side * (spot.half + 2.4);
             let foot = -16.0 - spot.pos.y;
-            t.tex(Tex::Concrete);
-            t.append(Geo::new().tex(Tex::Concrete).lathe(Vec3::ZERO, &[(1.9, foot), (1.75, -2.0), (1.35, RISE - 1.0), (1.5, RISE - 0.8), (1.5, RISE + 0.6), (0.9, RISE + 1.6), (0.0, RISE + 2.6)], 4, white), Transform::from_xyz(x, 0.0, 0.0).with_rotation(Quat::from_rotation_y(PI / 4.0)));
+            t.tex(Tex::Plain);
+            t.append(Geo::new().tex(Tex::Plain).lathe(Vec3::ZERO, &[(1.9, foot), (1.75, -2.0), (1.35, RISE - 1.0), (1.5, RISE - 0.8), (1.5, RISE + 0.6), (0.9, RISE + 1.6), (0.0, RISE + 2.6)], 4, white), Transform::from_xyz(x, 0.0, 0.0).with_rotation(Quat::from_rotation_y(PI / 4.0)));
             cube(&mut t, Tex::Masonry, [x, 2.0 - spot.pos.y, 0.0], [2.6, 3.0, 3.4], STONE);
             t.tex(Tex::Dusk).ball(Vec3::new(x, RISE + 2.9, 0.0), 0.5, hex(0xff5a48));
         }
         for (y, h) in [(-2.6, 0.9), (13.0, 0.8), (RISE - 3.0, 1.0)] {
-            cube(&mut t, Tex::Concrete, [0.0, y, 0.0], [spot.half + 1.8, h, 0.85], coral);
+            cube(&mut t, Tex::Plain, [0.0, y, 0.0], [spot.half + 1.8, h, 0.85], coral);
         }
         kids.push(kit.toy(t, spot.transform()));
     }
@@ -526,7 +582,7 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
             let spot = r.at(s);
             let deep = height(spot.pos.x, spot.pos.z).min(0.0) - 2.0 - spot.pos.y;
             let mut p = Geo::new();
-            cube(&mut p, Tex::Concrete, [0.0, (deep - 1.4) / 2.0, 0.0], [spot.half * 0.8, (-1.4 - deep) / 2.0, 1.0], white);
+            cube(&mut p, Tex::Plain, [0.0, (deep - 1.4) / 2.0, 0.0], [spot.half * 0.8, (-1.4 - deep) / 2.0, 1.0], white);
             kids.push(kit.toy(p, spot.transform()));
         }
         s += 26.0;
