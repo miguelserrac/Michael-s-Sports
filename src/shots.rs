@@ -581,7 +581,7 @@ fn finales(s: &mut Studio) {
         let mut game = s.app.world_mut().resource_mut::<Match>();
         game.drill = drill;
         let details = ["182 puntos", "157 puntos", "121 puntos", "98 puntos", "96 puntos", "80 puntos", "71 puntos", "64 puntos"];
-        game.finish((0..n).map(|i| Report { place: i + 1, mark: Some(if drill.is_some() { 12.0 } else { 180.0 - 20.0 * i as f32 }), detail: details[i].into(), ..default() }).collect());
+        game.finish((0..n).map(|i| Report { place: i + 1, mark: Some(if drill.is_some() { 21.0 } else { 180.0 - 20.0 * i as f32 }), detail: if drill.is_some() { "21 bolas" } else { details[i] }.into(), ..default() }).collect());
         (game.settled, game.gains) = (true, gains);
         s.app.world_mut().resource_mut::<crate::ui::UiPrefs>().page = 0;
     };
