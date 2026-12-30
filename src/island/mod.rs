@@ -257,7 +257,11 @@ impl Ground {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Ground>().add_systems(Startup, spawn).add_systems(PostStartup, far::thin_out.after(TransformSystems::Propagate).run_if(resource_exists::<bevy::render::renderer::RenderDevice>));
+    app.init_resource::<Ground>().add_systems(Startup, spawn).init_resource::<far::Lighter>();
+    // Sin tarjeta gráfica no hay nada que aligerar.
+    let drawn = resource_exists::<bevy::render::renderer::RenderDevice>;
+    app.add_systems(PostStartup, far::thin_out.after(TransformSystems::Propagate).run_if(drawn))
+        .add_systems(PostUpdate, far::lighten.after(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::CalculateBounds).run_if(drawn));
     quality::plugin(app);
     life::plugin(app);
 }
