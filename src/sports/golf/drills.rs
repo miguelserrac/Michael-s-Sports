@@ -57,7 +57,7 @@ pub struct Islet {
 }
 
 /// La balsa de salida, en la isla, y su media anchura.
-const RAFT: Vec3 = Vec3::new(0.0, 1.0, 300.0);
+const RAFT: Vec3 = Vec3::new(64.0, 1.0, 300.0);
 const DECK: f32 = 3.4;
 /// A ras de agua.
 const AFLOAT: f32 = 0.42;
@@ -929,6 +929,25 @@ mod tests {
             if !(d.medal(all[2][12]) >= 3 && d.medal(all[2][24]) == 4) { wrong.push(format!("{d:?}: {:?}", all[2])) }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// En la bahía hay también catamaranes con público, gradas flotantes y rincones que descubrir.
+    #[test]
+    fn nothing_floats_among_the_islands() {
+        // Los del wakeboard y los de las motos, en metros de la isla.
+        let mut busy: Vec<(Vec2, f32)> = [(-20.0, 250.0), (22.0, 192.0), (-82.0, 122.0), (27.0, 88.0), (-26.0, 92.0)].map(|(x, z)| (Vec2::new(x, z), 12.0)).to_vec();
+        busy.extend(crate::island::sights::SIGHTS.iter().map(|s| (s.at().xz(), 4.0)));
+        let ours = islets().into_iter().map(|i| (i.at.xz(), i.r)).chain([(RAFT.xz(), DECK)]);
+        for (p, r) in ours {
+            assert!((0..16).all(|k| { let q = p + Vec2::from_angle(k as f32 * TAU / 16.0) * (r + 2.0); crate::island::height(q.x, q.y) < -0.8 }), "{p} no está en el agua");
+            for (q, other) in &busy {
+                assert!(p.distance(*q) > r + other, "{p} choca con {q}");
+                // Ni tapan la vista desde la balsa.
+                let (a, ab) = (RAFT.xz(), p - RAFT.xz());
+                let k = ((*q - a).dot(ab) / ab.length_squared().max(1.0)).clamp(0.0, 1.0);
+                assert!((a + ab * k).distance(*q) > *other, "{q} tapa {p}");
+            }
+        }
     }
 
     #[test]
