@@ -569,6 +569,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.emissive = vec4(pbr.material.emissive.rgb + glow + bounce, 0.0);
 
     out.color = apply_pbr_lighting(pbr);
+    if booth && lights.directional_lights[0].direction_to_light.y < 0.6 {
+        // El fotomatón comparte sol con la isla: al atardecer y de noche se ilumina por su cuenta,
+        // para que los retratos no salgan a oscuras.
+        // Se sabe por lo bajo que está el sol: las caras no llevan la hora en su material.
+        let key = max(dot(pbr.N, normalize(vec3(5.5, 10.0, 7.0))), 0.0);
+        out.color = vec4(albedo.rgb * (vec3(1.0, 0.86, 0.64) * 2.6 * key + hemisphere * 1.1) + glow, out.color.a);
+    }
 #ifdef DISTANCE_FOG
     // Bruma propia: se funde con el cielo que hay justo detrás.
     if !booth && (pbr.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT) != 0u {

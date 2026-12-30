@@ -51,7 +51,9 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 
+pub use life::Shown;
 pub use pieces::hot_air_balloon;
+pub use sights::When;
 pub use curve::{Curve, Spot};
 pub use relief::{Soil, height, normal, soil};
 
@@ -188,6 +190,12 @@ pub fn plaza() -> Venue {
     Venue { at: town::PLAZA, yaw: 0.0, flat: Vec2::splat(7.0), ahead: 0.0, footing: Footing::Land }
 }
 
+/// Marco de la entrega de premios: sobre el agua, en medio de la bahía y por dentro de la ronda de
+/// los veleros, con el volcán detrás y a la izquierda. El origen es la tarima.
+pub fn gala() -> Venue {
+    Venue { at: Vec3::new(20.0, 2.3, 255.0), yaw: -0.077, flat: Vec2::splat(17.0), ahead: 0.0, footing: Footing::Deck }
+}
+
 /// Raíz de la isla. Su transformación cambia con `settle`.
 #[derive(Component)]
 pub struct Isle;
@@ -302,7 +310,8 @@ fn place(world: &mut World, ground: Ground) {
     }
 }
 
-/// Esconde la isla: escenas cerradas, como la gala.
+/// Esconde la isla, para medir lo que cuesta.
+#[cfg(test)]
 pub fn hide(world: &mut World) {
     let mut q = world.query_filtered::<&mut Visibility, With<Isle>>();
     q.iter_mut(world).for_each(|mut v| *v = Visibility::Hidden);
@@ -490,5 +499,17 @@ mod tests {
             }
         }
         std::fs::write(std::env::var("MAPA").unwrap_or("target/mapa.ppm".into()), out).unwrap();
+    }
+
+    /// La plataforma de los premios flota: agua de sobra debajo, y ningún rincón encima.
+    #[test]
+    fn the_awards_deck_stands_in_open_water() {
+        let v = gala();
+        for k in 0..24 {
+            let p = v.at + Quat::from_rotation_y(k as f32 / 24.0 * std::f32::consts::TAU) * Vec3::X * v.flat.x;
+            assert!(height(p.x, p.z) < -2.0, "{p}");
+        }
+        let near = sights::SIGHTS.iter().find(|s| s.at().xz().distance(v.at.xz()) < 30.0);
+        assert!(near.is_none(), "{:?}", near.map(|s| s.name));
     }
 }

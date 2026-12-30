@@ -1,4 +1,5 @@
-//! Podio 3D, confeti y tabla de resultados: la gala con la que acaba cada actividad.
+//! Podio 3D y confeti: la entrega de premios con la que acaba cada actividad, en una plataforma
+//! de la bahía con el volcán detrás. Quien la monta coloca antes la isla en `island::gala`.
 
 use std::f32::consts::{PI, TAU};
 
@@ -8,11 +9,11 @@ use bevy::prelude::*;
 use crate::avatar::anim::{joy, woe};
 use crate::avatar::{Anim, AvatarAnim};
 use crate::geo::*;
+use crate::island;
 use crate::kit::Kit;
-use crate::decor::{balloon, beam, column, curtain, light_material, spotlight, star, string_lights, trophy, xyz};
+use crate::decor::{balloon, bunting, column, dice, flag, string_lights, trophy, xyz};
 use crate::play::{Ttl, crowd, fx};
 use crate::progress::skill::PRO;
-use crate::sky;
 use crate::state::*;
 use crate::textures::Tex;
 use crate::ui::scenery::CameraRig;
@@ -54,7 +55,7 @@ impl Guest {
     }
 }
 
-/// El hilo de la fiesta: ovaciones, la ola y fuegos artificiales detrás del telón.
+/// El hilo de la fiesta: ovaciones, la ola y fuegos artificiales sobre la bahía.
 #[derive(Component)]
 struct Party {
     t: f32,
@@ -78,33 +79,24 @@ fn party(time: Res<Time>, mut kit: Kit, mut q: Query<&mut Party>, mut guests: Qu
             _ => mood.cheer(0.35),
         }
         let r = rand::random::<f32>;
-        let side = if p.beat % 2 == 0 { 1.0 } else { -1.0 };
-        fx::firework(&mut kit, Vec3::new(side * (3.6 + 2.6 * r()), 6.4 + 1.8 * r(), -4.0), lighten(PLAYER_COLORS[p.beat * 3 % 8], 0.2), 0.75);
+        // La tabla tapa la derecha: casi todos se abren a la izquierda, a los lados del volcán.
+        let x = [-40.0, -8.0, -27.0, 14.0][p.beat % 4];
+        fx::firework(&mut kit, Vec3::new(x + 8.0 * r(), 12.0 + 7.0 * r(), -48.0), lighten(PLAYER_COLORS[p.beat * 3 % 8], 0.2), 3.0 + 1.2 * r());
     }
 }
 
-/// Lo que da vida al escenario de gala.
+/// Globo que se mece en el aire.
 #[derive(Component)]
-enum Alive {
-    /// Gira despacio sobre su eje Z, en radianes por segundo.
-    Turn(f32),
-    /// Foco que barre a los lados.
-    Sweep { base: Quat, phase: f32 },
-    /// Globo que se mece en el aire.
-    Bob { y: f32, phase: f32 },
+struct Bob {
+    y: f32,
+    phase: f32,
 }
 
-fn alive(time: Res<Time>, mut q: Query<(&Alive, &mut Transform)>) {
-    let (t, dt) = (time.elapsed_secs(), time.delta_secs());
-    for (a, mut at) in &mut q {
-        match a {
-            Alive::Turn(w) => at.rotate_local_z(w * dt),
-            Alive::Sweep { base, phase } => at.rotation = *base * Quat::from_euler(EulerRot::ZXY, 0.3 * (t * 0.8 + phase).sin(), 0.14 * (t * 0.57 + phase * 1.7).cos(), 0.0),
-            Alive::Bob { y, phase } => {
-                at.translation.y = y + 0.16 * (t * 1.1 + phase).sin();
-                at.rotation = Quat::from_rotation_z(0.09 * (t * 0.8 + phase).cos());
-            }
-        }
+fn alive(time: Res<Time>, mut q: Query<(&Bob, &mut Transform)>) {
+    let t = time.elapsed_secs();
+    for (b, mut at) in &mut q {
+        at.translation.y = b.y + 0.16 * (t * 1.1 + b.phase).sin();
+        at.rotation = Quat::from_rotation_z(0.09 * (t * 0.8 + b.phase).cos());
     }
 }
 
@@ -169,44 +161,52 @@ pub fn confetti(kit: &mut Kit, center: Vec3, count: usize, rain: bool) -> Vec<En
 }
 
 const STEPS: [(f32, f32, Color); 3] = [(0.0, 2.25, hex(0xffc93a)), (-1.75, 1.8, hex(0xb4c1de)), (1.75, 1.5, hex(0xe08f4e))];
-const GOLD_TRIM: Color = hex(0xf2bd45);
+const PEARL: Color = hex(0xfdfaf3);
+const SEA: Color = hex(0x1fb5b0);
+const REEF: Color = hex(0xff7468);
+/// Radio de la cubierta de tablas y su altura: un metro por debajo de la tarima.
+const DECK: f32 = 17.0;
+const FLOOR: f32 = -1.0;
 
-/// Todo lo que no se mueve, en una sola malla: tarima redonda, escalones, alfombra, podio,
-/// columnas con trofeos y gradas con público.
-fn gala() -> Geo {
-    let mut g = Geo::new();
-    g.tex(Tex::Tiles).cylinder(Vec3::NEG_Y * 1.3, 34.0, 0.3, 0.01, hex(0x41307f));
-    // Tarima de tres pisos, con su cinta de oro y sus bombillas.
-    for (r, y, c) in [(8.6f32, -1.0f32, hex(0x5a3fb0)), (7.3, -0.67, hex(0x6e4fcb)), (6.0, -0.34, hex(0x8462e0))] {
-        g.tex(Tex::Velvet).cylinder(Vec3::Y * y, r, 0.33, 0.04, c);
-        g.tex(Tex::Metal).torus(Vec3::Y * (y + 0.3), r, 0.05, GOLD_TRIM);
-        let n = (r * 6.0) as usize;
-        for k in 0..n {
-            let a = (k as f32 + 0.5) / n as f32 * TAU;
-            if a.sin() > -0.35 {
-                g.tex(Tex::Lamp).ellipsoid_res(Vec3::new(a.cos() * (r + 0.03), y + 0.14, a.sin() * (r + 0.03)), Vec3::splat(0.065), hex(0xffe9a8), 8, 6);
-            }
+/// Corona plana entre dos radios.
+fn ring(g: &mut Geo, t: Tex, y: f32, inner: f32, outer: f32, c: Color) {
+    g.tex(t).lathe(Vec3::Y * y, &[(outer, 0.0), (inner, 0.0)], 64, c);
+}
+
+/// La cubierta: tablas, canto blanco y turquesa, pilotes y una barandilla baja por detrás.
+fn deck(g: &mut Geo) {
+    g.tex(Tex::Wood).cylinder(Vec3::Y * (FLOOR - 0.35), DECK, 0.35, 0.05, hex(0xe3bf92));
+    for (y, r, c) in [(FLOOR - 0.36, DECK + 0.12, PEARL), (FLOOR - 0.66, DECK - 0.1, SEA)] {
+        g.tex(Tex::Plain).lathe(Vec3::Y * y, &[(r - 0.6, 0.0), (r, 0.0), (r, 0.26), (r - 0.2, 0.32)], 64, c);
+    }
+    ring(g, Tex::Plain, FLOOR + 0.008, DECK - 1.0, DECK - 0.55, SEA);
+    ring(g, Tex::Plain, FLOOR + 0.008, 9.3, 9.6, REEF);
+    for k in 0..20 {
+        let a = k as f32 / 20.0 * TAU;
+        g.tex(Tex::WetWood).lathe(Vec3::new(a.cos() * (DECK - 0.8), -8.0, a.sin() * (DECK - 0.8)), &[(0.26, 0.0), (0.24, 6.8)], 9, hex(0xa07a55));
+    }
+    // Solo por detrás: por delante baja la alfombra.
+    const N: usize = 26;
+    let post = |k: usize| { let a = -PI * (0.04 + 0.92 * k as f32 / N as f32); Vec3::new(a.cos(), 0.0, a.sin()) * (DECK - 0.3) + Vec3::Y * FLOOR };
+    for k in 0..=N {
+        g.tex(Tex::Plain).lathe(post(k), &[(0.09, 0.0), (0.07, 0.85), (0.11, 0.9), (0.0, 1.02)], 8, PEARL);
+        if k < N {
+            let (a, b) = (post(k), post(k + 1));
+            let q = Quat::from_rotation_arc(Vec3::X, (b - a).normalize());
+            for (y, c) in [(0.8, REEF), (0.45, PEARL)] { g.slat_q((a + b) / 2.0 + Vec3::Y * y, q, Vec3::new(a.distance(b) / 2.0, 0.035, 0.035), c); }
         }
     }
-    // Suelo de la tarima: rayos de dos tonos que salen del podio.
-    for k in 0..32 {
-        let (a, b) = (k as f32 / 32.0 * TAU, (k + 1) as f32 / 32.0 * TAU);
-        let rim: Vec<Vec3> = (0..=3).map(|j| b + (a - b) * j as f32 / 3.0).map(|t| Vec3::new(t.cos() * 5.7, 0.0, t.sin() * 5.7)).collect();
-        g.tex(Tex::Cloth).fan(Vec3::Y * 0.006, &rim.iter().map(|p| *p + Vec3::Y * 0.006).collect::<Vec<_>>(), |_| Vec3::Y, if k % 2 == 0 { hex(0xab8ff6) } else { hex(0x7756d6) });
-    }
-    // Alfombra roja que baja de la tarima.
-    for (z, y, half) in [(3.9f32, 0.02f32, 2.0f32), (6.7, -0.32, 0.72), (8.0, -0.65, 0.68), (11.6, -0.98, 3.1)] {
-        g.tex(Tex::Metal).block(Vec3::new(0.0, y - 0.012, z), Vec3::new(1.52, 0.012, half), GOLD_TRIM);
-        g.tex(Tex::Velvet).block(Vec3::new(0.0, y, z), Vec3::new(1.38, 0.016, half), hex(0xd8264d));
-    }
-    // Podio: zócalo, cuerpo, cinta de oro y tapa clara.
+}
+
+/// Podio de tres alturas: zócalo turquesa, cuerpo blanco con bisel, y placa y canto del metal.
+fn steps(g: &mut Geo) {
     for (k, (x, h, c)) in STEPS.into_iter().enumerate() {
         let at = Vec3::new(x, 0.0, 0.0);
-        g.tex(Tex::Plain).rounded_box(at + Vec3::Y * 0.1, Vec3::new(0.87, 0.1, 0.84), 0.04, darken(c, 0.35));
-        g.rounded_box(at + Vec3::Y * h / 2.0, Vec3::new(0.84, h / 2.0, 0.75), 0.07, c);
-        g.rounded_box(at + Vec3::new(0.0, h * 0.42, 0.72), Vec3::new(0.62, h * 0.28, 0.06), 0.05, lighten(c, 0.28));
-        g.tex(Tex::Metal).rounded_box(at + Vec3::Y * (h - 0.13), Vec3::new(0.87, 0.045, 0.78), 0.03, darken(c, 0.12));
-        g.tex(Tex::Plain).rounded_box(at + Vec3::Y * (h - 0.035), Vec3::new(0.86, 0.05, 0.77), 0.035, lighten(c, 0.6));
+        g.tex(Tex::Plain).rounded_box(at + Vec3::Y * 0.1, Vec3::new(0.87, 0.1, 0.84), 0.04, SEA);
+        g.rounded_box(at + Vec3::Y * h / 2.0, Vec3::new(0.84, h / 2.0, 0.75), 0.09, PEARL);
+        g.rounded_box(at + Vec3::new(0.0, h * 0.42, 0.72), Vec3::new(0.62, h * 0.28, 0.06), 0.05, c);
+        g.tex(Tex::Metal).rounded_box(at + Vec3::Y * (h - 0.13), Vec3::new(0.87, 0.045, 0.78), 0.03, c);
+        g.tex(Tex::Plain).rounded_box(at + Vec3::Y * (h - 0.035), Vec3::new(0.86, 0.05, 0.77), 0.035, PEARL);
         // Tres, dos o una estrella en el frente, según el puesto.
         let stars = 3 - k;
         for s in 0..stars {
@@ -215,29 +215,61 @@ fn gala() -> Geo {
             g.tex(Tex::Lamp).prism(&star_outline(5, 0.2, 0.095), 0.06, Transform::from_translation(at + Vec3::new(sx, h * 0.42 + lift, 0.8)), Color::WHITE);
         }
     }
-    // Columnas con trofeos a los lados y, detrás, el telón con sus bombillas.
-    for (x, z, h) in [(-4.6f32, -1.4f32, 2.7f32), (4.6, -1.4, 2.7), (-6.4, -3.4, 4.0), (6.4, -3.4, 4.0)] {
-        g.append(&column(h, 0.36, hex(0xf6efff)), xyz(x, -0.02, z));
-        g.append(&trophy(), xyz(x, h, z).with_scale(Vec3::splat(0.9)));
+}
+
+/// Jardinera redonda llena de flores.
+fn planter(g: &mut Geo, at: Vec3) {
+    g.tex(Tex::Plain).lathe(at, &[(0.62, 0.0), (0.8, 0.5), (0.86, 0.5), (0.86, 0.62), (0.74, 0.62), (0.7, 0.5), (0.0, 0.5)], 20, PEARL);
+    g.tex(Tex::Leaf).ellipsoid_res(at + Vec3::Y * 0.55, Vec3::new(0.72, 0.32, 0.72), hex(0x5fb548), 14, 7);
+    for k in 0..16 {
+        let (a, r) = (k as f32 * 2.4, 0.17 * (k as f32 + 0.3).sqrt());
+        g.tex(Tex::Plain).ellipsoid_res(at + Vec3::new(a.cos() * r, 0.88 - 0.42 * r * r, a.sin() * r), Vec3::splat(0.1 + 0.03 * dice(k)), [REEF, hex(0xffd35c), PEARL, hex(0xff9fc0)][k % 4], 7, 5);
     }
-    for (x, yaw, c) in [(0.0f32, 0.0f32, hex(0x7d1f6b)), (-14.0, 0.62, hex(0xa8265f)), (14.0, -0.62, hex(0xa8265f))] {
-        g.append(&curtain(if x == 0.0 { 17.0 } else { 15.0 }, 15.5, c), xyz(x, -1.0, if x == 0.0 { -9.5 } else { -6.6 }).with_rotation(Quat::from_rotation_y(yaw)));
+}
+
+/// Todo lo que no se mueve, en una sola malla.
+fn gala() -> Geo {
+    let mut g = Geo::new();
+    deck(&mut g);
+    // Tarima de tres pisos, con su cinta y sus bombillas.
+    for (r, y, c, trim) in [(8.6f32, -1.0f32, PEARL, SEA), (7.3, -0.67, SEA, PEARL), (6.0, -0.34, PEARL, REEF)] {
+        g.tex(Tex::Plain).cylinder(Vec3::Y * y, r, 0.33, 0.05, c);
+        g.lathe(Vec3::Y * (y + 0.2), &[(r + 0.01, 0.0), (r + 0.045, 0.03), (r + 0.045, 0.08), (r + 0.01, 0.11)], 64, trim);
+        let n = (r * 5.0) as usize;
+        for k in 0..n {
+            let a = (k as f32 + 0.5) / n as f32 * TAU;
+            if a.sin() > -0.35 {
+                g.tex(Tex::Lamp).ellipsoid_res(Vec3::new(a.cos() * (r + 0.03), y + 0.1, a.sin() * (r + 0.03)), Vec3::splat(0.06), hex(0xffe9a8), 7, 5);
+            }
+        }
     }
-    for k in 0..4 {
-        let x = k as f32 * 6.0 - 12.0;
-        string_lights(&mut g, Vec3::new(x, 10.6, -7.6), Vec3::new(x + 6.0, 10.6, -7.6), 1.5);
-        string_lights(&mut g, Vec3::new(x + 3.0, 9.0, -8.2), Vec3::new(x + 9.0, 9.0, -8.2), 1.2);
+    // Suelo de la tarima: rayos de sol que salen del podio.
+    for k in 0..32 {
+        let (a, b) = (k as f32 / 32.0 * TAU, (k + 1) as f32 / 32.0 * TAU);
+        let rim: Vec<Vec3> = (0..=3).map(|j| b + (a - b) * j as f32 / 3.0).map(|t| Vec3::new(t.cos() * 5.7, 0.006, t.sin() * 5.7)).collect();
+        g.tex(Tex::Tiles).fan(Vec3::Y * 0.006, &rim, |_| Vec3::Y, if k % 2 == 0 { hex(0xfff1d8) } else { hex(0xa9e3dc) });
     }
-    // Aro de estrellas dorado detrás de quien gana.
-    g.tex(Tex::Metal).torus_oriented(Vec3::new(0.0, 4.4, -4.6), Quat::from_rotation_x(PI / 2.0), 3.5, 0.2, GOLD_TRIM);
-    g.torus_oriented(Vec3::new(0.0, 4.4, -4.6), Quat::from_rotation_x(PI / 2.0), 3.0, 0.07, hex(0xfff0c0));
-    for k in 0..28 {
-        let a = k as f32 / 28.0 * TAU;
-        g.tex(Tex::Lamp).ellipsoid_res(Vec3::new(a.cos() * 3.5, 4.4 + a.sin() * 3.5, -4.37), Vec3::splat(0.12), if k % 2 == 0 { hex(0xfff6cf) } else { hex(0xff9ec6) }, 10, 8);
+    // Alfombra coral que baja de la tarima.
+    for (z, y, half) in [(3.9f32, 0.02f32, 2.0f32), (6.7, -0.32, 0.72), (8.0, -0.65, 0.68), (11.9, -0.98, 3.3)] {
+        g.tex(Tex::Plain).slat(Vec3::new(0.0, y - 0.012, z), Vec3::new(1.52, 0.012, half), PEARL);
+        g.tex(Tex::Velvet).slat(Vec3::new(0.0, y, z), Vec3::new(1.38, 0.016, half), REEF);
     }
-    g.append(&star(0.95, hex(0xffd84d)), xyz(0.0, 8.2, -4.5));
-    for (s, r) in [(-1.0f32, 0.55f32), (1.0, 0.55)] {
-        g.append(&star(r, hex(0xfff0b0)), xyz(s * 1.75, 7.75, -4.5).with_rotation(Quat::from_rotation_z(-s * 0.3)));
+    steps(&mut g);
+    for s in [-1.0f32, 1.0] {
+        g.append(&column(2.7, 0.36, PEARL), xyz(s * 4.6, -0.02, -1.4));
+        g.append(&trophy(), xyz(s * 4.6, 2.7, -1.4).with_scale(Vec3::splat(0.9)));
+        g.tex(Tex::Plain).lathe(Vec3::new(s * 6.3, FLOOR, -3.0), &[(0.4, 0.0), (0.4, 0.2), (0.07, 0.3), (0.05, 3.6), (0.0, 3.6)], 12, PEARL);
+        for (x, z) in [(3.4, 8.9), (7.6, 7.0), (6.6, -6.6)] { planter(&mut g, Vec3::new(s * x, FLOOR, z)); }
+    }
+    // Mástiles con banderas; de uno a otro, banderines y bombillas.
+    let masts = [(-14.6f32, 6.6f32, 6.2f32), (-8.6, -4.6, 7.6), (8.6, -4.6, 7.6), (14.6, 6.6, 6.2)].map(|(x, z, h)| Vec3::new(x, h, z));
+    for (k, top) in masts.into_iter().enumerate() {
+        g.tex(Tex::Plain).lathe(Vec3::new(top.x, FLOOR, top.z), &[(0.3, 0.0), (0.3, 0.25), (0.13, 0.4), (0.09, top.y - FLOOR), (0.0, top.y - FLOOR)], 12, PEARL);
+        g.append(&flag([SEA, REEF][k % 2], 1.7), Transform::from_translation(top));
+    }
+    for w in masts.windows(2) {
+        bunting(&mut g, w[0] - Vec3::Y * 0.15, w[1] - Vec3::Y * 0.15, 1.1);
+        string_lights(&mut g, w[0] - Vec3::Y * 0.9, w[1] - Vec3::Y * 0.9, 1.3);
     }
     g
 }
@@ -245,43 +277,25 @@ fn gala() -> Geo {
 /// Escena de podio con todos los jugadores; `order` va del primero al último y los
 /// `winners` primeros comparten la victoria, aunque no quepan en los escalones.
 pub fn spawn(kit: &mut Kit, root: Entity, session: &Session, order: &[usize], winners: usize, rig: &mut CameraRig) {
-    sky::spawn_around(kit, root, hex(0x4a2f9a), hex(0x1b1450), 1.0);
     let mesh = kit.cached("gala", gala);
     let toy = kit.mats.toy.clone();
     let mut kids = vec![kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::IDENTITY)).id()];
-
-    // Rayos de luz que giran tras el aro y focos que barren el escenario.
-    let light = light_material(kit);
-    let rays = kit.cached("rayos de gala", || {
-        let mut g = Geo::new();
-        for i in 0..16 {
-            let (a, b) = (i as f32 / 16.0 * TAU, (i as f32 + 0.5) / 16.0 * TAU);
-            let (a, b) = (Vec2::from_angle(a), Vec2::from_angle(b));
-            g.surface(1, 8, false, |u, v| (a.lerp(b, u) * v * 11.0).extend(0.0), |p, _| hex(0xffcf7a).with_alpha(0.34 * (1.0 - p.truncate().length() / 11.0).max(0.0)));
-        }
-        g
-    });
-    kids.push(kit.commands.spawn((Mesh3d(rays), MeshMaterial3d(light.clone()), Transform::from_xyz(0.0, 4.4, -5.4), Alive::Turn(0.12), NotShadowCaster)).id());
-    for (k, x) in [-8.0f32, -4.6, 4.6, 8.0].into_iter().enumerate() {
-        let c = [hex(0x8ad0ff), hex(0xff8ac0), hex(0xffd98a), hex(0xb8a0ff)][k];
-        let (can, cone) = (kit.cached_kind("foco de gala", k, || spotlight(c)), kit.cached_kind("haz de gala", k, || beam(c, 13.0, 1.7)));
-        let at = Transform::from_xyz(x, 11.4, -3.2);
-        kids.push(kit.commands.spawn((Mesh3d(can), MeshMaterial3d(toy.clone()), at)).id());
-        let base = Quat::from_rotation_z(x * 0.045) * Quat::from_rotation_x(-0.2);
-        kids.push(kit.commands.spawn((Mesh3d(cone), MeshMaterial3d(light.clone()), at.with_rotation(base), Alive::Sweep { base, phase: k as f32 * 1.9 }, NotShadowCaster)).id());
+    // Dos focos cálidos dan de frente a quien sube: de noche, y al atardecer, que el sol queda detrás.
+    for (x, when, power) in [(-5.0, island::When::Night, 3_800_000.0), (5.0, island::When::Night, 3_800_000.0), (-5.0, island::When::Dusk, 5_000_000.0), (5.0, island::When::Dusk, 5_000_000.0)] {
+        let e = fx::lamp(kit, Vec3::new(x, 5.5, 7.5), hex(0xffdcb0), power, 30.0);
+        kit.commands.entity(e).insert(island::Shown(when));
+        kids.push(e);
     }
-    // El foco de quien gana no se mueve.
-    let cone = kit.cached("haz de quien gana", || beam(hex(0xfff0c4), 11.0, 1.5));
-    kids.push(kit.commands.spawn((Mesh3d(cone), MeshMaterial3d(light), Transform::from_xyz(0.0, 13.1, 0.0), NotShadowCaster)).id());
-    for k in 0..10usize {
+    // Racimos de globos a los lados.
+    for k in 0..12usize {
         let (side, j) = (if k % 2 == 0 { -1.0 } else { 1.0 }, (k / 2) as f32);
-        let (x, y) = (side * (3.3 + 0.55 * (j * 1.7).sin().abs() + 0.42 * j), 3.6 + 0.75 * ((j * 2.3).cos() + 1.0));
-        let mesh = kit.cached_kind("globo de gala", k % 8, || balloon(PLAYER_COLORS[k % 8]));
-        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_xyz(x, y, -2.6 - 0.35 * j), Alive::Bob { y, phase: j * 1.3 + side }, NotShadowCaster)).id());
+        let (x, y) = (side * (6.3 + 0.36 * (j * 2.4).cos()), 1.5 + 0.3 * j);
+        let mesh = kit.cached_kind("globo de gala", k % 4, || balloon([REEF, PEARL, SEA, hex(0xffd35c)][k % 4]));
+        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_xyz(x, y, -3.0 + 0.36 * (j * 2.4).sin()).with_scale(Vec3::splat(0.46)), Bob { y, phase: j * 1.3 + side })).id());
     }
     // A la gala viene todo el mundo.
-    for (x, z, yaw, w) in [(-11.6f32, 1.6f32, 1.05f32, 9.0f32), (11.6, 1.6, -1.05, 9.0), (-7.0, -5.0, 0.5, 5.6), (8.2, -5.0, -0.5, 5.6)] {
-        kids.push(crowd::stand_for(kit, xyz(x, -1.0, z).with_rotation(Quat::from_rotation_y(yaw)), w, 5, Some(PRO)));
+    for (x, z, yaw, w, rows) in [(-11.6f32, 1.4f32, 1.25f32, 7.4f32, 5usize), (11.6, 1.4, -1.25, 7.4, 5), (-6.6, -9.4, 0.32, 8.0, 3), (6.6, -9.4, -0.32, 8.0, 3)] {
+        kids.push(crowd::stand_for(kit, xyz(x, FLOOR, z).with_rotation(Quat::from_rotation_y(yaw)), w, rows, Some(PRO)));
     }
     let host = kit.root(Transform::IDENTITY);
     kit.commands.entity(host).insert(Party { t: 0.0, beat: 0 });
@@ -313,13 +327,15 @@ pub fn spawn(kit: &mut Kit, root: Entity, session: &Session, order: &[usize], wi
     // La cámara llega volando, se posa en quien gana y se abre para que quepan todos. El podio
     // queda siempre a la izquierda: la tabla ocupa la derecha.
     rig.speed = 2.0;
+    // Sin nadie delante del podio, un poco más arriba: deja sitio al cartel de los ascensos.
+    let lift = if order.len() > 3 { 0.0 } else { 0.4 };
     rig.fly(
         vec![
-            (Vec3::new(-8.5, 9.5, 13.0), Vec3::new(1.0, 5.4, -3.0), 0.78),
+            (Vec3::new(-11.0, 10.5, 19.0), Vec3::new(0.0, 4.4, -6.0), 0.78),
             (Vec3::new(-3.4, 4.6, 7.0), Vec3::new(1.0, 3.5, 0.0), 0.6),
             (Vec3::new(1.2, 3.5, 5.8), Vec3::new(1.2, 3.25, 0.0), 0.5),
             (Vec3::new(1.9, 3.3, 7.6), Vec3::new(1.65, 2.9, 0.0), 0.52),
-            (Vec3::new(2.7, 3.3, 12.4), Vec3::new(2.45, 2.15, 0.0), 0.56),
+            (Vec3::new(2.7, 2.6, 12.6), Vec3::new(2.45, 2.3 + lift, 0.0), 0.56),
         ],
         3.6,
     );

@@ -296,6 +296,22 @@ fn empty_seats_play_by_themselves() {
     }
 }
 
+/// Los premios se dan en la bahía, y la revancha devuelve la isla a la sede del deporte.
+#[test]
+fn the_island_comes_back_after_the_awards() {
+    use crate::island::Ground;
+    let id = ActivityId::TenFrames;
+    let mut g = Playtest::new().coarse(FPS);
+    g.play(id, 0, 1, 1);
+    g.flail(900.0);
+    g.run(2.0);
+    assert!(g.app.world().resource::<Ground>().sport.is_none());
+    g.act(UiAction::Again);
+    g.run(0.2);
+    let ground = g.app.world().resource::<Ground>();
+    assert_eq!((ground.sport, ground.view.is_none(), g.screen()), (Some(id.sport()), true, Screen::Match));
+}
+
 /// La revancha empieza de cero y sin tutorial; desde la pausa se puede volver a ver.
 #[test]
 fn rematches_and_lessons_start_over() {
