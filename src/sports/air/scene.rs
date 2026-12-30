@@ -102,21 +102,30 @@ fn isle(g: &mut Geo, at: Vec3, s: f32) {
     };
     part(g, Tex::Sand, 0.0, &[(13.0, -0.6), (12.0, 0.25), (9.5, 0.5), (0.0, 0.6)], hex(0xf3dfae));
     part(g, Tex::Grass, 0.0, &[(10.2, 0.3), (9.4, 1.0), (6.5, 1.9), (3.5, 2.8), (0.0, 3.0)], hex(0x7cc568));
-    part(g, Tex::Rock, 2.0, &[(5.2, 0.0), (3.6, 2.2), (2.2, 5.0), (1.5, 6.1), (1.15, 6.1), (0.8, 5.3), (0.0, 5.1)], hex(0xb59a86));
+    part(g, Tex::Rock, 2.0, &[(5.2, 0.0), (3.6, 2.2), (2.2, 5.0), (1.5, 6.1), (1.15, 6.1), (0.8, 5.3), (0.0, 5.1)], hex(0xa89d9a));
     g.tex(Tex::Lamp).ellipsoid(at + Vec3::Y * 7.15 * s, Vec3::new(0.85, 0.12, 0.85) * s, hex(0xff8a3c));
-    for k in 0..26 {
+}
+
+/// La maqueta entera, con su bosque.
+fn isle_with_woods(kit: &mut Kit, kids: &mut Vec<Entity>, at: Vec3, s: f32) {
+    let mut g = Geo::new();
+    isle(&mut g, at, s);
+    kids.push(kit.toy(g, Transform::IDENTITY));
+    let toy = kit.mats.toy.clone();
+    for k in 0..34 {
         let a = k as f32 * 2.4;
-        let r = (5.6 + 3.2 * dice(k)) * s;
-        let p = at + Vec3::new(a.cos() * r, (2.5 - r / s * 0.19) * s, a.sin() * r);
-        g.tex(Tex::Leaf).ellipsoid_res(p, Vec3::splat((0.55 + 0.35 * dice(k + 30)) * s), if k % 3 == 0 { hex(0x4fa45a) } else { hex(0x63b85e) }, 10, 7);
+        let r = 5.7 + 3.3 * dice(k);
+        // La ladera baja casi recta desde el volcán hasta la arena.
+        let p = at + Vec3::new(a.cos() * r, 3.85 - r * 0.306, a.sin() * r) * s;
+        let mesh = kit.cached_kind("árbol de maqueta", k % 3, || props::tree([hex(0x4fa45a), hex(0x63b85e), hex(0x3f9654)][k % 3], k as f32));
+        let to = Transform::from_translation(p).with_rotation(Quat::from_rotation_y(a)).with_scale(Vec3::splat((0.8 + 0.4 * dice(k + 30)) * s));
+        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), to)).id());
     }
 }
 
 pub fn tour_poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     sea(kit, kids);
-    let mut g = Geo::new();
-    isle(&mut g, Vec3::new(9.0, -14.0, -30.0), 1.7);
-    kids.push(kit.toy(g, Transform::IDENTITY));
+    isle_with_woods(kit, kids, Vec3::new(9.0, -14.0, -30.0), 1.7);
     plane(kit, 6, CORAL, Transform::from_xyz(-0.6, -0.2, 0.0).with_rotation(turned(0.75, 0.10, -0.38)), kids);
     // Globo con interrogante de los rincones.
     kids.push(kit.toy(balloon(GOLD), put(4.9, 0.2, -5.5, 0.0, 1.0)));
@@ -151,7 +160,7 @@ pub fn duel_poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
         let d = Vec3::new(a.cos(), a.sin(), 0.25 * (a * 3.0).sin());
         g.tex(Tex::Lamp).capsule(Vec3::new(2.0, 0.2, 0.6) + d * 0.35, Vec3::new(2.0, 0.2, 0.6) + d * (0.62 + 0.2 * dice(k)), 0.05, 0.015, if k % 2 == 0 { CORAL } else { Color::WHITE });
     }
-    isle(&mut g, Vec3::new(-16.0, -14.0, -46.0), 1.6);
+    isle_with_woods(kit, kids, Vec3::new(-16.0, -14.0, -46.0), 1.6);
     kids.push(kit.toy(g, Transform::IDENTITY));
     for (k, (x, y, z)) in [(-9.0f32, 4.6f32, -20.0f32), (9.5, -2.0, -22.0)].into_iter().enumerate() {
         kids.push(kit.toy(props::cloud(k + 1), put(x, y, z, 0.0, 1.6)));
@@ -161,9 +170,7 @@ pub fn duel_poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
 
 pub fn jump_poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     sea(kit, kids);
-    let mut g = Geo::new();
-    isle(&mut g, Vec3::new(2.0, -15.0, -17.0), 1.15);
-    kids.push(kit.toy(g, Transform::IDENTITY));
+    isle_with_woods(kit, kids, Vec3::new(2.0, -15.0, -17.0), 1.15);
     // Tres en corro, cayendo.
     for k in 0..3 {
         let a = k as f32 / 3.0 * std::f32::consts::TAU + 0.5;
@@ -176,7 +183,7 @@ pub fn jump_poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
         kids.push(e);
     }
     let look = gear::Look::plain(PLAYER_COLORS[4]);
-    let e = kit.avatar_playing(&crate::booth::cast(8), put(-4.4, 0.4, -6.5, 0.5, 1.0), Anim::Canopy, 0.2);
+    let e = kit.avatar_playing(&crate::booth::cast(8), put(-7.6, -9.0, -13.0, 0.5, 1.0), Anim::Canopy, 0.2);
     gear::wear(kit, e, Gear::Canopy, look);
     kids.push(e);
     for (k, (x, y, z)) in [(-9.0f32, -3.0f32, -14.0f32), (8.5, 1.2, -16.0)].into_iter().enumerate() {

@@ -317,13 +317,13 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
     match e {
         Event::Leap if human => {
             sfx_with(&mut kit.commands, Sfx::Whoosh, 1.0, 0.7);
-            fx::pop_on(kit, st.bodies[i].avatar, 2.5, "¡Salta!", 44.0, GOLD, 1.0);
+            fx::pop_on(kit, st.bodies[i].avatar, 3.1, "¡Salta!", 44.0, GOLD, 1.0);
         }
         Event::Hoop(k) => {
             fx::burst(kit, st.jump.hoops[k], GOLD, if cams.on() { 8 } else { 16 }, 0.4, 14.0);
             if human {
                 sfx(&mut kit.commands, Sfx::Gate);
-                fx::pop_on(kit, st.bodies[i].avatar, 2.5, &format!("¡Aro! +{HOOP_POINTS}"), 38.0, GOLD, 1.0);
+                fx::pop_on(kit, st.bodies[i].avatar, 3.1, &format!("¡Aro! +{HOOP_POINTS}"), 38.0, GOLD, 1.0);
                 court.buzz(i, Haptic::Good);
             }
         }
@@ -339,11 +339,11 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if group > 0 {
                 st.pose = POSE;
                 sfx_with(&mut kit.commands, Sfx::Good, 0.9, 1.0);
-                fx::pop_on(kit, st.bodies[i].avatar, 2.5, &format!("¡Foto de {group}! +{points}"), 40.0, GOLD, POSE);
+                fx::pop_on(kit, st.bodies[i].avatar, 3.1, &format!("¡Foto de {group}! +{points}"), 40.0, GOLD, POSE);
                 court.buzz(i, Haptic::Good);
             } else {
                 sfx_with(&mut kit.commands, Sfx::Bad, 0.5, 1.0);
-                fx::pop_on(kit, st.bodies[i].avatar, 2.5, "Fuera de la foto", 28.0, CORAL, 1.2);
+                fx::pop_on(kit, st.bodies[i].avatar, 3.1, "Fuera de la foto", 28.0, CORAL, 1.2);
             }
         }
         Event::Open { points } => {
@@ -356,7 +356,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 cams.rig(i).shake += 0.35;
                 court.buzz(i, Haptic::Hit);
                 let text = if points > 0 { format!("¡Abierto! +{points}") } else { "¡Se abre solo!".into() };
-                fx::pop_on(kit, st.bodies[i].avatar, 2.7, &text, 38.0, TEAL, 1.4);
+                fx::pop_on(kit, st.bodies[i].avatar, 3.2, &text, 38.0, TEAL, 1.4);
             }
         }
         Event::Flare => {
@@ -373,7 +373,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 sfx(&mut kit.commands, if wet { Sfx::Splash } else if points >= 30 { Sfx::Fanfare } else { Sfx::Bonk });
                 court.buzz(i, Haptic::Hit);
                 let text = if wet { "¡Al agua!".to_string() } else if far <= BANDS[0].0 { format!("¡En el centro! +{points}") } else if points > 0 { format!("A {} m: +{points}", decimal(far, 1)) } else { format!("A {} m de la diana", far.round() as u32) };
-                fx::pop_on(kit, st.bodies[i].avatar, 2.7, &text, 42.0, if points > 0 { GOLD } else { CORAL }, 2.4);
+                fx::pop_on(kit, st.bodies[i].avatar, 3.2, &text, 42.0, if points > 0 { GOLD } else { CORAL }, 2.4);
                 if points >= 45 {
                     fx::hooray(kit, pos + Vec3::Y);
                 }

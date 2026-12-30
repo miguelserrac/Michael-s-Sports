@@ -127,7 +127,7 @@ impl Fighter {
     /// Dónde le toca ir al globo `k`: en abanico tras la cola, sin tapar la vista a quien vuela.
     fn place(&self, k: usize) -> Vec3 {
         let q = self.plane.rotation();
-        self.tail() + q * Vec3::new([0.0, 1.75, -1.75, 3.3, -3.3][k], [1.9, 1.15, 1.15, 0.3, 0.3][k], [-2.3, -2.0, -2.0, -1.5, -1.5][k])
+        self.tail() + q * Vec3::new([0.0, 2.0, -2.0, 3.6, -3.6][k], [-1.5, 1.1, 1.1, 0.0, 0.0][k], [-1.8, -2.0, -2.0, -1.5, -1.5][k])
     }
 
     fn dress(&mut self) {
