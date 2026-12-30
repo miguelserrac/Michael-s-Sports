@@ -269,7 +269,7 @@ fn fly(time: Res<Time>, mut spray: ResMut<Spray>, mut blobs: Query<(&mut Blob, &
         at.translation += b.velocity * dt;
         let k = (b.t / b.life).min(1.0);
         // Sale pequeña, se abre en bruma y se deshace.
-        at.scale = Vec3::splat(b.size * 0.72 * (0.4 + 1.1 * k) * (1.0 - k * k)).max(Vec3::splat(1e-3));
+        at.scale = Vec3::splat(b.size * 0.52 * (0.4 + 1.1 * k) * (1.0 - k * k)).max(Vec3::splat(1e-3));
         seen.set_if_neq(Visibility::Inherited);
     }
 }

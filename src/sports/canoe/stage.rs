@@ -211,7 +211,7 @@ fn float(st: &Stage, court: &Court, props: &mut Props, dt: f32) {
             at.scale = Vec3::splat(1e-3);
             continue;
         };
-        let to = c.gates[k].at + Vec3::Y * (3.1 + 0.25 * (t * 4.5).sin().abs());
+        let to = c.gates[k].at + Vec3::Y * (3.1 + 1.4 * g.0 as f32 + 0.25 * (t * 4.5).sin().abs());
         let fresh = at.scale.x < 0.1;
         at.translation = if fresh { to } else { at.translation.lerp(to, 1.0 - (-7.0 * dt).exp()) };
         let d = st.run.riders[g.0].boat.pos - to;

@@ -235,7 +235,7 @@ fn float(st: &Stage, court: &Court, ground: &Ground, props: &mut Props, dt: f32,
             at.scale = Vec3::splat(1e-3);
             continue;
         };
-        let to = scene::over(c, &c.buoys[k]) + Vec3::Y * (2.6 + 0.35 * (now * 4.5).sin().abs());
+        let to = scene::over(c, &c.buoys[k]) + Vec3::Y * (2.6 + 1.9 * g.0 as f32 + 0.35 * (now * 4.5).sin().abs());
         let fresh = to.distance(at.translation) > 90.0 || at.scale.x < 0.1;
         at.translation = if fresh { to } else { at.translation.lerp(to, 1.0 - (-9.0 * dt).exp()) };
         // De cara a quien la sigue, y más grande de lejos.

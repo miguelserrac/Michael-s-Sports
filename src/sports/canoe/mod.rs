@@ -53,7 +53,7 @@ pub static SPORT: SportDef = SportDef {
                 },
             ],
             mark: Mark { name: "Tiempo", unit: "s", digits: 1, lower: true },
-            solo: [110.0, 88.0, 70.0],
+            solo: [115.0, 92.0, 79.0],
             badges: [
                 Badge { title: "Como el agua", text: "Baja de 80 segundos.", test: Test::Mark(80.0) },
                 Badge { title: "Sin un rasguño", text: "Termina sin tocar una sola roca.", test: Test::Stat("no_hits", 1.0) },

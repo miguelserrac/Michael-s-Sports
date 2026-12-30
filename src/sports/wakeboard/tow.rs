@@ -13,6 +13,9 @@ const RAMPS: [(f32, f32); 5] = [(0.12, 6.3), (0.33, -6.3), (0.52, 6.3), (0.72, -
 /// Ancho, alto y largo de una rampa.
 pub const KICKER: Vec3 = Vec3::new(2.8, 1.25, 4.6);
 
+/// Catamaranes con público, apartados de la vuelta.
+pub const DECKS: [(f32, f32); 3] = [(-20.0, -50.0), (22.0, -108.0), (-82.0, -178.0)];
+
 const LOOP: [(f32, f32); 12] = [
     (0.0, -35.0), (4.0, -75.0), (0.0, -115.0), (-15.0, -160.0), (-50.0, -195.0), (-98.0, -198.0),
     (-135.0, -165.0), (-146.0, -115.0), (-135.0, -62.0), (-105.0, -20.0), (-62.0, 0.0), (-22.0, -2.0),
@@ -103,6 +106,7 @@ mod tests {
         solid.push((venue(Sport::Fencing).at, 15.0));
         // Las gradas flotantes de las motos.
         solid.extend([(27.0, 88.0), (-26.0, 92.0)].map(|(x, z)| (Vec3::new(x, 0.0, z), 8.0)));
+        solid.extend(DECKS.map(|(x, z)| (home + Vec3::new(x, 0.0, z), 6.0)));
         for s in 0..len as usize {
             let p = tow.curve.at(s as f32).pos + home;
             assert!(p.xz().distance(c.xz()) < r - 11.0, "{s} m: {}", p.xz().distance(c.xz()));

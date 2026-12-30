@@ -134,6 +134,8 @@ fn rocks() -> Vec<(Vec3, f32)> {
         .collect();
     v.push((from_island(crate::island::venue(crate::catalog::Sport::Fencing).at).with_y(0.0), 15.0));
     v.extend(STANDS.map(|(x, z)| (Vec3::new(x, 0.0, z), 8.0)));
+    // Los catamaranes con el público del wakeboard, en metros de la isla.
+    v.extend([(-20.0, 250.0), (22.0, 192.0), (-82.0, 122.0)].map(|(x, z)| (from_island(Vec3::new(x, 0.0, z)), 5.0)));
     debug_assert!(v.iter().filter(|p| p.0.distance(c) < r).count() > 4);
     v
 }

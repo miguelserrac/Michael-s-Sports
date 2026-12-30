@@ -156,7 +156,7 @@ pub fn ridges(kit: &mut Kit) -> Entity {
         let foam = ((k + lace - 0.74) / 0.14).clamp(0.0, 1.0);
         // Entre las dos crestas, el agua que ha batido la hélice.
         let churn = ((1.0 - (p.x / 1.3).powi(2)).max(0.0) * (0.75 + 2.0 * lace) * (1.0 + p.z / 30.0).max(0.0)).clamp(0.0, 1.0);
-        mix(mix(hex(0x2c8fbe), hex(0x3cc4cf), k.clamp(0.0, 1.0)), hex(0xf4fdff), foam.max(churn))
+        mix(mix(hex(0x1d6cae), hex(0x35b8cd), k.clamp(0.0, 1.0)), hex(0xf4fdff), foam.max(churn))
     });
     let spots = g.points().iter().map(|p| Vec2::new(p.x, -p.z)).collect();
     let mut mesh = g.build();
@@ -189,6 +189,47 @@ pub fn flow(ridges: &Query<(&Ridges, &Mesh3d)>, meshes: &mut Assets<Mesh>, tow: 
     }
 }
 
+/// Catamarán con gradas, toldo y banderas; el público mira hacia +Z.
+fn deck() -> Geo {
+    let mut g = Geo::new();
+    for x in [-3.4f32, 3.4] {
+        // Los dos cascos, afilados por las dos puntas.
+        g.tex(Tex::Plain).surface(24, 14, true, |u, v| {
+            let (a, z) = (u * TAU, v * 2.0 - 1.0);
+            let r = (1.0 - z.powi(4)).max(0.0).sqrt();
+            Vec3::new(x + a.sin() * 0.62 * r, 0.10 - a.cos() * 0.48 * r + 0.25 * z.powi(4), z * 4.6)
+        }, |p, _| if p.y > 0.22 { PINK } else { Color::WHITE });
+    }
+    for k in 0..9 {
+        g.tex(Tex::Wood).slat(Vec3::new((k as f32 - 4.0) * 1.06, 0.62, -0.2), Vec3::new(0.50, 0.06, 3.3), if k % 2 == 0 { hex(0xd2a878) } else { hex(0xc3966a) });
+    }
+    for s in [-1.0f32, 1.0] {
+        for (z, h) in [(-3.2, 4.4), (2.9, 3.7)] {
+            g.tex(Tex::Metal).capsule(Vec3::new(s * 4.6, 0.6, z), Vec3::new(s * 4.6, h, z), 0.06, 0.05, CREAM);
+        }
+        g.tex(Tex::Dusk).ball(Vec3::new(s * 4.6, 3.85, 2.9), 0.15, hex(0xffd98a));
+    }
+    let sail = |u: f32, v: f32| Vec3::new((u - 0.5) * 9.4, 4.45 - 0.75 * v - 0.30 * (v * PI).sin() + 0.25 * (u * PI).sin(), -3.3 + v * 6.3);
+    g.tex(Tex::Stripes).surface(24, 8, false, sail, |_, _| hex(0xffe3ee));
+    g.surface(24, 8, false, |u, v| sail(1.0 - u, v) - Vec3::Y * 0.04, |_, _| hex(0xe9cdd8));
+    bunting(&mut g, Vec3::new(-4.6, 3.6, 2.95), Vec3::new(4.6, 3.6, 2.95), 0.4);
+    g
+}
+
+/// Lo que se queda siempre en la bahía: el público flotante.
+pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    // Cada uno mira al trozo de vuelta que tiene más cerca.
+    let turns = [Vec3::new(0.0, 0.0, -50.0), Vec3::new(0.0, 0.0, -108.0), Vec3::new(-75.0, 0.0, -197.0)];
+    for ((x, z), to) in super::tow::DECKS.into_iter().zip(turns) {
+        let d = to - Vec3::new(x, 0.0, z);
+        let at = Transform::from_xyz(x, 0.0, z).with_rotation(Quat::from_rotation_y(d.x.atan2(d.z)));
+        let mesh = kit.cached("catamarán", deck);
+        let toy = kit.mats.toy.clone();
+        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy), at)).id());
+        kids.push(crate::play::crowd::stand(kit, at * Transform::from_xyz(0.0, 0.68, 1.4), 8.0, 3));
+    }
+}
+
 /// Lancha con quien la lleva y quien anima desde popa.
 pub fn crew(kit: &mut Kit, at: Transform) -> Entity {
     let mesh = kit.cached("lancha", boat);
@@ -216,22 +257,29 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     let look = gear::Look::plain(PINK);
     let at = Transform::from_xyz(-0.35, 1.15, 0.0).with_rotation(Quat::from_rotation_y(-0.35) * Quat::from_rotation_x(-0.30));
     let e = kit.avatar_playing(&crate::booth::cast(4), at, Anim::Board, 0.4);
-    let handle = equip(kit, e, look);
+    gear::suit_up(kit, e, Sport::Wakeboard, look);
+    gear::wear(kit, e, gear::Piece::Wakeboard, look);
+    gear::hold(kit, e, gear::LEFT, gear::Piece::TowHandle, look);
     kit.commands.queue(move |world: &mut World| {
         if let Some(mut a) = world.get_mut::<crate::avatar::AvatarAnim>(e) {
             a.scrub(crate::avatar::Action::Trick(0), 0.47);
             a.look = Some(Target::World(Vec3::new(1.5, 1.6, 6.0)));
         }
     });
-    let boat = kit.toy(boat(), put(5.4, 0.0, -7.2, 1.95, 1.0));
-    kids.extend([e, boat, gear::cord(kit, (boat, TOWER), (handle, Vec3::ZERO), 0.25, CREAM)]);
+    let hull = kit.toy(boat(), put(5.4, 0.0, -7.2, 1.95, 1.0));
+    kids.extend([e, hull]);
     let mut g = Geo::new();
+    // El cabo, de la mano a la torre, con algo de comba.
+    let rope = |t: f32| Vec3::new(0.32, 2.17, 0.2).lerp(Vec3::new(4.89, 2.35, -7.0), t) - Vec3::Y * 1.6 * t * (1.0 - t);
+    for k in 0..24 {
+        g.tex(Tex::Plain).capsule(rope(k as f32 / 24.0), rope((k + 1) as f32 / 24.0), 0.022, 0.022, hex(0xffe08a));
+    }
     g.tex(Tex::Plain).surface(80, 30, false, |u, v| {
         let (x, z) = ((u * 2.0 - 1.0) * 9.0, 1.6 - v * 3.2);
         Vec3::new(x, 0.62 * (-((z + 0.1) / 0.75).powi(2)).exp() * (1.0 - (x / 9.0).powi(4)) - 0.08, z - 0.4)
     }, |p, _| {
         let k = (p.y + 0.05) / 0.62 + 0.10 * (p.x * 3.1).sin() + 0.06 * (p.x * 7.3).sin();
-        mix(mix(hex(0x2c8fbe), hex(0x3cc4cf), k.clamp(0.0, 1.0)), hex(0xf4fdff), ((k - 0.80) / 0.12).clamp(0.0, 1.0))
+        mix(mix(hex(0x1d6cae), hex(0x35b8cd), k.clamp(0.0, 1.0)), hex(0xf4fdff), ((k - 0.80) / 0.12).clamp(0.0, 1.0))
     });
     for k in 0..240 {
         // Abanico de gotas que deja la tabla al despegar.

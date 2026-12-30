@@ -8,7 +8,7 @@ use super::physics::{Drive, Jolt, STEP, Sea, Ski, TANK};
 use crate::play::race::{Pass, Race, bump, draft};
 
 /// Segundos que cuesta saltarse una boya en el eslalon.
-pub const FINE: f32 = 3.0;
+pub const FINE: f32 = 2.0;
 /// Racha a partir de la cual ya no se corre más.
 pub const FULL: u32 = 12;
 /// Lo que se espera al resto desde que llega el primero, y tope de la partida.
@@ -118,7 +118,8 @@ impl Run {
         let r = &self.riders[i];
         let mut k = 1.0 + 0.012 * r.combo.min(FULL) as f32;
         if rule.drive.is_none() {
-            k *= 0.50 + 0.50 * rule.skill;
+            // En los eslálones las personas se dejan algún segundo en las boyas; la CPU, casi nunca.
+            k *= if self.course.race { 0.50 + 0.46 * rule.skill } else { 0.42 + 0.50 * rule.skill };
             k *= self.race.leash(i, people);
         }
         if self.course.race {

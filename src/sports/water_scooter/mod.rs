@@ -58,7 +58,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "A toda mecha", text: "Baja de 75 segundos.", test: Test::Mark(75.0) },
                 Badge { title: "Ni una boya", text: "Termina sin saltarte ninguna boya.", test: Test::Stat("clean", 1.0) },
                 Badge { title: "Olas amigas", text: "Da diez saltos en una carrera.", test: Test::Stat("jumps", 10.0) },
-                Badge { title: "Mar de fondo", text: "Recorre 50 kilómetros en total.", test: Test::Total("metres", 50000.0) },
+                Badge { title: "Mar de fondo", text: "Recorre 20 kilómetros en total.", test: Test::Total("metres", 20000.0) },
                 Badge { title: "Sal en la cara", text: "Gana a Vera Salitre.", test: Test::Champion },
             ],
             ready: true,

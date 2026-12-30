@@ -124,7 +124,7 @@ fn crest() -> Geo {
         let ragged = 0.10 * (p.x * 2.3).sin() + 0.07 * (p.x * 5.1 + 1.0 + p.z).sin() + 0.05 * (p.x * 9.7 - p.z * 2.0).sin();
         let drip = if p.z < 0.0 { 0.16 * (p.x * 3.7).sin().max(0.0) } else { 0.0 };
         let foam = ((k + ragged + drip - 0.84) / 0.10).clamp(0.0, 1.0);
-        mix(mix(hex(0x2c8fbe), hex(0x3cc4cf), k), hex(0xf4fdff), foam)
+        mix(mix(hex(0x1d6cae), hex(0x35b8cd), k), hex(0xf4fdff), foam)
     });
     g
 }

@@ -489,10 +489,10 @@ fn camera(st: &Stage, cams: &mut Cameras) {
             let (at, dir) = st.tow.board(r.x);
             let p = at + (dir * SPEED + right(dir) * r.vx * 0.7) * lead;
             // Baja y pegada tras la tabla; en el aire se queda abajo, mirando hacia arriba.
-            let back = if part == Part::Bow { 5.2 - 9.4 * (st.t / 1.2).min(1.0) } else { 5.6 };
+            let back = if part == Part::Bow { 5.2 - 9.4 * (st.t / 1.2).min(1.0) } else { 5.9 };
             let side = if part == Part::Bow { 2.6 } else { -r.x * 0.16 };
             let eye = p - dir * back + right(dir) * side + Vec3::Y * (1.65 + 0.25 * r.y);
-            let look = if part == Part::Bow { p + Vec3::Y * 1.1 } else { p + dir * 5.0 - right(dir) * r.x * 0.22 + Vec3::Y * (1.15 + 0.72 * r.y) };
+            let look = if part == Part::Bow { p + Vec3::Y * 1.1 } else { p + dir * 5.0 - right(dir) * r.x * 0.22 + Vec3::Y * (0.45 + 0.72 * r.y) };
             rig.aim(eye, look, if part == Part::Bow { 0.72 } else { 0.98 + 0.04 * r.y });
         }
     }
