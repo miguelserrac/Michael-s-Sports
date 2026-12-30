@@ -256,7 +256,7 @@ fn pad(i: usize, side: &Side, court: &mut Court) {
     let pad = || Pad::new(Gesture::Paddle);
     match l.phase {
         Phase::Over => court.watch(i, "¡Hecho!", format!("{} puntos. Mira cómo acaba.", l.points)),
-        Phase::Coming if l.countdown().is_some() => court.pad(i, "¡Tu bola!", "Golpea al cerrarse el aro.", true, pad().hint(advice(&l.shot))),
+        Phase::Coming if l.countdown().is_some() => court.pad(i, "¡Tu bola!", "Golpea al cerrarse el aro.", true, pad().hint(advice(court, i, &l.shot))),
         _ => court.pad(i, "Atento", "Ya viene otra bola.", true, pad().hint("Pronto cruza; tarde, al otro lado.")),
     }
 }

@@ -162,7 +162,7 @@ impl Craft for DiscGolf {
     }
 
     fn words(&self, _tool: usize) -> Words {
-        Words { text: "Gesto plano y suelta", grip: "Coger el disco", hint: "Inclina para curvarlo" }
+        Words { text: "Lanza hacia la cesta", grip: "Coger el disco", hint: "" }
     }
 
     fn delay(&self, _tool: usize) -> f32 {

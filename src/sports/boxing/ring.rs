@@ -432,9 +432,9 @@ fn pads(f: &Fight, court: &mut Court) {
                     Move::Wind { .. } => ("¡Ojo!", "Esquiva o cúbrete."),
                     Move::Open(_) => ("¡Ahora!", "Está al descubierto."),
                     _ if foe.cover => ("Se cubre", "Golpea abajo, al cuerpo."),
-                    _ => ("¡Golpea!", "Inclínate para esquivar."),
+                    _ => ("¡Golpea!", court.say(i, "Inclínate para esquivar.", "Cúbrete y desliza para esquivar.")),
                 };
-                court.pad(i, title, text, true, pad("Inclinado, golpeas al cuerpo.", m.stamina));
+                court.pad(i, title, text, true, pad(court.say(i, "Inclinado, golpeas al cuerpo.", "Mientras esquivas, golpeas al cuerpo."), m.stamina));
             }
             Stage::Greet(_) | Stage::Rise(_) => court.pad(i, "En guardia", "Ya casi.", false, pad("Mantén para cubrirte.", m.stamina)),
             Stage::Rest(_) => court.watch(i, "Descanso", "Recuperas aire y algo de vida."),
