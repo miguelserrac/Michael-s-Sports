@@ -524,6 +524,7 @@ mod tests {
         let sample = |t: f64, turn: f64| [t, 0.0, 0.0, (turn / 2.0).sin(), (turn / 2.0).cos(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let looks = |app: &App| app.world().resource::<Trackers>().0[0].blade().to_euler(EulerRot::YXZ).0;
         let _a = hello(1, 5);
+        app.update();
         msg(&tx, 1, ClientMsg::Motion { s: vec![sample(1.0, 1.0), sample(1.2, 1.0)] });
         msg(&tx, 1, ClientMsg::Center);
         app.update();

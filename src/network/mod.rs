@@ -93,7 +93,11 @@ impl Plugin for NetworkPlugin {
     fn build(&self, app: &mut App) {
         let (tx, rx) = crossbeam_channel::unbounded();
         let lan = lan();
-        let (port, secure_port, lock) = match server::start(DEFAULT_PORT, SECURE_PORT, &lan, self.0.as_deref(), tx) {
+        let ports = (DEFAULT_PORT, SECURE_PORT);
+        // `PORT=27878`: para reabrir el juego en el mismo sitio aunque el de siempre esté ocupado.
+        #[cfg(test)]
+        let ports = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).map_or(ports, |p: u16| (p, p + 1));
+        let (port, secure_port, lock) = match server::start(ports.0, ports.1, &lan, self.0.as_deref(), tx) {
             Ok(p) => {
                 info!("Servidor de mandos en los puertos {} (HTTP) y {:?} (HTTPS)", p.http, p.https);
                 (Some(p.http), p.https, p.lock)
