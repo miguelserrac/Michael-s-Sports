@@ -86,11 +86,11 @@ pub fn make_room(lobby: Res<Lobby>, screen: Res<State<Screen>>, mut q: Query<(&O
 }
 
 /// Durante un turno solo sale el nombre de quien juega: los de quienes esperan, juntos, se amontonan.
-/// Con `who` a nada, los de todos.
+/// Con `who` a nada, los de todos; a solas, ninguno.
 pub fn name_only(labels: &mut Query<&mut WorldLabel>, avatars: &[Entity], who: Option<usize>) {
     for mut l in labels {
         let Some(k) = l.follow.and_then(|e| avatars.iter().position(|a| *a == e)) else { continue };
-        let reach = if who.is_none_or(|w| w == k) { f32::MAX } else { 0.0 };
+        let reach = if avatars.len() > 1 && who.is_none_or(|w| w == k) { f32::MAX } else { 0.0 };
         if l.reach != reach {
             l.reach = reach;
         }

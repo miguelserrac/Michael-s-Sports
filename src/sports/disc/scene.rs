@@ -212,7 +212,7 @@ pub fn shine(kit: &mut Kit, disc: Entity, color: Color) {
     let c = lighten(color, 0.35);
     let kind = u32::from_le_bytes(c.to_srgba().to_u8_array()) as usize;
     let mesh = kit.cached_kind("disco de luz", kind, || {
-        let r = DISC;
+        let r = gear::DISC_R + 0.002;
         let mut g = Geo::new();
         g.tex(Tex::Plain).torus(Vec3::Y * 0.004, r, 0.017, Color::WHITE);
         g.lathe(Vec3::Y * 0.004, &[(r * 0.98, 0.0), (r * 0.80, 0.022), (0.0, 0.028)], 36, c);
@@ -222,9 +222,6 @@ pub fn shine(kit: &mut Kit, disc: Entity, color: Color) {
     let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(glow), Transform::IDENTITY, NotShadowCaster, island::Shown(island::When::Night))).id();
     kit.commands.entity(disc).add_child(e);
 }
-
-/// Radio del disco de `gear`.
-const DISC: f32 = 0.137;
 
 /// Guirnalda de bombillas de colores que cuelga entre `posts`. Solo sale de noche.
 pub fn garland(kit: &mut Kit, posts: &[Vec3]) -> Entity {

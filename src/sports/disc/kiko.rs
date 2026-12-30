@@ -281,6 +281,12 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
         }
         Step::Fly => fly(&mut kit, &mut court, r, &mut w, &mut actors),
         Step::Show(wait) => {
+            // La cámara baja con Kiko, y lo deja por debajo del rótulo.
+            if let Ok((t, _)) = hound.get(r.kiko) {
+                let eye = w.rig.eye;
+                w.rig.speed = 3.0;
+                w.rig.aim(eye, t.translation + Vec3::Y * 1.0, 0.72);
+            }
             if r.t > wait {
                 if r.now + 1 == r.discs && r.who + 1 == n {
                     finale(&mut kit, &mut court, r, &mut w, &mut actors);
