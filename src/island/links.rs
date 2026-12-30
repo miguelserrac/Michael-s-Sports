@@ -95,6 +95,15 @@ const WATER: [(usize, f32, f32, [f32; 2]); 6] = [
     (17, 72.0, 1.0, [6.0, 15.0]),
 ];
 
+/// ¿Está en el pasillo por el que se mira y se tira desde alguna salida?
+pub(super) fn view(p: Vec2) -> bool {
+    lies().iter().any(|l| {
+        let d = (l.axis[1] - l.axis[0]).normalize();
+        let q = p - l.axis[0];
+        (-9.0..60.0).contains(&q.dot(d)) && q.perp_dot(d).abs() < 8.0
+    })
+}
+
 /// Centro y semiejes de cada estanque, sin su altura.
 pub(super) fn basins() -> Vec<(Vec2, Vec2)> {
     let lies = lies();

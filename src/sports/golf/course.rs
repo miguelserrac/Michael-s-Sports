@@ -10,6 +10,12 @@ use crate::island::{self, trunks};
 /// Metros a los lados de la calle desde los que se está fuera de límites.
 pub const EDGE: f32 = 42.0;
 
+/// Cómo se llama cada hoyo.
+pub const NAMES: [&str; 18] = [
+    "El Saludo", "La Pasarela", "El Balcón", "La Siesta", "El Codo", "Los Bancales", "La Espuela", "El Pañuelo", "La Bajada",
+    "El Peldaño", "El Tobogán", "La Escalera", "El Espejo", "El Vigía", "La Cuesta Alegre", "La Curva del Agua", "El Remanso", "El Último Baño",
+];
+
 /// Un hoyo listo para jugar.
 pub struct Field {
     /// Número de hoyo, desde 0.

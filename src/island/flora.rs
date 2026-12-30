@@ -115,6 +115,8 @@ fn sow() -> Vec<Plant> {
             }
         }
     };
+    // Delante de cada salida no crece nada que tape la vista.
+    let view = |p: Vec2| super::links::view(p);
     // Bosque: pinos en lo alto y al norte, frondosos abajo.
     grid(8.0, 1, Box::new(|p| {
         let y = height(p.x, p.y);
@@ -144,6 +146,7 @@ fn sow() -> Vec<Plant> {
         let n = normal(p.x, p.y).y;
         let odds = 0.10 + 0.34 * relief::smooth(0.0, 0.5, noise(p, 30.0, 41));
         if dice(p, 25) > odds || n < 0.72 || soil(p.x, p.y).sand > 0.35 || verge(p) < 2.4 || !free(p, 1.0) { return }
+        if view(p) { return }
         put(Kind::Bush, p, 4, 2.6 + 2.2 * dice(p, 26), 0.04);
     }));
     // Flores y hierba alta, a corros.
@@ -163,6 +166,7 @@ fn sow() -> Vec<Plant> {
         let brave = if y < 1.2 && p.distance(relief::BAY) > 260.0 { 0.16 } else { 0.0 };
         let ash = relief::smooth(90.0, 120.0, y) * 0.35;
         if dice(p, 75) > (0.02 + 0.34 * steep + brave + ash) || verge(p) < 3.2 || !free(p, 1.6) { return }
+        if view(p) { return }
         let big = dice(p, 76).powi(3);
         put(Kind::Rock, p, 4, 1.6 + 5.4 * big, 0.12);
     }));

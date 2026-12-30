@@ -1,9 +1,15 @@
 //! Golf.
 
 pub mod ai;
+pub mod chart;
 pub mod course;
+pub mod craft;
 pub mod physics;
+pub mod round;
 pub mod rules;
+pub mod scene;
+#[cfg(test)]
+mod trial;
 
 use bevy::prelude::*;
 
@@ -13,6 +19,10 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::play;
+use crate::progress::Progress;
+use crate::state::{Screen, Session};
+use crate::ui::scenery::CameraRig;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Golf,
@@ -58,7 +68,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Caminante", text: "Juega 100 hoyos en total.", test: Test::Total("holes", 100.0) },
                 Badge { title: "Más alto que Elsa", text: "Gana a Elsa Eagle.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {
@@ -71,10 +81,24 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    play::install(app, ActivityId::Golf, setup, round::play);
+    app.add_systems(Update, (scene::tend, scene::flow, chart::draw).run_if(in_state(Screen::Match)));
+}
+
+/// Tramo del campo por el que se empieza: al azar, salvo en las pruebas.
+pub fn first() -> usize {
+    if cfg!(test) { std::env::var("HOLE").ok().and_then(|h| h.parse().ok()).unwrap_or(0) } else { rand::random::<u16>() as usize }
+}
+
+fn setup(mut kit: Kit, session: Res<Session>, game: Res<play::Match>, progress: Res<Progress>, mut rig: ResMut<CameraRig>) {
+    round::start(&mut kit, &session, &game, &progress, &mut rig, &craft::Golf, first());
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
 fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {

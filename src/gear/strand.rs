@@ -131,6 +131,11 @@ pub fn trail(kit: &mut Kit, e: Entity, at: Vec3, look: Look) -> Entity {
         Skin::Pro => (mix(look.color, Color::WHITE, 0.30).with_alpha(0.36), 0.026, 0.22),
         Skin::Legend => (hex(0xffd873).with_alpha(0.50), 0.032, 0.30),
     };
+    trail_like(kit, e, at, c, thick, life)
+}
+
+/// Lo mismo eligiendo color (con su transparencia), grosor en metros y segundos que dura.
+pub fn trail_like(kit: &mut Kit, e: Entity, at: Vec3, c: Color, thick: f32, life: f32) -> Entity {
     let mesh = kit.meshes.add(tube_mesh(TRAIL));
     let paint = kit.material("estela", c, |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
     kit.commands
