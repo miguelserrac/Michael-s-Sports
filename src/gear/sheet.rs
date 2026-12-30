@@ -16,7 +16,7 @@ fn look(i: usize) -> Look {
 }
 
 /// Con qué sale cada movimiento en las tiras: lo que lleva en la mano y lo puesto.
-pub fn dressed(kit: &mut Kit, e: Entity, i: usize, anim: Anim, action: Option<Action>) -> Vec<Entity> {
+pub fn dressed(kit: &mut Kit, e: Entity, i: usize, anim: Anim, action: Option<Action>) {
     use Piece::*;
     let l = look(i);
     let hold = |kit: &mut Kit, hand: usize, p: Piece| { super::hold(kit, e, hand, p, l); };
@@ -26,38 +26,35 @@ pub fn dressed(kit: &mut Kit, e: Entity, i: usize, anim: Anim, action: Option<Ac
         (_, Some(Action::Forehand | Action::Backhand | Action::Volley(_) | Action::Serve | Action::Smash)) | (Anim::TennisReady, _) => hold(kit, RIGHT, Racket),
         (_, Some(Action::Loose)) => { hold(kit, LEFT, Bow); wear(kit, e, Quiver, l); }
         (_, Some(Action::Cut(_) | Action::Stagger | Action::Topple)) => hold(kit, RIGHT, Sword),
-        (_, Some(Action::GolfSwing)) => { hold(kit, RIGHT, [Driver, Iron, Wedge][i % 3]); return vec![golf_ball(kit, e, false)]; }
-        (_, Some(Action::Putt)) => { hold(kit, RIGHT, Putter); return vec![golf_ball(kit, e, true)]; }
+        (_, Some(Action::GolfSwing)) => { hold(kit, RIGHT, [Driver, Iron, Wedge][i % 3]); golf_ball(kit, e, false); }
+        (_, Some(Action::Putt)) => { hold(kit, RIGHT, Putter); golf_ball(kit, e, true); }
         (_, Some(Action::DiscThrow)) => if i <= 4 { hold(kit, RIGHT, Disc) },
         (_, Some(Action::JumpShot | Action::Pass)) => if i <= 4 { hold(kit, RIGHT, Basketball) },
         (_, Some(Action::BatSwing)) => { hold(kit, RIGHT, Bat); wear(kit, e, BattingHelmet, l); }
         (_, Some(Action::Pitch)) => { hold(kit, LEFT, Mitt); if i <= 4 { hold(kit, RIGHT, Baseball) } }
         (_, Some(Action::Throw | Action::Scoop | Action::Catch)) => hold(kit, LEFT, Mitt),
         (_, Some(Action::Jab(_) | Action::Hook(_) | Action::Uppercut(_) | Action::Dodge(_) | Action::Duck | Action::Hurt(_) | Action::Knockdown | Action::GetUp)) | (Anim::BoxGuard, _) => suit_up(kit, e, Sport::Boxing, l),
-        (_, Some(Action::Paddle(_))) | (Anim::Canoe, _) => { hold(kit, RIGHT, Oar); suit_up(kit, e, Sport::Canoe, l); return vec![ride(kit, e, Canoe, l)]; }
+        (_, Some(Action::Paddle(_))) | (Anim::Canoe, _) => { hold(kit, RIGHT, Oar); suit_up(kit, e, Sport::Canoe, l); ride(kit, e, Canoe, l); }
         (_, Some(Action::BoardJump | Action::Trick(_) | Action::Wipeout)) | (Anim::Board, _) => { hold(kit, RIGHT, TowHandle); wear(kit, e, Wakeboard, l); wear(kit, e, LifeVest, l); }
-        (Anim::WaterScooter, _) => { wear(kit, e, LifeVest, l); return vec![ride(kit, e, Scooter, l)]; }
+        (Anim::WaterScooter, _) => { wear(kit, e, LifeVest, l); ride(kit, e, Scooter, l); }
         (Anim::Bike | Anim::BikeStand, _) => {
             wear(kit, e, BikeHelmet, l);
             let b = ride(kit, e, Bike, l);
             fit_bike(kit, b, e);
-            return vec![b];
         }
         (Anim::Freefall, _) | (_, Some(Action::Flare)) => { wear(kit, e, Backpack, l); wear(kit, e, JumpHelmet, l); }
         (Anim::Canopy, _) => { wear(kit, e, Backpack, l); wear(kit, e, JumpHelmet, l); wear(kit, e, Canopy, l); }
-        (Anim::Pilot, _) => { wear(kit, e, JumpHelmet, l); return vec![ride(kit, e, Plane, l)]; }
+        (Anim::Pilot, _) => { wear(kit, e, JumpHelmet, l); ride(kit, e, Plane, l); }
         _ => {}
     }
-    vec![]
 }
 
-fn golf_ball(kit: &mut Kit, e: Entity, putt: bool) -> Entity {
+fn golf_ball(kit: &mut Kit, e: Entity, putt: bool) {
     let b = spawn(kit, Piece::GolfBall, Look::plain(PLAYER_COLORS[0]), Transform::IDENTITY);
     kit.commands.queue(move |w: &mut World| {
         let s = w.get::<AvatarParts>(e).unwrap().scale;
         w.entity_mut(b).insert((Transform::from_translation(crate::avatar::stances::golf_ball(putt) * s), ChildOf(e)));
     });
-    b
 }
 
 /// Vehículo en el mismo sitio que su piloto. Las bielas, donde las lleva la postura.

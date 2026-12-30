@@ -208,7 +208,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (tutorial::flow, advance).chain().before(MatchSet::Play),
+                (tutorial::flow, advance, rest_pads).chain().before(MatchSet::Play),
                 (court::centering, results::flow, phones).chain().after(MatchSet::Play),
             )
                 .run_if(in_state(Screen::Match)),
@@ -309,6 +309,19 @@ pub fn must_center(i: usize, game: &Match, session: &Session, seats: &Seats, tra
     !game.centered[i] && !session.automatic(seats, i) && trackers.live(i)
 }
 
+/// El deporte pone el mando en cada fotograma: el que deje de poner se apaga solo, sin que tenga que
+/// acordarse de quitarlo mientras rueda la bola o durante una repetición.
+fn rest_pads(game: Res<Match>, mut views: ResMut<PhoneViews>) {
+    if game.phase != Phase::Play {
+        return;
+    }
+    for v in views.0.iter_mut().flatten() {
+        if let PhoneView::Pad { enabled, .. } = v {
+            *enabled = false;
+        }
+    }
+}
+
 /// Vistas de los móviles fuera del juego en sí: tutorial, centrar y resultados.
 fn phones(game: Res<Match>, session: Res<Session>, seats: Res<Seats>, trackers: Res<Trackers>, mut views: ResMut<PhoneViews>) {
     let host = host(&seats);
@@ -377,5 +390,20 @@ mod tests {
         assert!(m.reports[0].stats.is_empty());
         assert_eq!(m.reports[1].stats["strikes"], 9.0, "lo que dice la actividad manda");
         assert_eq!(m.phase, Phase::Results);
+    }
+
+    #[test]
+    fn a_pad_nobody_renews_goes_to_sleep() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        let pad = || Some(PhoneView::Pad { title: "¡Te toca!".into(), text: String::new(), enabled: true, pad: Pad::new(crate::motion::Gesture::Bowl) });
+        let awake = |w: &World| matches!(w.resource::<PhoneViews>().0[0], Some(PhoneView::Pad { enabled: true, .. }));
+        for (phase, on) in [(Phase::Countdown, true), (Phase::Play, false)] {
+            w.insert_resource(Match { phase, ..Match::new(ActivityId::TenFrames, 0) });
+            w.init_resource::<PhoneViews>();
+            w.resource_mut::<PhoneViews>().0[0] = pad();
+            w.run_system_once(rest_pads).unwrap();
+            assert_eq!(awake(&w), on, "{phase:?}");
+        }
     }
 }
