@@ -16,15 +16,17 @@ pub struct WorldLabel {
     pub follow: Option<Entity>,
     /// Con la pantalla dividida, vista en la que sale. Sin decirlo, en la de la cámara más cercana.
     pub view: Option<usize>,
+    /// Metros a partir de los que se esconde: en una carrera, los nombres de lejos solo estorban.
+    pub far: f32,
 }
 
 impl WorldLabel {
     pub fn point(at: Vec3) -> Self {
-        Self { at, follow: None, view: None }
+        Self { at, follow: None, view: None, far: f32::INFINITY }
     }
 
     pub fn over(e: Entity, height: f32) -> Self {
-        Self { at: Vec3::Y * height, follow: Some(e), view: None }
+        Self { at: Vec3::Y * height, follow: Some(e), view: None, far: f32::INFINITY }
     }
 }
 
@@ -108,7 +110,7 @@ pub fn place_labels(
             .and_then(|(_, c, t)| c.world_to_viewport(t, point).ok().filter(|p| c.logical_viewport_rect().is_none_or(|r| cams.len() == 1 || r.contains(*p))));
         let shown = match seen {
             // En el primer fotograma aún no hay tamaño con que centrar.
-            Some(p) if size.size().x > 0.0 => {
+            Some(p) if size.size().x > 0.0 && cams.iter().any(|(k, _, t)| l.view.is_none_or(|v| v == k.unwrap_or(0)) && t.translation().distance(point) < l.far) => {
                 let half = size.size() * size.inverse_scale_factor() / 2.0;
                 let mut p = p / scale.0 - half - if nested { margin } else { Vec2::ZERO };
                 let off = if nested { Vec2::ZERO } else { margin };
@@ -118,9 +120,9 @@ pub fn place_labels(
                 }
                 (node.left, node.top) = (px(p.x), px(p.y));
                 if l.follow.is_some() && half.y * 2.0 < NAME_HEIGHT {
-                    who.push((e, p.y));
+                    who.push((e, p.y, if p.x + half.x * 2.0 - off.x > CORNER.x { off.y + CORNER.y - half.y } else { f32::MIN }));
                     // El contorno y la sombra ocupan más que la letra: se dejan solapar un poco.
-                    let r = Rect::from_corners(p + half * Vec2::new(0.06, 0.24), p + half * Vec2::new(1.94, 1.76));
+                    let r = Rect::from_corners(p + half * Vec2::new(0.02, 0.13), p + half * Vec2::new(1.98, 1.87));
                     names.push((r, lifts.get(&e).is_some_and(|l| *l > 4.0)));
                 }
                 true
@@ -132,12 +134,16 @@ pub fn place_labels(
     }
     let ease = 1.0 - (-12.0 * time.delta_secs()).exp();
     let before = std::mem::take(&mut *lifts);
-    for (&(e, top), goal) in who.iter().zip(stack(&names)) {
+    for (&(e, top, roof), goal) in who.iter().zip(stack(&names)) {
         // Uno nuevo sale ya colocado; los demás se deslizan.
         let lift = before.get(&e).map_or(goal, |&l| l + (goal - l) * ease);
         lifts.insert(e, lift);
-        if let Ok((_, _, mut node, ..)) = labels.get_mut(e) {
+        if let Ok((_, _, mut node, _, mut vis, _)) = labels.get_mut(e) {
             node.top = px(top - lift);
+            // Levantado hasta los botones de la esquina ya no cabe: mejor sin él.
+            if top - lift < roof - 1.0 {
+                vis.set_if_neq(Visibility::Hidden);
+            }
         }
     }
 }

@@ -226,7 +226,8 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
         kids.push(kit.toy(duck(n == 0), put(x, 0.0, z, -1.2, 0.62)));
     }
     let mut g = Geo::new();
-    for k in 0..200 {
+    let mut spray = vec![];
+    for k in 0..300 {
         // Salpicadura de la pala y bigotes de proa.
         let t = dice(k);
         let (o, d) = match k % 4 {
@@ -236,9 +237,10 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
         };
         let p = at * (o + d * t * 0.9) - Vec3::Y * 0.5 * t * t + (Vec3::new(dice(k + 291), dice(k + 582), dice(k + 873)) - 0.5) * 0.55 * t;
         if p.y > 0.02 {
-            g.tex(Tex::Plain).ball(p, 0.012 + 0.032 * dice(k + 324) * (1.0 - 0.6 * t), if k % 5 == 0 { hex(0xbdeef6) } else { Color::WHITE });
+            spray.push((p, 0.008 + 0.028 * dice(k + 324).powi(2) * (1.0 - 0.6 * t)));
         }
     }
+    kids.push(crate::play::wake::still(kit, &spray));
     hills(&mut g, Tex::Grass, -0.3, -24.0, hex(0x63b86a));
     hills(&mut g, Tex::Grass, 1.5, -40.0, hex(0x86c98a));
     kids.push(kit.toy(g, Transform::IDENTITY));

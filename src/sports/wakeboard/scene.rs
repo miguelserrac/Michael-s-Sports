@@ -156,7 +156,7 @@ pub fn ridges(kit: &mut Kit) -> Entity {
         let foam = ((k + lace - 0.74) / 0.14).clamp(0.0, 1.0);
         // Entre las dos crestas, el agua que ha batido la hélice.
         let churn = ((1.0 - (p.x / 1.3).powi(2)).max(0.0) * (0.75 + 2.0 * lace) * (1.0 + p.z / 30.0).max(0.0)).clamp(0.0, 1.0);
-        mix(mix(hex(0x1d6cae), hex(0x35b8cd), k.clamp(0.0, 1.0)), hex(0xf4fdff), foam.max(churn))
+        mix(mix(hex(0x33699c), hex(0x48b2c6), k.clamp(0.0, 1.0)), hex(0xf4fdff), foam.max(churn))
     });
     let spots = g.points().iter().map(|p| Vec2::new(p.x, -p.z)).collect();
     let mut mesh = g.build();
@@ -279,14 +279,16 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
         Vec3::new(x, 0.62 * (-((z + 0.1) / 0.75).powi(2)).exp() * (1.0 - (x / 9.0).powi(4)) - 0.08, z - 0.4)
     }, |p, _| {
         let k = (p.y + 0.05) / 0.62 + 0.10 * (p.x * 3.1).sin() + 0.06 * (p.x * 7.3).sin();
-        mix(mix(hex(0x1d6cae), hex(0x35b8cd), k.clamp(0.0, 1.0)), hex(0xf4fdff), ((k - 0.80) / 0.12).clamp(0.0, 1.0))
+        mix(mix(hex(0x33699c), hex(0x48b2c6), k.clamp(0.0, 1.0)), hex(0xf4fdff), ((k - 0.80) / 0.12).clamp(0.0, 1.0))
     });
-    for k in 0..240 {
+    let mut spray = vec![];
+    for k in 0..340 {
         // Abanico de gotas que deja la tabla al despegar.
         let (t, way) = (dice(k), [Vec3::new(-1.6, 1.5, 0.4), Vec3::new(-2.6, 0.8, 0.0), Vec3::new(-0.7, 0.9, 0.7)][k % 3]);
         let p = Vec3::new(-0.7, 0.45, -0.1) + way * t * 1.15 - Vec3::Y * 0.8 * t * t + (Vec3::new(dice(k + 291), dice(k + 582), dice(k + 873)) - 0.5) * 1.2 * t;
-        if p.y > 0.1 { g.ball(p, 0.018 + 0.058 * dice(k + 142) * (1.0 - 0.6 * t), if k % 4 == 0 { hex(0xbdeef6) } else { Color::WHITE }); }
+        if p.y > 0.1 { spray.push((p, 0.012 + 0.042 * dice(k + 142).powi(2) * (1.0 - 0.6 * t))) }
     }
+    kids.push(crate::play::wake::still(kit, &spray));
     hills(&mut g, Tex::Grass, -0.4, -46.0, hex(0x6fbf73));
     kids.push(kit.toy(g, Transform::IDENTITY));
     for (k, (x, y)) in [(-12.0f32, 9.0f32), (2.0, 11.0), (15.0, 8.0)].into_iter().enumerate() {

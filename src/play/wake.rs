@@ -233,14 +233,32 @@ impl Spray {
     }
 }
 
-/// Prepara `n` gotas para la escena.
-pub fn pool(kit: &mut Kit, n: usize) {
-    // Con las normales casi hacia arriba no tienen lado oscuro: son espuma, no canicas.
+/// Gota de radio 1. Con las normales casi hacia arriba no tiene lado oscuro: es espuma, no una canica.
+fn bead() -> Mesh {
     let mut ball = Sphere::new(1.0).mesh().ico(2).unwrap();
     if let Some(VertexAttributeValues::Float32x3(normals)) = ball.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
         normals.iter_mut().for_each(|n| *n = (Vec3::from(*n) * 0.3 + Vec3::Y).normalize().into());
     }
-    let (mesh, paint) = (kit.meshes.add(ball), kit.paint(crate::geo::hex(0xfafeff), false));
+    ball
+}
+
+fn dew(kit: &mut Kit) -> Handle<StandardMaterial> {
+    kit.material("gotas", Color::srgba(0.97, 1.0, 1.0, 0.68), |c| StandardMaterial { base_color: c, alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.4, reflectance: 0.4, ..default() })
+}
+
+/// Rociada quieta para una maqueta: el sitio y el radio de cada gota. Translúcida y sin sombra.
+pub fn still(kit: &mut Kit, drops: &[(Vec3, f32)]) -> Entity {
+    let one = bead();
+    let mut beads = drops.iter().map(|(at, r)| one.clone().transformed_by(Transform::from_translation(*at).with_scale(Vec3::splat(*r))));
+    let mut all = beads.next().unwrap_or(bead());
+    beads.for_each(|b| { all.merge(&b).ok(); });
+    let (mesh, paint) = (kit.meshes.add(all), dew(kit));
+    kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), Transform::IDENTITY, NotShadowCaster)).id()
+}
+
+/// Prepara `n` gotas para la escena.
+pub fn pool(kit: &mut Kit, n: usize) {
+    let (mesh, paint) = (kit.meshes.add(bead()), dew(kit));
     let pool = (0..n)
         .map(|_| {
             let e = kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::ZERO), Visibility::Hidden, NotShadowCaster, Blob { velocity: Vec3::ZERO, size: 0.0, t: 1.0, life: 0.0 })).id();

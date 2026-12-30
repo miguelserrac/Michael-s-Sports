@@ -92,6 +92,22 @@ pub fn name_in_views(kit: &mut Kit, e: Entity, i: usize, session: &Session, heig
     (0..views).for_each(|k| name_in(kit, e, i, session, height, Some(k)));
 }
 
+/// Nombres de una carrera: el de los demás en la vista de cada persona, nunca el propio, y sin los
+/// de lejos. Sin personas, los de todos.
+pub fn name_rivals(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, people: &[usize]) {
+    const FAR: f32 = 32.0;
+    let views: Vec<Option<usize>> = match people {
+        [] => vec![None],
+        [one] => if *one == i { vec![] } else { vec![None] },
+        _ => people.iter().enumerate().filter(|(_, p)| **p != i).map(|(k, _)| Some(k)).collect(),
+    };
+    for view in views {
+        let label = WorldLabel { view, far: FAR, ..WorldLabel::over(e, height) };
+        let t = tag(&mut kit.commands, label, session.name(i), 20.0, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
+        kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
+    }
+}
+
 fn name_in(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, view: Option<usize>) {
     // Con mucha gente, los nombres largos encogen para no pisarse.
     let size = if session.len() > 5 { (150.0 / session.name(i).chars().count().max(1) as f32).clamp(14.0, 20.0) } else { 20.0 };

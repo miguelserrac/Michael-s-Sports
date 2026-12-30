@@ -59,6 +59,8 @@ pub struct Stage {
     turbo: Vec<bool>,
     /// Plano de la tele y lo que le queda.
     chase: (usize, f32),
+    /// A quién sigue la tele cuando no juega ninguna persona.
+    star: usize,
 }
 
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, mut cams: Cameras) {
@@ -79,7 +81,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::suit_up(&mut kit, avatar, Sport::WaterScooter, look);
         kit.adopt(ski, &[avatar]);
         kit.commands.entity(ski).insert(Recorded);
-        if views > 0 { fx::name_in_views(&mut kit, ski, i, &session, 2.35, views) } else { fx::name_over(&mut kit, ski, i, &session, 2.35) }
+        fx::name_rivals(&mut kit, ski, i, &session, 2.35, &people);
         let wake = wake::spawn(&mut kit, Shape { wide: 0.5, spread: 1.05, life: 5.2, ..default() });
         kids.push(ski);
         crafts.push(Craft { ski, avatar, wake, heading: at.dir(), swim: None, roll: 0.0, pitch: 0.0, tilted: false, drip: 0.0 });
@@ -95,7 +97,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         let (eye, look, fov) = behind(s.pos, s.dir(), 0.0, false);
         cams.rig(*i).cut_to(eye, look, fov);
     }
-    kit.commands.insert_resource(Stage { run, crafts, map, split: people, end: None, turbo: vec![false; n], chase: (0, 0.0) });
+    kit.commands.insert_resource(Stage { run, crafts, map, split: people, end: None, turbo: vec![false; n], chase: (0, 0.0), star: 0 });
 }
 
 /// Cámara de persecución: baja, y más lejos cuanto más corre.
@@ -164,7 +166,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         cams.main.cut = true;
         let win = st.run.race.order()[0];
         celebrate(&mut kit, st, &mut riders, win);
-        ["mapa", "vuelta", "puesto", "turbo", "racha"].iter().for_each(|k| court.hud.drop(k));
+        ["seguido", "mapa", "vuelta", "puesto", "turbo", "racha"].iter().for_each(|k| court.hud.drop(k));
         w.crowd.cheer(1.0);
         w.gaze.wave();
     } else if st.end.is_none() {
@@ -467,6 +469,7 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
             st.chase = (st.chase.0 + 1, 6.5);
         }
         let i = if st.chase.0.is_multiple_of(3) { st.run.race.order()[1.min(st.crafts.len() - 1)] } else { win };
+        st.star = i;
         let (pos, ski) = (st.run.pose(i).0, &st.run.riders[i].ski);
         let f = ski.vel.with_y(0.0).normalize_or(ski.dir());
         let c = &mut st.crafts[i];
@@ -495,11 +498,12 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         return;
     }
     let at: Vec<Vec3> = run.riders.iter().map(|r| r.ski.pos).collect();
-    let owner = [run.race.order()[0]];
+    let owner = [st.star];
     let views = if people.is_empty() { &owner[..] } else { people };
     if people.is_empty() {
-        // Sin personas se enseña a quien va primero, que va cambiando.
-        ["mapa", "vuelta", "puesto", "turbo"].iter().for_each(|k| court.hud.drop(k));
+        // Sin personas se enseña a quien sigue la cámara, con su nombre: va cambiando.
+        ["seguido", "mapa", "vuelta", "puesto", "turbo"].iter().for_each(|k| court.hud.drop(k));
+        court.hud.pin("seguido", 0, None, Corner::TopLeft, Piece::Turn { player: st.star, text: "En cámara".into() });
     }
     let marks = |i: usize| run.course.buoys.iter().enumerate().map(|(k, b)| (b.at.xz(), run.target(i) == Some(k))).collect();
     run.race.board(&mut court.hud, views, &st.map, &at, &marks);
@@ -510,7 +514,7 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         let label = if ski.boost > 0.0 { "¡Turbo en marcha!".into() } else if full { format!("Turbos listos: {}", ski.tank as u32) } else { "Turbo".to_string() };
         // Redondeado: solo se vuelve a dibujar cuando se nota.
         let value = (ski.tank / TANK * 30.0).round() / 30.0;
-        court.hud.pin("turbo", i, own, if own.is_some() { Corner::Bottom } else { Corner::TopLeft }, Piece::Bar(Gauge { label, value, color: if full { GOLD } else { TEAL }, sweet: None }));
+        court.hud.pin("turbo", i, own, Corner::TopLeft, Piece::Bar(Gauge { label, value, color: if full { GOLD } else { TEAL }, sweet: None }));
     }
     match views {
         [i] if run.riders[*i].combo > 1 => court.hud.pin("racha", 0, None, Corner::Top, Piece::Combo { n: run.riders[*i].combo, text: "boyas".into() }),

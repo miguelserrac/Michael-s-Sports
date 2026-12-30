@@ -58,6 +58,8 @@ pub struct Stage {
     end: Option<f32>,
     /// Plano de la tele y lo que le queda.
     chase: (usize, f32),
+    /// A quién sigue la tele cuando no juega ninguna persona.
+    star: usize,
 }
 
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, mut cams: Cameras) {
@@ -79,7 +81,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::hold(&mut kit, avatar, gear::RIGHT, Gear::Oar, look);
         kit.adopt(boat, &[avatar]);
         kit.commands.entity(boat).insert(Recorded);
-        if views > 0 { fx::name_in_views(&mut kit, boat, i, &session, 1.75, views) } else { fx::name_over(&mut kit, boat, i, &session, 1.75) }
+        fx::name_rivals(&mut kit, boat, i, &session, 1.75, &people);
         let wake = wake::spawn(&mut kit, Shape { wide: 0.26, spread: 0.50, life: 3.4, core: 0.45, arms: 0.7, gap: 0.7 });
         kids.push(boat);
         crafts.push(Craft { boat, avatar, wake, heading: at.dir(), roll: Vec2::ZERO, dip: None, drip: 0.0, quacks: 0 });
@@ -96,13 +98,13 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         let (eye, look, fov) = behind(b.pos, b.dir(), 0.0);
         cams.rig(*i).cut_to(eye, look, fov);
     }
-    kit.commands.insert_resource(Stage { run, crafts, map, split: people, end: None, chase: (0, 0.0) });
+    kit.commands.insert_resource(Stage { run, crafts, map, split: people, end: None, chase: (0, 0.0), star: 0 });
 }
 
-/// Cámara de persecución, baja y cerca del agua.
+/// Cámara de persecución, por encima de quien venga pegado detrás.
 fn behind(pos: Vec3, dir: Vec3, speed: f32) -> (Vec3, Vec3, f32) {
     let v = (speed / 8.0).min(1.3);
-    (pos - dir * (4.3 + 0.8 * v) + Vec3::Y * (2.15 + 0.2 * v), pos + dir * (5.0 + 2.0 * v) + Vec3::Y * 0.45, 0.88 + 0.12 * v)
+    (pos - dir * (4.4 + 0.7 * v) + Vec3::Y * (3.25 + 0.2 * v), pos + dir * (4.6 + 2.0 * v) + Vec3::Y * 0.2, 0.88 + 0.12 * v)
 }
 
 /// Lo que rodea a la partida.
@@ -161,7 +163,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         cams.main.cut = true;
         let win = st.run.race.order()[0];
         celebrate(&mut kit, st, &mut riders, win);
-        ["mapa", "vuelta", "puesto", "ritmo"].iter().for_each(|k| court.hud.drop(k));
+        ["seguido", "mapa", "vuelta", "puesto", "ritmo"].iter().for_each(|k| court.hud.drop(k));
         w.crowd.cheer(1.0);
         w.gaze.wave();
     } else if st.end.is_none() {
@@ -344,7 +346,7 @@ fn draw(kit: &mut Kit, st: &mut Stage, i: usize, dt: f32, w: &mut Around, riders
             // La hoja entra aquí, y el agua sale hacia atrás.
             let x = if *side == Side::Left { 0.62 } else { -0.62 };
             let blade = (at * Vec3::new(x, 0.0, 0.42)).with_y(pos.y + 0.05);
-            w.spray.fan((4.0 + 9.0 * *push * shown) as usize, blade, -f * 1.4 + Vec3::Y * (1.3 + 1.2 * *push) + r.boat.vel * 0.5, 0.8, 0.055, 0.5);
+            w.spray.fan((4.0 + 9.0 * *push * shown) as usize, blade, -f * 1.4 + Vec3::Y * (1.3 + 1.2 * *push) + r.boat.vel * 0.5, 0.9, 0.095, 0.55);
             if human { fx::drops(kit, blade, Vec3::Y, 0.06) }
             c.dip = None;
         }
@@ -413,6 +415,7 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
             st.chase = (st.chase.0 + 1, 6.5);
         }
         let i = if st.chase.0.is_multiple_of(3) { st.run.race.order()[1.min(st.crafts.len() - 1)] } else { win };
+        st.star = i;
         let pos = st.run.pose(i).0;
         let vel = st.run.riders[i].boat.vel;
         let river = st.run.course.track.at(st.run.race.runners[i].done + 3.0).dir.with_y(0.0).normalize_or(Vec3::Z);
@@ -467,11 +470,12 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         return;
     }
     let at: Vec<Vec3> = run.riders.iter().map(|r| r.boat.pos).collect();
-    let owner = [run.race.order()[0]];
+    let owner = [st.star];
     let views = if people.is_empty() { &owner[..] } else { people };
     if people.is_empty() {
-        // Sin personas se enseña a quien va primero, que va cambiando.
-        ["mapa", "vuelta", "puesto", "ritmo"].iter().for_each(|k| court.hud.drop(k));
+        // Sin personas se enseña a quien sigue la cámara, con su nombre: va cambiando.
+        ["seguido", "mapa", "vuelta", "puesto", "ritmo"].iter().for_each(|k| court.hud.drop(k));
+        court.hud.pin("seguido", 0, None, Corner::TopLeft, Piece::Turn { player: st.star, text: "En cámara".into() });
     }
     let marks = |i: usize| run.course.gates.iter().enumerate().map(|(k, g)| (g.at.xz(), run.target(i) == Some(k))).collect();
     run.race.board(&mut court.hud, views, &st.map, &at, &marks);
@@ -479,7 +483,7 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         let own = (views.len() > 1).then_some(i);
         let flow = run.riders[i].boat.flow;
         // Redondeado: solo se vuelve a dibujar cuando se nota.
-        court.hud.pin("ritmo", i, own, if own.is_some() { Corner::Bottom } else { Corner::TopLeft }, Piece::Bar(Gauge { label: if flow > 0.8 { "¡Buen ritmo!" } else { "Ritmo" }.into(), value: (flow * 24.0).round() / 24.0, color: if flow > 0.8 { GOLD } else { TEAL }, sweet: None }));
+        court.hud.pin("ritmo", i, own, Corner::TopLeft, Piece::Bar(Gauge { label: if flow > 0.8 { "¡Buen ritmo!" } else { "Ritmo" }.into(), value: (flow * 24.0).round() / 24.0, color: if flow > 0.8 { GOLD } else { TEAL }, sweet: None }));
     }
     court.hud.hint = match people {
         [i] if run.race.runners[*i].done < 25.0 && run.race.clock < 9.0 => "Un lado y luego el otro, sin prisa.".into(),

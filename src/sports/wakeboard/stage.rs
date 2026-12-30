@@ -513,13 +513,14 @@ fn board(court: &mut Court, st: &Stage) {
         court.hud.subtitle.clear();
         return;
     }
-    court.hud.clock = format!("{}", (st.span - st.t).max(0.0).ceil() as u32);
+    let left = (st.span - st.t).max(0.0).ceil() as u32;
+    court.hud.clock = if left == 1 { "Queda 1 s".into() } else { format!("Quedan {left} s") };
     // A quién hay que ganar.
     let top = (0..i).max_by_key(|k| st.riders[*k].score);
     court.hud.subtitle = match top {
         Some(k) if st.riders[k].score >= r.score => format!("A batir: {} de {}", st.riders[k].score, court.session.name(k)),
         Some(_) => "¡En cabeza!".into(),
-        None => "Tu pasada".into(),
+        None => String::new(),
     };
     if r.combo > 1 {
         court.hud.pin("racha", 0, None, Corner::TopRight, Piece::Combo { n: r.combo, text: format!("puntos por {}", crate::play::decimal(multiplier(r.combo), 1)) });
