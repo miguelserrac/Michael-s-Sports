@@ -493,12 +493,28 @@ idles!(idle_1 0, idle_2 1, idle_3 2, idle_4 3);
 fn idle(part: usize) {
     for id in ActivityId::ALL.into_iter().filter(|a| a.spec().ready && wanted(a.spec().slug)).skip(part).step_by(4) {
         let mut g = Playtest::new().coarse(FPS);
-        let people = id.spec().humans.min(2);
+        let people = id.spec().humans;
         g.play(id, 0, people, people.max(id.spec().players.0));
         sit(&mut g, people);
         let from = g.seconds;
-        g.until(2400.0, id.spec().slug, |g| g.phase() == Phase::Results);
-        println!("{:>16}: {:.0} s", id.spec().slug, g.seconds - from);
+        g.until(900.0 + 500.0 * people as f32, id.spec().slug, |g| g.phase() == Phase::Results);
+        println!("{:>16}: {:.0} s con {people}", id.spec().slug, g.seconds - from);
+    }
+}
+
+/// Lo mismo en los retos: quien se va a por agua no deja la tele parada.
+#[test]
+#[ignore = "todos los retos con quien juega quieto: tarda"]
+fn idle_drills() {
+    let mut g = Playtest::new().coarse(FPS);
+    for d in Drill::ALL.into_iter().filter(|d| d.info().ready && wanted(d.info().slug)) {
+        g.act(UiAction::PickDrill(d));
+        sit(&mut g, 1);
+        g.act(UiAction::Begin);
+        let from = g.seconds;
+        g.until(600.0, d.info().slug, |g| g.phase() == Phase::Results);
+        println!("{:>16}: {:.0} s", d.info().slug, g.seconds - from);
+        g.act(UiAction::ExitToMenu);
     }
 }
 
