@@ -45,7 +45,7 @@ pub fn plugin(app: &mut App) {
                 c.set_relative_speed(s.base);
             }
         })
-        .add_systems(Update, (expire, bits));
+        .add_systems(Update, (expire, lift, bits));
     #[cfg(test)]
     app.add_systems(Update, rehearse);
 }
@@ -146,7 +146,17 @@ pub fn shout(commands: &mut Commands, text: &str, color: Color, seconds: f32) {
         p.spawn((centered(at(0.0, 190.0, 1280.0, 200.0)), Spring::from(0.35)))
             .with_children(|p| stroked(p, text, Stroke::hero(if text.chars().count() > 12 { 76.0 } else { 128.0 }, color)));
     });
-    commands.entity(e).insert((Ttl(seconds), SceneRoot));
+    commands.entity(e).insert((Ttl(seconds), Shout, SceneRoot));
+}
+
+/// Rótulo en grande.
+#[derive(Component)]
+struct Shout;
+
+/// En una repetición sube: en medio va justo lo que se repite.
+fn lift(replay: Res<super::replay::Replay>, mut q: Query<&mut Node, With<Shout>>) {
+    let top = if replay.active() { percent(-20.0) } else { px(0.0) };
+    q.iter_mut().filter(|n| n.top != top && (replay.active() || n.top != Val::Auto)).for_each(|mut n| n.top = top);
 }
 
 fn expire(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Ttl)>) {

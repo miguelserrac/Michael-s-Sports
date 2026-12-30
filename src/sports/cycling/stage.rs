@@ -412,10 +412,10 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
     for i in people.iter().copied() {
         let (eye, look, fov) = behind(&st.run, i, lead(st.run.riders[i].legs.speed));
         let (done, side) = st.run.at(i);
-        let tail = (0..st.run.riders.len()).filter(|k| *k != i).any(|k| { let (d, s) = st.run.at(k); (1.4..6.4).contains(&(done - d)) && (s - side).abs() < 1.1 });
+        let tail = (0..st.run.riders.len()).filter(|k| *k != i).any(|k| { let (d, s) = st.run.at(k); (0.6..6.4).contains(&(done - d)) && (s - side).abs() < 1.5 });
         let hop = &mut st.racers[i].hop;
         *hop += (f32::from(tail) - *hop) * (1.0 - (-3.0 * dt).exp());
-        let eye = eye + Vec3::Y * 1.35 * *hop;
+        let eye = eye + Vec3::Y * 1.95 * *hop;
         let rig = cams.rig(i);
         rig.speed = CHASE;
         rig.aim(eye, look, fov);
