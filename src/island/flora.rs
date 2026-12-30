@@ -330,8 +330,8 @@ fn far_model(kind: Kind, look: usize) -> Geo {
         _ => {
             let c = [hex(0x5fb03f), hex(0x7cc04a), hex(0x4a9a48), hex(0x93c552)][look % 4];
             g.tex(Tex::Bark).surface(4, 1, true, |u, v| { let a = u * TAU; Vec3::new(a.cos() * 0.09, v * 0.9 - 0.1, -a.sin() * 0.09) }, |_, _| hex(0x9a7350));
-            puff(&mut g, 7, Vec3::new(0.0, 1.06, 0.0), Vec3::new(0.62, 0.36, 0.60), c, f);
-            puff(&mut g, 6, Vec3::new(0.05, 1.34, 0.0), Vec3::new(0.42, 0.33, 0.42), c, f + 2.0);
+            puff(&mut g, 6, Vec3::new(0.0, 1.06, 0.0), Vec3::new(0.62, 0.36, 0.60), c, f);
+            puff(&mut g, 5, Vec3::new(0.05, 1.34, 0.0), Vec3::new(0.42, 0.33, 0.42), c, f + 2.0);
         }
     }
     g.finer(4.0);
