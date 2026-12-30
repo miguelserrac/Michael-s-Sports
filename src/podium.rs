@@ -5,11 +5,13 @@ use std::f32::consts::{PI, TAU};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use crate::avatar::Anim;
+use crate::avatar::anim::{joy, woe};
+use crate::avatar::{Anim, AvatarAnim};
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::decor::{balloon, beam, column, curtain, light_material, spotlight, stand, star, string_lights, trophy, xyz};
-use crate::play::Ttl;
+use crate::decor::{balloon, beam, column, curtain, light_material, spotlight, star, string_lights, trophy, xyz};
+use crate::play::{Ttl, crowd, fx};
+use crate::progress::skill::PRO;
 use crate::sky;
 use crate::state::*;
 use crate::textures::Tex;
@@ -25,7 +27,60 @@ pub struct Confetti {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (fall, alive));
+    app.add_systems(Update, (fall, alive, party));
+}
+
+/// Papel de cada uno en la gala; quien no gana, tras el chasco, aplaude.
+#[derive(Component)]
+enum Guest {
+    Winner(usize),
+    Placed(usize),
+    Loser(usize),
+}
+
+impl Guest {
+    /// Lo que hace a los `t` segundos: cambia cada poco, y no todos a la vez.
+    fn mood(&self, t: f32) -> Anim {
+        let turn = |k: usize, secs: f32| ((t + k as f32 * 0.7) / secs) as usize;
+        match *self {
+            Guest::Winner(k) => joy(turn(k, 3.4) + k * 2 + 4),
+            Guest::Placed(k) => [Anim::Clap, Anim::Wave, Anim::Cheer][(turn(k, 4.1) + k) % 3],
+            Guest::Loser(k) => match turn(k, 3.8) % 4 {
+                0 => woe(k),
+                1 => Anim::Shrug,
+                _ => Anim::Clap,
+            },
+        }
+    }
+}
+
+/// El hilo de la fiesta: ovaciones, la ola y fuegos artificiales detrás del telón.
+#[derive(Component)]
+struct Party {
+    t: f32,
+    beat: usize,
+}
+
+fn party(time: Res<Time>, mut kit: Kit, mut q: Query<&mut Party>, mut guests: Query<(&Guest, &mut AvatarAnim)>, mut mood: ResMut<crowd::Mood>, mut gaze: ResMut<crowd::Gaze>) {
+    for mut p in &mut q {
+        p.t += time.delta_secs();
+        for (g, mut a) in &mut guests {
+            a.play(g.mood(p.t));
+        }
+        if p.t < 1.6 * p.beat as f32 {
+            continue;
+        }
+        p.beat += 1;
+        gaze.0 = Some(Vec3::new(0.0, STEPS[0].1 + 1.4, 0.0));
+        match p.beat % 6 {
+            1 | 2 => mood.cheer(0.9),
+            4 => gaze.wave(),
+            _ => mood.cheer(0.35),
+        }
+        let r = rand::random::<f32>;
+        let side = if p.beat % 2 == 0 { 1.0 } else { -1.0 };
+        fx::firework(&mut kit, Vec3::new(side * (3.6 + 2.6 * r()), 6.4 + 1.8 * r(), -4.0), lighten(PLAYER_COLORS[p.beat * 3 % 8], 0.2), 0.75);
+    }
 }
 
 /// Lo que da vida al escenario de gala.
@@ -173,9 +228,6 @@ fn gala() -> Geo {
         string_lights(&mut g, Vec3::new(x, 10.6, -7.6), Vec3::new(x + 6.0, 10.6, -7.6), 1.5);
         string_lights(&mut g, Vec3::new(x + 3.0, 9.0, -8.2), Vec3::new(x + 9.0, 9.0, -8.2), 1.2);
     }
-    for (x, yaw) in [(-12.4f32, 1.05f32), (12.4, -1.05)] {
-        g.append(&stand(9.0, 4, if x < 0.0 { 12 } else { 640 }), xyz(x, -1.0, 1.6).with_rotation(Quat::from_rotation_y(yaw)));
-    }
     // Aro de estrellas dorado detrás de quien gana.
     g.tex(Tex::Metal).torus_oriented(Vec3::new(0.0, 4.4, -4.6), Quat::from_rotation_x(PI / 2.0), 3.5, 0.2, GOLD_TRIM);
     g.torus_oriented(Vec3::new(0.0, 4.4, -4.6), Quat::from_rotation_x(PI / 2.0), 3.0, 0.07, hex(0xfff0c0));
@@ -227,6 +279,13 @@ pub fn spawn(kit: &mut Kit, root: Entity, session: &Session, order: &[usize], wi
         let mesh = kit.cached_kind("globo de gala", k % 8, || balloon(PLAYER_COLORS[k % 8]));
         kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_xyz(x, y, -2.6 - 0.35 * j), Alive::Bob { y, phase: j * 1.3 + side }, NotShadowCaster)).id());
     }
+    // A la gala viene todo el mundo.
+    for (x, yaw) in [(-11.6f32, 1.05f32), (11.6, -1.05)] {
+        kids.push(crowd::stand_for(kit, xyz(x, -1.0, 1.6).with_rotation(Quat::from_rotation_y(yaw)), 9.0, 5, Some(PRO)));
+    }
+    let host = kit.root(Transform::IDENTITY);
+    kit.commands.entity(host).insert(Party { t: 0.0, beat: 0 });
+    kids.push(host);
     for (k, &i) in order.iter().enumerate() {
         // Dos que ganan juntos comparten lo más alto; una pareja que no lo logra se queda abajo.
         let side = if k == 0 { -1.0 } else { 1.0 };
@@ -241,7 +300,9 @@ pub fn spawn(kit: &mut Kit, root: Entity, session: &Session, order: &[usize], wi
             }
         };
         let turn = Quat::from_rotation_y(-at.x * 0.06);
-        kids.push(kit.avatar_playing(&session.players[i].spec, Transform::from_translation(at).with_rotation(turn), anim, k as f32 * 0.6));
+        let e = kit.avatar_playing(&session.players[i].spec, Transform::from_translation(at).with_rotation(turn), anim, k as f32 * 0.6);
+        kit.commands.entity(e).insert(if k < winners { Guest::Winner(k) } else if winners > 0 && k < 3 { Guest::Placed(k) } else { Guest::Loser(k) });
+        kids.push(e);
     }
     kids.extend(confetti(kit, Vec3::new(0.0, 1.0, -0.5), 130, true));
     // Dos cañones de confeti a los lados.

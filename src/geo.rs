@@ -533,6 +533,51 @@ impl Geo {
         self
     }
 
+    /// Pinta con colores lisos y corta los triángulos justo donde cambian, para que el borde del
+    /// dibujo quede limpio aunque la malla sea basta. Para degradados, `paint`.
+    pub fn crisp(&mut self, f: impl Fn(Vec3) -> Color) -> &mut Self {
+        self.settle();
+        self.paint(|p, _| f(p));
+        let color = |p: Vec3| rgba(f(p));
+        let mut idx = Vec::with_capacity(self.idx.len());
+        for t in std::mem::take(&mut self.idx).chunks(3) {
+            // El vértice que se queda solo, si los otros dos son del mismo color.
+            let c = [0, 1, 2].map(|k| self.col[t[k] as usize]);
+            let far = |a: [f32; 4], b: [f32; 4]| (0..4).any(|k| (a[k] - b[k]).abs() > 0.03);
+            let Some(k) = (0..3).find(|k| far(c[*k], c[(k + 1) % 3]) && c[(k + 1) % 3] == c[(k + 2) % 3]) else {
+                idx.extend_from_slice(t);
+                continue;
+            };
+            let [a, b, d] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+            let [p, q] = [b, d].map(|to| {
+                let (from, end) = (self.pos[a as usize], self.pos[to as usize]);
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..9 {
+                    let mid = (lo + hi) * 0.5;
+                    if color(from.lerp(end, mid)) == c[k] { lo = mid } else { hi = mid }
+                }
+                self.between(a, to, lo)
+            });
+            idx.extend([a, p, q, p + 1, b, d, p + 1, d, q + 1]);
+        }
+        self.idx = idx;
+        self
+    }
+
+    /// Dos vértices a medio camino entre `a` y `b`: el primero con el color de `a`; el segundo,
+    /// con el de `b`.
+    fn between(&mut self, a: u32, b: u32, k: f32) -> u32 {
+        let (i, j, n) = (a as usize, b as usize, self.pos.len() as u32);
+        for from in [i, j] {
+            self.pos.push(self.pos[i].lerp(self.pos[j], k));
+            self.nor.push(self.nor[i].lerp(self.nor[j], k).try_normalize().unwrap_or(self.nor[i]));
+            self.grain.push(self.grain[i].lerp(self.grain[j], k));
+            self.layer.push(self.layer[from]);
+            self.col.push(self.col[from]);
+        }
+        n
+    }
+
     /// Pesos por vértice (sin espacio de color) que interpreta el sombreador de terreno.
     pub fn weigh(&mut self, f: impl Fn(Vec3, Vec3) -> Vec4) -> &mut Self {
         for i in 0..self.pos.len() {

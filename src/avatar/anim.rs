@@ -182,10 +182,12 @@ impl Anim {
         match self {
             Cheer | Party | FistPump | Twirl | Flex | Clap | Root | Jump => Expr::Joy,
             Sad | FacePalm | Kneel | Shrug | Down => Expr::Sad,
-            Stomp => Expr::Effort,
+            Stomp => Expr::Sad,
             Float => Expr::Surprise,
+            BikeStand => Expr::Effort,
             Idle | Hips | ArmsCrossed | Wave | Watch | HoldHands | Freefall | Canopy | Pilot | WaterScooter | Canoe | Bike | HoldBall => Expr::Calm,
-            _ => Expr::Focus,
+            // A la espera de la jugada: atentos y con ganas.
+            _ => Expr::Ready,
         }
     }
 }
@@ -306,12 +308,15 @@ impl Action {
         let b = self.beat();
         match self {
             HighFive | Congratulate | Trick(_) => Expr::Joy,
-            Hurt(_) | Stagger | Topple | Wipeout => Expr::Surprise,
-            Knockdown | GetUp | Paddle(_) => Expr::Effort,
+            Hurt(_) | Stagger | Topple | Wipeout | Knockdown => Expr::Surprise,
+            GetUp | Dodge(_) | Duck => Expr::Focus,
+            Paddle(_) => Expr::Ready,
             Bow | PickUp => Expr::Calm,
             Putt | Loose => Expr::Focus,
-            _ if k > b.top && k < b.hit + 0.6 * (1.0 - b.hit) => Expr::Effort,
-            _ => Expr::Focus,
+            // El esfuerzo es solo el instante del golpe.
+            _ if k < b.hit - 0.45 * (b.hit - b.top) => Expr::Focus,
+            _ if k < b.hit + 0.28 * (1.0 - b.hit) => Expr::Effort,
+            _ => Expr::Ready,
         }
     }
 }

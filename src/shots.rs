@@ -189,6 +189,10 @@ fn avatars(s: &mut Studio) {
     });
     crate::avatar::sheet::sheets(s);
     crate::gear::sheets(s);
+    crate::play::crowd::sheets(s);
+    crate::play::fx::sheets(s);
+    crate::play::tutorial::demo::sheets(s);
+    crate::avatar::dog::sheets(s);
 }
 
 #[test]
