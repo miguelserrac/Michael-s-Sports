@@ -16,15 +16,17 @@ pub struct WorldLabel {
     pub follow: Option<Entity>,
     /// Con la pantalla dividida, vista en la que sale. Sin decirlo, en la de la cámara más cercana.
     pub view: Option<usize>,
+    /// Metros a partir de los que ya no sale: de lejos, los nombres solo se amontonan.
+    pub reach: f32,
 }
 
 impl WorldLabel {
     pub fn point(at: Vec3) -> Self {
-        Self { at, follow: None, view: None }
+        Self { at, follow: None, view: None, reach: f32::MAX }
     }
 
     pub fn over(e: Entity, height: f32) -> Self {
-        Self { at: Vec3::Y * height, follow: Some(e), view: None }
+        Self { at: Vec3::Y * height, follow: Some(e), view: None, reach: f32::MAX }
     }
 }
 
@@ -105,6 +107,7 @@ pub fn place_labels(
             // A pantalla entera valen los de la primera vista: si no, cada nombre saldría repetido.
             .filter(|(k, ..)| l.view.is_none_or(|v| v == k.unwrap_or(0)))
             .min_by(|a, b| a.2.translation().distance_squared(point).total_cmp(&b.2.translation().distance_squared(point)))
+            .filter(|(_, _, t)| t.translation().distance(point) < l.reach)
             // Lo que cae fuera de su vista no puede asomar en la de al lado.
             .and_then(|(k, c, t)| {
                 let p = c.world_to_viewport(t, point).ok().filter(|p| c.logical_viewport_rect().is_none_or(|r| cams.len() == 1 || r.contains(*p)))?;

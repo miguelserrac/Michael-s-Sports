@@ -18,15 +18,15 @@ use crate::state::*;
 use crate::training::Drill;
 use crate::ui::{Activate, UiAction};
 
-struct Playtest {
-    app: App,
+pub struct Playtest {
+    pub app: App,
     seconds: f32,
     /// Segundos por fotograma.
     dt: f32,
 }
 
 impl Playtest {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let mut app = App::new();
         app.add_plugins(
             DefaultPlugins
@@ -53,13 +53,13 @@ impl Playtest {
     }
 
     /// Fotogramas más largos, para partidas enteras.
-    fn coarse(mut self, fps: f32) -> Self {
+    pub fn coarse(mut self, fps: f32) -> Self {
         self.dt = 1.0 / fps;
         self.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(self.dt)));
         self
     }
 
-    fn step(&mut self) {
+    pub fn step(&mut self) {
         self.app.update();
         self.seconds += self.dt;
     }
@@ -70,7 +70,7 @@ impl Playtest {
         }
     }
 
-    fn act(&mut self, a: UiAction) {
+    pub fn act(&mut self, a: UiAction) {
         self.app.world_mut().write_message(Activate(a));
         self.run(0.2);
     }
@@ -91,12 +91,12 @@ impl Playtest {
         self.app.world().resource::<Match>()
     }
 
-    fn phase(&self) -> Phase {
+    pub fn phase(&self) -> Phase {
         self.game().phase
     }
 
     /// Prepara y empieza una actividad con `people` personas y `total` participantes.
-    fn play(&mut self, id: ActivityId, option: usize, people: usize, total: usize) {
+    pub fn play(&mut self, id: ActivityId, option: usize, people: usize, total: usize) {
         self.act(UiAction::Goto(Screen::Setup));
         let world = self.app.world_mut();
         let mut seats = world.resource_mut::<Seats>();

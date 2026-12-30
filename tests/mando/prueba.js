@@ -34,11 +34,15 @@ const muevete = p => p.addInitScript(() => {
   // Devuelve cuándo hay que pulsar y soltar.
   window.gesto = l => new Promise(fin => {
     clearInterval(window.reposo);
-    const t0 = performance.now(); let k = 0;
+    const t0 = window.inicio = performance.now(); let k = 0;
     const paso = () => { const t = performance.now() - t0; while (k < l.length && l[k].t <= t) { if (l.length - k < 3 || l[k + 1].t > t) da(l[k]); k++ } if (k < l.length) setTimeout(paso, 5); else { window.quieto(l.slice(-1)); fin() } };
     paso();
   });
 });
+
+/// Espera a un momento del gesto con el reloj de la página, que es el que mueve el móvil: con el de
+/// Node, y la máquina cargada, el botón se soltaba a destiempo.
+const momento = (p, ms) => p.evaluate(ms => new Promise(fin => setTimeout(fin, window.inicio + ms - performance.now())), ms);
 
 const zona = async p => { const b = await p.locator("[data-zona=lanza]").boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height * .72, u: 360 } };
 const toca = async p => espera(p, () => document.querySelector("#vista.pad .mando:not(.espera) [data-zona=lanza]"), "me toca lanzar", null, 60000);
@@ -92,10 +96,10 @@ async function transporte(n, via) {
   z = await zona(p);
   const [on, off] = bola.events.filter(e => e.e === "grip").map(e => e.t);
   await p.mouse.move(z.x, z.y);
-  const hecho = p.evaluate(l => window.gesto(l), bola.samples), t0 = Date.now();
-  await p.waitForTimeout(on); await p.mouse.down();
+  const hecho = p.evaluate(l => window.gesto(l), bola.samples);
+  await momento(p, on); await p.mouse.down();
   exige((await p.locator(".lema").evaluate(e => (e.getAnimations().forEach(a => a.finish()), getComputedStyle(e).opacity))) === "1", "avisa: «Suelta el botón, no el móvil»");
-  await p.waitForTimeout(Math.max(0, off - (Date.now() - t0))); await p.mouse.up();
+  await momento(p, off); await p.mouse.up();
   await lanzada(p); await hecho;
   if (via === "sse") exige(await p.evaluate(() => maximo) === 1, `una sola petición a la vez (${posts} en total)`);
 
