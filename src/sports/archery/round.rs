@@ -35,9 +35,9 @@ const LIMIT: f32 = 20.0;
 const WARN: f32 = 12.0;
 const ABSENT: f32 = 7.0;
 /// La flecha se ve más grande de lo que es, para que se siga desde el sofá.
-const BIG: f32 = 1.7;
+const BIG: f32 = 2.3;
 /// Lo que se clava la punta.
-const DEEP: f32 = 0.14;
+const DEEP: f32 = 0.2;
 /// Metros por segundo al cambiar de sitio.
 const PACE: f32 = 3.3;
 
@@ -92,6 +92,8 @@ pub struct Round {
     draw: f32,
     full: f32,
     warned: bool,
+    /// Segundos que quedan de recordar que hay que mantener pulsado.
+    slip: f32,
     /// Ya ha dejado pasar alguna flecha sin tirar.
     absent: Vec<bool>,
     plan: Option<Plan>,
@@ -114,7 +116,9 @@ impl Round {
 
     /// Flecha del turno que toca, desde 0.
     fn arrow(&self, i: usize) -> usize {
-        self.cards[i].arrows.len().saturating_sub(self.stage * ARROWS).min(ARROWS - 1)
+        // Mientras se mira dónde ha dado, sigue siendo la que se ha tirado.
+        let seen = matches!(self.step, Step::Look(_)) as usize;
+        self.cards[i].arrows.len().saturating_sub(self.stage * ARROWS + seen).min(ARROWS - 1)
     }
 
     fn wind(&self, i: usize) -> Vec3 {
@@ -143,7 +147,11 @@ fn spot(s: &Stage, i: usize, me: Option<usize>) -> Transform {
     let f = s.frame();
     let local = if me == Some(i) { Vec3::ZERO } else { bench(i) };
     let to = Vec3::new(0.0, local.y, -s.far);
-    Transform::from_translation(f.transform_point(local)).with_rotation(f.rotation * facing(to - local))
+    let mut at = f.transform_point(local);
+    if me != Some(i) && at.xz().length() < PATIO {
+        at.y = 0.0;
+    }
+    Transform::from_translation(at).with_rotation(f.rotation * facing(to - local))
 }
 
 /// Giro para que un avatar, que mira a +Z, mire hacia `d`.
@@ -183,7 +191,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
     let marks = COURSES[course].iter().enumerate().map(|(k, s)| scene::stage(&mut kit, k, s, &mut kids)).collect::<Vec<_>>();
     for (k, s) in COURSES[course].iter().enumerate() {
         let f = s.frame();
-        let near = f.transform_point(Vec3::new(3.6, FLOOR, -s.far.min(24.0) * 0.62));
+        let near = f.transform_point(Vec3::new(4.9, FLOOR, -s.far.min(24.0) * 0.78));
         kids.extend(scene::sock(&mut kit, k, near, 1.0));
         if s.far > 26.0 {
             kids.extend(scene::sock(&mut kit, k, f.transform_point(Vec3::new(-4.6, FLOOR, -s.far * 0.86)), 1.5));
@@ -199,7 +207,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         let look = gear::Look::of(PLAYER_COLORS[i], points);
         gear::hold(&mut kit, e, LEFT, Gear::Bow, look);
         gear::suit_up(&mut kit, e, Sport::Archery, look);
-        fx::name_over(&mut kit, e, i, &session, 2.15);
+        fx::name_over(&mut kit, e, i, &session, 1.98);
         kit.commands.entity(e).insert(Recorded);
         avatars.push(e);
         looks.push(look);
@@ -236,6 +244,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         draw: 0.0,
         full: 0.0,
         warned: false,
+        slip: 0.0,
         absent: vec![false; n],
         plan: None,
         shot: None,
@@ -257,7 +266,8 @@ fn pose(r: &Round, marks: &mut Query<&mut Transform, (Without<Actor>, Without<Mi
                 let up = p.translation.y - m.at.y;
                 p.scale = Vec3::splat((ease(up / 0.7) * ease((span - up) / 0.9)).max(1e-3));
             }
-            if k == r.stage && r.broken.contains(&(i, m.lap(r.clock))) {
+            // Las dianas de los otros puestos no están, para no confundir; los globos sí adornan.
+            if (k != r.stage && !matches!(m.path, Path::Rise(..))) || (k == r.stage && r.broken.contains(&(i, m.lap(r.clock)))) {
                 p.scale = Vec3::splat(1e-3);
             }
             *t = frame * p;
@@ -322,11 +332,12 @@ pub fn play(
     let me = court.game.turn;
     let bot = me.is_none_or(|i| court.bot(i));
     // Con una tecla, el turno de la CPU va más deprisa.
-    r.hurry = bot && matches!(r.step, Step::Aim | Step::Fly | Step::Look(_) | Step::Tally | Step::Walk) && (r.hurry || pressed);
+    r.hurry = bot && r.step != Step::Finale && (r.hurry || pressed);
     let dt = court.dt() * if r.hurry { 2.2 } else { 1.0 };
     let moves = court.moves();
     r.t += dt;
     r.clock += dt;
+    r.slip -= dt;
     w.sight.0 = Show { color: Color::WHITE, ..default() };
     let s = r.stage();
     let frame = s.frame();
@@ -370,7 +381,7 @@ pub fn play(
         Step::Finale => {
             if r.t > 2.8 {
                 let places = rules::places(&r.cards);
-                let reports = r.cards.iter().zip(places).map(|(c, place)| Report { place, mark: Some(c.total() as f32), detail: format!("{} puntos, {} al centro", c.total(), c.tens()), stats: default() }).collect();
+                let reports = r.cards.iter().zip(places).map(|(c, place)| Report { place, mark: Some(c.total() as f32), detail: format!("{} puntos, {}", c.total(), if c.tens() == 1 { "un diez".into() } else { format!("{} dieces", c.tens()) }), stats: default() }).collect();
                 w.sight.0.at = None;
                 court.finish(reports);
             }
@@ -389,6 +400,7 @@ fn arrive(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
     for (e, ..) in r.stuck.drain(..) {
         kit.commands.entity(e).try_despawn();
     }
+    (0..court.n()).for_each(|i| court.watch(i, s.name, s.hint));
     w.breeze.home = s.frame().transform_point(Vec3::new(0.0, 2.8, -9.0));
     w.breeze.want = s.frame().rotation * s.wind(r.seed, 0);
     if r.stage == 0 {
@@ -418,7 +430,7 @@ fn next_archer(court: &mut Court, r: &mut Round, w: &mut Stagecraft) {
     r.steady = default();
     r.aim = Vec2::new(0.0, -0.35);
     r.broken.clear();
-    r.hurry = false;
+    r.hurry &= court.bot(i);
     let s = r.stage();
     let (eye, look, fov) = framing(s, s.view());
     w.rig.speed = 2.6;
@@ -532,7 +544,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
             }
             Some(Act::Throw(_) | Act::Drop) => {
                 r.draw = 0.0;
-                court.hud.hint = "Mantén pulsado para tensar".into();
+                r.slip = 2.0;
             }
             _ => {}
         }
@@ -751,7 +763,7 @@ fn score(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, i:
     match l.points {
         _ if secret => fx::shout(c, "¡La piña dorada!", hex(0xffb800), 1.5),
         10 if row >= 3 => fx::shout(c, &format!("¡{row} seguidas!"), hex(0xff6a3c), 1.3),
-        10 => fx::shout(c, "¡Al centro!", hex(0xffb800), 1.1),
+        10 => fx::shout(c, "¡Diez!", hex(0xffb800), 1.1),
         _ => {}
     }
     let text = if l.points == 0 { "Fuera".to_string() } else { format!("+{}", l.points) };
@@ -852,6 +864,8 @@ fn board(court: &mut Court, r: &Round) {
     let need = (r.stage == STAGES - 1 && r.queue.is_empty()).then(|| rules::needs(&r.cards, i, left)).flatten();
     let hint = if r.step != Step::Aim {
         String::new()
+    } else if r.slip > 0.0 {
+        "Mantén pulsado para tensar".into()
     } else if let Some(p) = need {
         if left == 1 { format!("Última flecha: hacen falta {p} para ganar") } else { format!("Hacen falta {p} para ponerse delante") }
     } else if r.last(i) {

@@ -10,6 +10,8 @@ mod sight;
 
 use bevy::prelude::*;
 
+pub use course::POND;
+
 use crate::avatar::AvatarSpec;
 use crate::booth::View;
 use crate::catalog::*;

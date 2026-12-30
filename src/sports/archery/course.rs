@@ -9,8 +9,13 @@ use crate::decor::dice;
 /// Flechas por puesto y puestos por recorrido.
 pub const ARROWS: usize = 3;
 pub const STAGES: usize = 4;
-/// Altura del suelo bajo la tarima de quien tira.
-pub const FLOOR: f32 = -0.1;
+/// Altura del suelo de la sede y de la tarima de quien tira.
+pub const GROUND: f32 = -0.08;
+/// Radio del patio, que está a ras de y = 0.
+pub const PATIO: f32 = 7.6;
+const LIFT: f32 = 0.07;
+/// El suelo, visto desde la tarima.
+pub const FLOOR: f32 = GROUND - LIFT;
 /// Desde dónde sale la flecha.
 pub const HAND: Vec3 = Vec3::new(0.0, 1.55, -0.55);
 /// Estanque: centro y radios, en los ejes de la sede.
@@ -323,7 +328,12 @@ impl View {
 
     /// Lo mismo con el aumento `zoom`, sin que `p` se mueva de su sitio en la pantalla.
     pub fn closer(&self, p: Vec3, zoom: f32) -> Self {
-        Self { look: self.look + (p - self.look) * (1.0 - 1.0 / zoom), tan: self.tan / zoom, ..*self }
+        let mut v = Self { tan: self.tan / zoom, ..*self };
+        for _ in 0..4 {
+            let ((_, r, u), off) = (v.axes(), v.aim(p) - self.aim(p));
+            v.look += (r * off.x * WIDE + u * off.y) * v.tan * v.look.distance(v.eye);
+        }
+        v
     }
 
     pub fn fov(&self) -> f32 {
@@ -334,8 +344,8 @@ impl View {
 impl Stage {
     /// Por encima del hombro derecho de quien tira, que siempre ocupa lo mismo en pantalla.
     pub fn view(&self) -> View {
-        let tan = (self.half - 1.05) / self.far;
-        View { eye: Vec3::new(0.95, 2.05, 1.05 / tan), look: Vec3::new(0.0, self.high, -self.far), tan }
+        let tan = (self.half - 1.35) / self.far;
+        View { eye: Vec3::new(1.2, 1.98, 1.35 / tan), look: Vec3::new(0.0, self.high, -self.far), tan }
     }
 
     /// Punto al que apunta la mira cuando está en `aim`, de −1 a 1 en cada eje.
@@ -353,7 +363,7 @@ impl Stage {
 
     /// Del puesto a la sede.
     pub fn frame(&self) -> Transform {
-        Transform::from_xyz(self.at.x, 0.0, self.at.y).with_rotation(Quat::from_rotation_y(-self.turn.to_radians()))
+        Transform::from_xyz(self.at.x, LIFT, self.at.y).with_rotation(Quat::from_rotation_y(-self.turn.to_radians()))
     }
 
     /// Mejor puntuación que se puede sacar con una flecha.
@@ -488,7 +498,7 @@ mod tests {
                 let p = s.point(a);
                 assert!((p.z + s.far).abs() < 1e-3 && s.view().aim(p).distance(a) < 1e-3);
                 // Al acercarse, la mira no se mueve de su sitio.
-                assert!(s.view().closer(p, 1.25).aim(p).distance(a) < 0.03 + 0.05 * a.length(), "{}", s.name);
+                assert!(s.view().closer(p, 1.25).aim(p).distance(a) < 0.02, "{}", s.name);
             }
             let p = Vec3::new(1.2, 2.4, -s.far);
             assert!(s.sighted(s.sight(p)).distance(p) < 0.03, "{}", s.name);
