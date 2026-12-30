@@ -116,6 +116,10 @@ fn chop(q: vec2<f32>, depth: f32) -> f32 {
 @vertex
 fn vertex(v: Vertex) -> VertexOutput {
     var out: VertexOutput;
+#ifdef SHADE
+    // Fuera de la imagen. Las sombras se dibujan con otro sombreador, el de Bevy.
+    out.position = vec4(2.0, 2.0, 2.0, 1.0);
+#else
     let mesh_world = mesh_functions::get_world_from_local(v.instance_index);
     var local = v.position;
 #ifdef SKINNED
@@ -178,6 +182,7 @@ fn vertex(v: Vertex) -> VertexOutput {
 #endif
 #ifdef VISIBILITY_RANGE_DITHER
     out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(v.instance_index, mesh_world[3]);
+#endif
 #endif
     return out;
 }
@@ -337,6 +342,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     visibility_range_dither(in.position, in.visibility_range_dither);
 #endif
     var out: FragmentOutput;
+#ifdef SHADE
+    return out;
+#else
     var pbr = pbr_input_from_standard_material(in, is_front);
     let p = in.world_position.xyz;
     let t = globals.time;
@@ -588,7 +596,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // La cortina de agua deja pasar la luz: no se apaga a la sombra del risco.
     glow = c.rgb * drop * mix(0.55, 0.0, night);
     // De lejos, los rizos que ya no caben en un píxel pasan a ser aspereza.
-    finish = mix(vec4(mix(0.17, 0.34, smoothstep(80.0, 700.0, far)), 0.5, 0.0, 0.0), vec4(0.95, 0.1, 0.0, 0.0), max(foam, drop));
+    // El río no tiene olas que rompan el brillo del sol: refleja menos.
+    finish = mix(vec4(mix(0.17, 0.34, smoothstep(80.0, 700.0, far)), mix(0.5, 0.11, flow), 0.0, 0.0), vec4(0.95, 0.1, 0.0, 0.0), max(foam, drop));
 
     // Las olas grandes inclinan la normal; las pequeñas la rizan. De lejos se calman.
     let calm = smoothstep(surface.air.place.w, surface.air.place.w * 0.12, far);
@@ -642,7 +651,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.material.base_color = vec4(albedo.rgb * (1.0 - k), 1.0);
         // Camino de luz: destellos del sol en cada rizo.
         let h = pow(max(dot(reflect(v, pbr.N), sun()), 0.0), 220.0);
-        bounce += surface.air.glow.rgb * min(h, 0.6) * mirror * 2.0 * mix(1.0, 0.35, night);
+        // Y en el río, sueltos: seguidos serían una mancha blanca.
+        let loose = mix(1.0, smoothstep(0.54, 0.70, a.a * 0.5 + b.a * 0.5) * 0.75, flow);
+        bounce += surface.air.glow.rgb * min(h, 0.6) * loose * mirror * 2.0 * mix(1.0, 0.35, night);
     }
 #endif
     pbr.material.emissive = vec4(pbr.material.emissive.rgb + glow + bounce, 0.0);
@@ -667,5 +678,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 #endif
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
+#endif
 #endif
 }

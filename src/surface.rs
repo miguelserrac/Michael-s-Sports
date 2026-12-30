@@ -42,6 +42,9 @@ pub enum Kind {
     Sky,
     /// Como los objetos, pero recorta los huecos de `Tex::Net`.
     Net,
+    /// Solo da sombra: en la imagen no pinta nada. Para que algo con mucho detalle, y
+    /// `NotShadowCaster`, proyecte la de una malla sencilla.
+    Shade,
 }
 
 impl Kind {
@@ -55,6 +58,7 @@ impl Kind {
             Kind::Lava => &["MOLTEN"],
             Kind::Sky => &["SKY"],
             Kind::Net => &["PROP", "NETTING"],
+            Kind::Shade => &["SHADE"],
         }
     }
 }
@@ -203,6 +207,9 @@ pub fn plugin(app: &mut App) {
         render.add_systems(Render, in_order.in_set(RenderSystems::PhaseSort).after(sort_binned_render_phase::<Opaque3d>));
     }
     let shader = Shader::from_wgsl(include_str!("shaders/surface.wgsl"), "surface.wgsl");
+    // Para afinarlo sin volver a compilar: `SOMBREADOR=/ruta/surface.wgsl`.
+    #[cfg(test)]
+    let shader = std::env::var("SOMBREADOR").ok().and_then(|p| std::fs::read_to_string(p).ok()).map_or(shader, |s| Shader::from_wgsl(s, "surface.wgsl"));
     app.world_mut()
         .resource_mut::<Assets<Shader>>()
         .insert(&SHADER, shader)
