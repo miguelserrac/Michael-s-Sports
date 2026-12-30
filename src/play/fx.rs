@@ -1,4 +1,18 @@
-//! Impactos, partículas y rótulos que cualquiera puede lanzar en plena partida.
+//! Impactos, partículas y rótulos que cualquiera puede lanzar en plena partida. Todo usa mallas y
+//! materiales compartidos, y se borra solo.
+//!
+//! ```ignore
+//! fx::sparks(kit, at, dir, color, 0.6);         // impacto: rayitas de luz hacia `dir`
+//! fx::ring(kit, at, Vec3::Y, color, 0.5);       // onda: un bote, una gota
+//! fx::perfect(kit, at, dir, color);             // golpe redondo: chispas, onda y cámara lenta
+//! fx::dust(kit, feet, hex(0xe8d6b0), 1.0);      // polvo de una pisada, un bote, un derrape
+//! fx::drops(kit, at, dir, 0.3);                 // salpicadura de una pala; `splash`, zambullida
+//! fx::petals(kit, at, 24);                      // para celebrar; `hooray` añade confeti y sonido
+//! fx::firework(kit, sky, color, 1.0);
+//! fx::slow_mo(kit, 0.3, 0.6);                   // 0,6 s de reloj al 30 %, y vuelve con suavidad
+//! ```
+//!
+//! La estela de una bola o un golpe es `gear::trail`; el temblor del móvil, `jolt`.
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -26,7 +40,17 @@ use crate::ui::world::{WorldLabel, tag};
 pub struct Ttl(pub f32);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (expire, bits));
+    app.init_resource::<SlowMo>()
+        .add_systems(First, slow.before(bevy::time::TimeSystems))
+        .add_systems(OnExit(Screen::Match), |mut c: ResMut<Time<Virtual>>, mut s: ResMut<SlowMo>| {
+            if s.left > 0.0 {
+                s.left = 0.0;
+                c.set_relative_speed(1.0);
+            }
+        })
+        .add_systems(Update, (expire, bits));
+    #[cfg(test)]
+    app.add_systems(Update, rehearse);
 }
 
 /// Raíz para la escena de una actividad: se borra al salir.
@@ -82,6 +106,7 @@ pub fn hooray(kit: &mut Kit, at: Vec3) {
         loose(kit, e);
         kit.commands.entity(e).insert(Ttl(4.0));
     }
+    petals(kit, at + Vec3::Y * 0.4, 16);
     sfx(&mut kit.commands, Sfx::Good);
 }
 
@@ -114,13 +139,46 @@ fn expire(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Tt
     }
 }
 
-/// Trocitos que saltan y se deshacen: polvo, chispas, astillas…
-#[derive(Component)]
+/// Trocitos que saltan y se deshacen: polvo, chispas, astillas, pétalos…
+#[derive(Component, Clone)]
 struct Bit {
     velocity: Vec3,
-    size: f32,
+    size: Vec3,
     t: f32,
     life: f32,
+    gravity: f32,
+    /// Freno del aire: 0, ninguno.
+    drag: f32,
+    spin: Vec3,
+    /// Tamaño al final, respecto al del principio.
+    grow: f32,
+    /// Se orienta y se alarga según hacia dónde vuela.
+    streak: bool,
+}
+
+impl Default for Bit {
+    fn default() -> Self {
+        Self { velocity: Vec3::ZERO, size: Vec3::splat(0.1), t: 0.0, life: 0.8, gravity: 9.0, drag: 0.0, spin: Vec3::ZERO, grow: 1.0, streak: false }
+    }
+}
+
+impl Bit {
+    /// Tamaño según lo que ha vivido, de 0 a 1: sale de golpe y se encoge al final.
+    fn scale(&self, k: f32) -> f32 {
+        (k * self.life * 14.0).min(1.0) * (1.0 + (self.grow - 1.0) * k) * (1.0 - k.powi(3))
+    }
+}
+
+fn throw<M: Material>(kit: &mut Kit, mesh: Handle<Mesh>, m: Handle<M>, at: Vec3, bit: Bit) {
+    let facing = if bit.streak { Quat::from_rotation_arc(Vec3::Y, bit.velocity.normalize_or(Vec3::Y)) } else { Quat::from_scaled_axis(bit.spin) };
+    kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), Transform::from_translation(at).with_rotation(facing).with_scale(Vec3::splat(1e-3)), bit, NotShadowCaster, SceneRoot, DespawnOnExit(Screen::Match)));
+}
+
+/// Una dirección al azar dentro de un cono de media anchura `wide` (en radianes) alrededor de `dir`.
+fn cone(dir: Vec3, wide: f32) -> Vec3 {
+    let r = rand::random::<f32>;
+    let (a, b) = (r() * std::f32::consts::TAU, wide * r().sqrt());
+    Quat::from_rotation_arc(Vec3::Y, dir.normalize_or(Vec3::Y)) * Vec3::new(b.sin() * a.cos(), b.cos(), b.sin() * a.sin())
 }
 
 /// Explosión de bolitas de un color.
@@ -129,19 +187,123 @@ pub fn burst(kit: &mut Kit, at: Vec3, color: Color, n: usize, size: f32, power: 
     for i in 0..n {
         let r = rand::random::<f32>;
         let a = (i as f32 + r()) / n as f32 * std::f32::consts::TAU;
-        kit.commands.spawn((
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(m.clone()),
-            Transform::from_translation(at).with_scale(Vec3::splat(1e-3)),
-            Bit { velocity: Vec3::new(a.cos() * power * (0.5 + r()), power * (0.5 + r()), a.sin() * power * (0.5 + r())), size: size * (0.6 + 0.8 * r()), t: 0.0, life: 0.6 + 0.5 * r() },
-            NotShadowCaster,
-            SceneRoot,
-            DespawnOnExit(Screen::Match),
-        ));
+        let velocity = Vec3::new(a.cos() * power * (0.5 + r()), power * (0.5 + r()), a.sin() * power * (0.5 + r()));
+        throw(kit, mesh.clone(), m.clone(), at, Bit { velocity, size: Vec3::splat(size * (0.6 + 0.8 * r())), life: 0.6 + 0.5 * r(), ..default() });
     }
 }
 
-fn bits(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Bit, &mut Transform)>) {
+/// Chispas de un impacto: rayitas de luz que salen hacia `dir` y caen. `power`, de 0 a 1.
+pub fn sparks(kit: &mut Kit, at: Vec3, dir: Vec3, color: Color, power: f32) {
+    let mesh = kit.ball();
+    let paints = [kit.paint(lighten(color, 0.55), true), kit.paint(color, true)];
+    for i in 0..(7.0 + 15.0 * power) as usize {
+        let r = rand::random::<f32>;
+        let velocity = cone(dir, 1.15) * (2.6 + 5.4 * power) * (0.45 + 0.75 * r());
+        let size = Vec3::new(0.013, 0.075 + 0.05 * power, 0.013) * (0.7 + 0.6 * r());
+        throw(kit, mesh.clone(), paints[i % 2].clone(), at, Bit { velocity, size, life: 0.22 + 0.26 * r(), gravity: 7.0, drag: 2.2, streak: true, ..default() });
+    }
+}
+
+/// Polvareda a ras de suelo: pisadas, botes, derrapes. `size` 1 es la de un salto.
+pub fn dust(kit: &mut Kit, at: Vec3, color: Color, size: f32) {
+    let (mesh, m) = (kit.ball(), kit.paint(color, false));
+    let n = (6.0 + 5.0 * size).min(16.0) as usize;
+    for i in 0..n {
+        let r = rand::random::<f32>;
+        let a = (i as f32 + r()) / n as f32 * std::f32::consts::TAU;
+        let out = Vec3::new(a.cos(), 0.35 + 0.35 * r(), a.sin());
+        let s = 0.07 * size * (0.7 + 0.7 * r());
+        throw(kit, mesh.clone(), m.clone(), at + Vec3::Y * s * 0.6, Bit { velocity: out * 1.5 * size.sqrt() * (0.6 + 0.6 * r()), size: Vec3::new(s, s * 0.8, s), life: 0.45 + 0.35 * r(), gravity: 0.4, drag: 4.2, grow: 2.1, ..default() });
+    }
+}
+
+/// Pétalos que se abren en el aire y bajan girando.
+pub fn petals(kit: &mut Kit, at: Vec3, n: usize) {
+    let mesh = kit.cached("pétalo", || {
+        let mut g = Geo::new();
+        g.ellipsoid_res(Vec3::ZERO, Vec3::new(1.0, 0.10, 0.62), Color::WHITE, 12, 6).nudge(|p| p + Vec3::Y * p.x * p.x * 0.28);
+        g
+    });
+    for i in 0..n {
+        let r = rand::random::<f32>;
+        let m = kit.paint([hex(0xff9ec2), hex(0xffd5e4), hex(0xffc85c), hex(0xffffff)][i % 4], false);
+        let spin = Vec3::new(r() - 0.5, r() - 0.5, r() - 0.5) * 9.0;
+        throw(kit, mesh.clone(), m, at, Bit { velocity: cone(Vec3::Y, 1.2) * (2.2 + 2.4 * r()), size: Vec3::splat(0.045 + 0.03 * r()), life: 1.8 + 1.0 * r(), gravity: 1.5, drag: 1.7, spin, ..default() });
+    }
+}
+
+/// Fuego artificial: una bola de chispas que se abre y cae.
+pub fn firework(kit: &mut Kit, at: Vec3, color: Color, size: f32) {
+    let mesh = kit.ball();
+    let paints = [kit.paint(color, true), kit.paint(lighten(color, 0.6), true)];
+    const N: usize = 44;
+    for i in 0..N {
+        let y = 1.0 - 2.0 * (i as f32 + 0.5) / N as f32;
+        let (s, c) = (i as f32 * 2.399_963).sin_cos();
+        let flat = (1.0 - y * y).sqrt();
+        let velocity = Vec3::new(flat * c, y, flat * s) * size * (3.6 + 0.8 * rand::random::<f32>());
+        throw(kit, mesh.clone(), paints[i % 2].clone(), at, Bit { velocity, size: Vec3::new(0.032, 0.15, 0.032) * size, life: 1.1 + 0.4 * rand::random::<f32>(), gravity: 1.7, drag: 1.9, streak: true, ..default() });
+    }
+}
+
+/// Onda que se abre y se desvanece: el bote de una bola, un golpe perfecto, una gota en el agua.
+#[derive(Component)]
+struct Wave {
+    t: f32,
+    life: f32,
+    r: f32,
+    fade: [Handle<StandardMaterial>; 5],
+}
+
+/// Aro que crece hasta `r` sobre el plano de esa normal.
+pub fn ring(kit: &mut Kit, at: Vec3, normal: Vec3, color: Color, r: f32) {
+    let mesh = kit.cached("onda", || {
+        let mut g = Geo::new();
+        for s in [1.0f32, -1.0] {
+            g.surface(48, 1, true, |u, v| { let a = -u * std::f32::consts::TAU * s; Vec3::new(a.cos(), 0.0, a.sin()) * (0.80 + 0.20 * v) }, |_, _| Color::WHITE);
+        }
+        g
+    });
+    let fade = [0.75, 0.60, 0.42, 0.25, 0.10].map(|a| kit.material("onda", color.with_alpha(a), |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() }));
+    let q = Quat::from_rotation_arc(Vec3::Y, normal.normalize_or(Vec3::Y));
+    kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(fade[0].clone()), Transform::from_translation(at + normal * 0.015).with_rotation(q).with_scale(Vec3::splat(1e-3)), Wave { t: 0.0, life: 0.25 + 0.16 * r.sqrt(), r, fade }, NotShadowCaster, SceneRoot, DespawnOnExit(Screen::Match)));
+}
+
+/// Golpe redondo: chispas, onda y un pelín de cámara lenta. Para lo mejor de lo mejor.
+pub fn perfect(kit: &mut Kit, at: Vec3, dir: Vec3, color: Color) {
+    sparks(kit, at, dir, color, 1.0);
+    ring(kit, at, dir, lighten(color, 0.4), 0.9);
+    slow_mo(kit, 0.35, 0.35);
+}
+
+/// Cámara lenta: el tiempo de juego va a `speed` durante `seconds` de reloj, con salida suave.
+#[derive(Resource, Default)]
+struct SlowMo {
+    left: f32,
+    seconds: f32,
+    speed: f32,
+}
+
+pub fn slow_mo(kit: &mut Kit, speed: f32, seconds: f32) {
+    kit.commands.insert_resource(SlowMo { left: seconds, seconds, speed: speed.clamp(0.05, 1.0) });
+}
+
+/// Velocidad del tiempo cuando queda esta parte de la cámara lenta.
+fn slowness(speed: f32, left: f32) -> f32 {
+    speed + (1.0 - speed) * (1.0 - left.clamp(0.0, 0.5) * 2.0).powi(2)
+}
+
+fn slow(real: Res<Time<Real>>, mut clock: ResMut<Time<Virtual>>, mut slow: ResMut<SlowMo>) {
+    // Con el juego en pausa, la cámara lenta también espera.
+    if slow.left <= 0.0 || clock.is_paused() {
+        return;
+    }
+    slow.left -= real.delta_secs();
+    let speed = if slow.left <= 0.0 { 1.0 } else { slowness(slow.speed, slow.left / slow.seconds) };
+    clock.set_relative_speed(speed);
+}
+
+fn bits(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Bit, &mut Transform)>, mut waves: Query<(Entity, &mut Wave, &mut Transform, &mut MeshMaterial3d<StandardMaterial>), Without<Bit>>) {
     let dt = time.delta_secs();
     for (e, mut b, mut t) in &mut q {
         b.t += dt;
@@ -149,9 +311,25 @@ fn bits(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Bit,
             commands.entity(e).despawn();
             continue;
         }
-        b.velocity.y -= 9.0 * dt;
+        let (fall, brake) = (b.gravity * dt, (-b.drag * dt).exp());
+        b.velocity = (b.velocity - Vec3::Y * fall) * brake;
         t.translation += b.velocity * dt;
-        t.scale = Vec3::splat(b.size * (b.t * 14.0).min(1.0) * (1.0 - (b.t / b.life).powi(2)).max(1e-3));
+        if b.streak {
+            t.rotation = Quat::from_rotation_arc(Vec3::Y, b.velocity.normalize_or(Vec3::Y));
+        } else if b.spin != Vec3::ZERO {
+            t.rotate_local(Quat::from_scaled_axis(b.spin * dt));
+        }
+        t.scale = b.size * b.scale(b.t / b.life).max(1e-3);
+    }
+    for (e, mut w, mut t, mut m) in &mut waves {
+        w.t += dt;
+        let k = w.t / w.life;
+        if k >= 1.0 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        t.scale = Vec3::splat((w.r * (1.0 - (1.0 - k).powi(3))).max(1e-3));
+        m.set_if_neq(MeshMaterial3d(w.fade[(k * 5.0) as usize].clone()));
     }
 }
 
@@ -160,11 +338,25 @@ pub fn jolt(kit: &mut Kit, i: usize) {
     kit.commands.write_message(Buzz(i, Haptic::Hit));
 }
 
-/// Zambullida: surtidor y espuma.
+/// Zambullida: corona de gotas, espuma y ondas. `at`, en la superficie.
 pub fn splash(kit: &mut Kit, at: Vec3) {
-    burst(kit, at, hex(0xeaf9ff), 22, 0.16, 5.0);
-    burst(kit, at, hex(0x7fd0f2), 12, 0.22, 3.4);
+    drops(kit, at, Vec3::Y, 1.0);
+    burst(kit, at, hex(0xeaf9ff), 14, 0.055, 2.6);
+    ring(kit, at, Vec3::Y, hex(0xeaf9ff), 1.7);
+    ring(kit, at, Vec3::Y, hex(0xeaf9ff), 0.9);
     sfx(&mut kit.commands, Sfx::Splash);
+}
+
+/// Salpicadura sin sonido, hacia `dir`: una pala, una quilla, un pie. `power` 1 es una zambullida.
+pub fn drops(kit: &mut Kit, at: Vec3, dir: Vec3, power: f32) {
+    let mesh = kit.ball();
+    let paints = [kit.paint(hex(0xf4fdff), true), kit.paint(hex(0xaee6f7), true)];
+    for i in 0..(8.0 + 30.0 * power) as usize {
+        let r = rand::random::<f32>;
+        let s = (0.014 + 0.014 * power) * (0.5 + 0.9 * r());
+        let velocity = cone(dir, 0.75) * (1.6 + 3.6 * power) * (0.5 + 0.7 * r());
+        throw(kit, mesh.clone(), paints[i % 2].clone(), at, Bit { velocity, size: Vec3::new(s, s * 2.4, s), life: 0.45 + 0.4 * r(), drag: 0.4, streak: true, ..default() });
+    }
 }
 
 /// Humareda blandita.
@@ -228,4 +420,66 @@ pub fn target_ring(kit: &mut Kit, c: Color) -> Entity {
     let e = kit.geo(g, &m, Transform::from_scale(Vec3::splat(1e-3)));
     kit.commands.entity(e).insert(NotShadowCaster);
     e
+}
+
+/// Los efectos, congelados a mitad de vuelo.
+#[cfg(test)]
+pub fn sheets(s: &mut crate::shots::Studio) {
+    s.stage("fx-hits", Vec3::new(0.0, 2.4, 11.0), Vec3::new(0.0, 1.5, 0.0), 0.5, |kit| {
+        let floor = kit.toy(crate::props::pedestal(5.4, 0.1, hex(0x8fd0a8)), Transform::from_xyz(0.0, -0.1, 0.0));
+        // Se lanzan cada poco para pillarlos en distintos momentos.
+        let e = kit.root(Transform::IDENTITY);
+        kit.commands.entity(e).insert(Rehearsal(0.0));
+        vec![floor, e]
+    });
+}
+
+#[cfg(test)]
+#[derive(Component)]
+struct Rehearsal(f32);
+
+#[cfg(test)]
+fn rehearse(time: Res<Time>, mut kit: Kit, mut q: Query<(&mut Rehearsal, &GlobalTransform)>) {
+    for (mut r, at) in &mut q {
+        let o = at.translation();
+        r.0 -= time.delta_secs();
+        if r.0 <= 0.0 {
+            r.0 = 0.16;
+            sparks(&mut kit, o + Vec3::new(-4.0, 2.6, 0.0), Vec3::new(1.0, 0.6, 0.0), hex(0xffb020), 1.0);
+            ring(&mut kit, o + Vec3::new(-1.6, 2.6, 0.0), Vec3::new(0.3, 0.2, 1.0).normalize(), hex(0xffffff), 0.8);
+            dust(&mut kit, o + Vec3::new(-3.2, 0.05, 1.0), hex(0xe8d6b0), 1.4);
+            drops(&mut kit, o + Vec3::new(-0.4, 0.1, 1.0), Vec3::Y, 1.0);
+            petals(&mut kit, o + Vec3::new(2.0, 1.2, 0.0), 8);
+            firework(&mut kit, o + Vec3::new(4.0, 2.6, -1.0), hex(0xff5fa2), 0.5);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_motion_comes_back_smoothly() {
+        assert_eq!(slowness(0.3, 1.0), 0.3);
+        assert_eq!(slowness(0.3, 0.0), 1.0);
+        let mut last = 0.3;
+        for k in 0..=100 {
+            let v = slowness(0.3, 1.0 - k as f32 / 100.0);
+            assert!(v >= last - 1e-6 && v - last < 0.06, "salto de {last} a {v}");
+            last = v;
+        }
+    }
+
+    #[test]
+    fn bits_pop_and_fade() {
+        for grow in [1.0, 2.1] {
+            let b = Bit { grow, ..default() };
+            assert!(b.scale(0.0) < 0.01 && b.scale(1.0).abs() < 1e-6 && b.scale(0.5) > 0.8);
+        }
+        for _ in 0..200 {
+            let v = cone(Vec3::new(1.0, 0.5, 0.0), 1.0);
+            assert!((v.length() - 1.0).abs() < 1e-4 && v.dot(Vec3::new(1.0, 0.5, 0.0).normalize()) > 0.53);
+        }
+    }
 }

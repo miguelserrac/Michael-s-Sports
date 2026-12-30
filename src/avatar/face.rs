@@ -30,11 +30,13 @@ pub fn uv(p: Vec3) -> Vec2 {
 pub enum Expr {
     #[default]
     Calm,
-    /// Ceño y ojos entornados: apuntar, esperar la bola.
+    /// Atento y con ganas, a la espera de la jugada.
+    Ready,
+    /// Concentración suave, con la punta de la lengua fuera: apuntar, preparar el golpe.
     Focus,
     /// Boca abierta y cejas arriba.
     Joy,
-    /// Dientes apretados: golpes y esfuerzos.
+    /// «¡Hop!»: el instante del golpe.
     Effort,
     Sad,
     Surprise,
@@ -55,9 +57,10 @@ impl Expr {
         };
         match self {
             Expr::Calm => (s, 0.0),
-            Expr::Focus => look(10, 10, 0.30),
+            Expr::Ready => look(15, 0, 0.0),
+            Expr::Focus => look(10, 10, 0.10),
             Expr::Joy => look(11, 1, 0.0),
-            Expr::Effort => look(12, 11, 0.42),
+            Expr::Effort => look(12, 11, 0.14),
             Expr::Sad => look(13, 12, 0.34),
             Expr::Surprise => look(14, 4, -0.16),
         }
@@ -161,12 +164,13 @@ fn brows(p: &mut Painter, s: &AvatarSpec) {
         1 => (0.080, 0.080, 0.002, 0.0075),
         2 => (0.068, 0.093, 0.007, 0.009),
         3 => (0.095, 0.070, 0.006, 0.007),
-        // Concentrado, alegre, apretando, triste y sorprendido.
-        10 => (0.056, 0.078, 0.006, 0.0085),
+        // Concentrado, alegre, en pleno golpe, triste, sorprendido y atento.
+        10 => (0.071, 0.080, 0.010, 0.0070),
         11 => (0.092, 0.084, 0.016, 0.007),
-        12 => (0.050, 0.088, 0.004, 0.0095),
+        12 => (0.076, 0.094, 0.010, 0.0078),
         13 => (0.096, 0.064, 0.004, 0.0075),
         14 => (0.102, 0.094, 0.015, 0.0065),
+        15 => (0.087, 0.082, 0.015, 0.0068),
         _ => (0.082, 0.076, 0.011, 0.0125),
     };
     let w = if s.is_girl() { w * 0.8 } else { w };
@@ -209,20 +213,19 @@ fn mouth(p: &mut Painter, s: &AvatarSpec) {
             p.ellipse(v(0.0, -0.126), v(0.012, 0.009), hex(0xf2747f));
         }
         10 => {
-            // Labios apretados, un poco de lado.
-            p.line(&[v(-0.034, -0.103), v(-0.010, -0.099), v(0.018, -0.100), v(0.036, -0.096)], 0.0058, lip);
-            p.line(&arc(v(0.0, -0.128), v(0.018, 0.005), -0.05, -0.45), 0.0025, lip.with_alpha(0.45));
+            // Media sonrisa cerrada, con la punta de la lengua asomando por un lado.
+            p.line(&arc(v(0.0, -0.092), v(0.040, 0.016), -0.03, -0.47), 0.0056, lip);
+            let c = v(0.021, -0.112);
+            p.fill_in(c, v(0.03, 0.03), darken(hex(0xf2747f), 0.25), move |q| ellipse(q - c, v(0.0135, 0.0145)).max(q.y - c.y - 0.005));
+            p.fill_in(c, v(0.03, 0.03), hex(0xf2747f), move |q| ellipse(q - c, v(0.0110, 0.0120)).max(q.y - c.y - 0.004));
         }
         11 => {
-            let c = v(0.0, -0.106);
-            let bar = move |q: Vec2| ellipse(q - c, v(0.060, 0.025));
-            p.fill_in(c, v(0.075, 0.04), INK, move |q| bar(q) - 0.006);
-            p.fill_in(c, v(0.07, 0.035), hex(0xfffdf6), bar);
-            p.line(&[c + v(-0.055, 0.0), c + v(0.055, 0.0)], 0.0016, hex(0xb9aeb4));
-            for k in -2..=2 {
-                let x = k as f32 * 0.021;
-                p.line(&[c + v(x, -0.019), c + v(x, 0.019)], 0.0014, hex(0xb9aeb4));
-            }
+            // Boca redonda y abierta, como quien dice «¡hop!».
+            let c = v(0.0, -0.110);
+            p.ellipse(c, v(0.043, 0.036), lip);
+            p.ellipse(c, v(0.037, 0.030), hex(0x5c1523));
+            p.fill_in(c, v(0.05, 0.04), hex(0xf2747f), move |q| ellipse(q - v(0.0, -0.133), v(0.024, 0.014)).max(ellipse(q - c, v(0.036, 0.029))));
+            p.fill_in(c, v(0.05, 0.04), hex(0xfffdf6), move |q| ellipse(q - c, v(0.036, 0.029)).max(c.y + 0.017 - q.y));
         }
         12 => {
             p.line(&arc(v(0.0, -0.128), v(0.044, 0.026), 0.06, 0.44), 0.0060, lip);
@@ -257,7 +260,7 @@ fn detail(p: &mut Painter, s: &AvatarSpec) {
         }
     }
     // Hueco para la boca, más grande si está abierta.
-    let (up, down) = match s.mouth { 1 => (0.012, 0.074), 5 => (0.012, 0.054), 11 => (0.016, 0.048), 12 => (0.012, 0.056), 4 => (0.036, 0.040), _ => (0.012, 0.030) };
+    let (up, down) = match s.mouth { 1 => (0.012, 0.074), 5 => (0.012, 0.054), 11 => (0.018, 0.062), 12 => (0.012, 0.056), 4 => (0.036, 0.040), _ => (0.012, 0.030) };
     let lips = move |q: Vec2| {
         let c = v(0.0, if s.mouth == 4 { -0.112 } else { -0.090 });
         ellipse(q - c, v(if s.mouth == 4 { 0.034 } else { 0.072 }, if q.y > c.y { up } else { down }))
@@ -454,7 +457,7 @@ mod tests {
     /// Cada gesto se distingue de los demás, sea cual sea la cara.
     #[test]
     fn expressions_read_apart() {
-        let all = [Expr::Calm, Expr::Focus, Expr::Joy, Expr::Effort, Expr::Sad, Expr::Surprise];
+        let all = [Expr::Calm, Expr::Ready, Expr::Focus, Expr::Joy, Expr::Effort, Expr::Sad, Expr::Surprise];
         for eyes in [0, 3, 4] {
             let s = AvatarSpec { eyes, mouth: 0, ..default() };
             let faces = all.map(|e| paint(&s, e, 96));

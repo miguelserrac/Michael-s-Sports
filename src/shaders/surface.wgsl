@@ -182,6 +182,24 @@ fn tap(layer: i32, uv: vec2<f32>) -> vec4<f32> {
     return textureSample(atlas, atlas_sampler, uv, layer);
 }
 
+// Con las derivadas a mano se puede muestrear dentro de un `if`: `d` son las de la posición y `k`
+// la escala que la lleva a la textura.
+fn pick(layer: i32, uv: vec2<f32>, d: vec4<f32>, k: vec2<f32>) -> vec4<f32> {
+    return textureSampleGrad(atlas, atlas_sampler, uv, layer, d.xy * k, d.zw * k);
+}
+
+// Pared vista de lado: solo se muestrean los dos perfiles donde se funden.
+fn flank(layer: i32, q: vec3<f32>, blend: f32, k: vec2<f32>, off: f32, dx: vec3<f32>, dy: vec3<f32>) -> vec4<f32> {
+    var c = vec4(0.0);
+    if blend < 0.999 {
+        c += pick(layer, q.xy * k + off, vec4(dx.xy, dy.xy), k) * (1.0 - blend);
+    }
+    if blend > 0.001 {
+        c += pick(layer, q.zy * k + off, vec4(dx.zy, dy.zy), k) * blend;
+    }
+    return c;
+}
+
 fn hash(p: vec3<f32>) -> f32 {
     let q = fract(p * vec3(0.1031, 0.1030, 0.0973));
     let r = q + dot(q, q.yzx + 33.33);
@@ -361,10 +379,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         grass = vec4(mix(mix(grass.rgb, mowed, fairway), putting, green), mix(grass.a, grass.a * 0.25, fairway));
 
         // Arena: ondas en la playa, rastrillada en los búnkeres, mojada junto al agua.
-        let dune = tap(SAND, q * 0.31);
-        let raked = tap(BUNKER, q * 0.5);
+        // Cada suelo se muestrea solo donde se ve: casi todo píxel es hierba y poco más.
+        let gx = dpdx(isle);
+        let gy = dpdy(isle);
+        let gq = vec4(gx.xz, gy.xz);
         let inland = smoothstep(4.5, 6.0, isle.y);
-        let grains = mix(dune, raked, inland);
+        var dune = vec4(0.5);
+        if ground.r > 0.04 || ground.b > 0.02 {
+            dune = pick(SAND, q * 0.31, gq, vec2(0.31));
+        }
+        var grains = dune;
+        if inland > 0.0 && ground.r > 0.04 {
+            grains = mix(dune, pick(BUNKER, q * 0.5, gq, vec2(0.5)), inland);
+        }
         let swash = 0.34 + 0.10 * sin(t * 0.55 + q.x * 0.16 + q.y * 0.11) + 0.12 * (mid - 0.5);
         let wet = smoothstep(swash + 0.14, swash - 0.08, isle.y);
         let shore = vec4(grains.rgb * mix(vec3(1.03, 0.98, 0.90), vec3(0.58, 0.51, 0.43), wet), grains.a);
@@ -373,29 +400,40 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Las paredes se texturizan de lado, para que las vetas queden horizontales.
         let sx = abs(n.x) / (abs(n.x) + abs(n.z) + 0.001);
         let blend = smoothstep(0.35, 0.65, sx);
-        let side = vec4(q.y, isle.y, q.x, isle.y) * vec4(0.11, 0.13, 0.11, 0.13);
-        let stone = mix(tap(ROCK, side.zw), tap(ROCK, side.xy), blend);
-        let broad = mix(tap(ROCK, side.zw * 0.23 + 0.4), tap(ROCK, side.xy * 0.23 + 0.4), blend);
-        // Estratos anchos: vetas claras y rojizas que recorren todo el acantilado.
-        let layers = 0.5 + 0.5 * sin(isle.y * 1.1 + 2.6 * mid + 0.7 * sin(isle.y * 2.7 + big * 6.0));
-        let rock = vec4(mix(stone.rgb, broad.rgb, mix(0.65, 0.35, near)) * mix(vec3(0.92, 0.86, 0.80), vec3(1.40, 1.27, 1.08), layers), stone.a);
-        let dark = mix(broad * vec4(0.40, 0.34, 0.36, 1.0), mix(tap(BASALT, side.zw), tap(BASALT, side.xy), blend), 0.08 + 0.40 * near);
-        let cinder = mix(tap(ROCK, q.yx * 0.031 + 0.3) * vec4(0.42, 0.36, 0.38, 1.0), tap(BASALT, q * 0.13), 0.08 + 0.45 * near);
-        let gravel = mix(tap(ROCK, q * 0.013), tap(ROCK, q * 0.19), 0.15 + 0.6 * near);
+        let steep = smoothstep(0.82, 0.66, n.y + (g1.a - 0.5) * 0.12 * near + (mid - 0.5) * 0.16);
+        let ash = smoothstep(0.30, 0.70, map.a + (fine - 0.5) * 0.5);
         // El volcán: ceniza oscura con vetas de óxido.
         let rust = mix(vec3(0.98, 0.92, 0.94), vec3(1.45, 0.98, 0.80), smoothstep(0.42, 0.70, mid * 0.5 + big * 0.5 + 0.12 * sin(isle.y * 0.35 + mid * 7.0)));
-        let ash = smoothstep(0.30, 0.70, map.a + (fine - 0.5) * 0.5);
+        let tall = vec2(0.11, 0.13);
+        var rock = vec4(0.5);
+        var dark = vec4(0.5);
+        if steep > 0.0 {
+            let stone = flank(ROCK, isle, blend, tall, 0.0, gx, gy);
+            let broad = flank(ROCK, isle, blend, tall * 0.23, 0.4, gx, gy);
+            // Estratos anchos: vetas claras y rojizas que recorren todo el acantilado.
+            let layers = 0.5 + 0.5 * sin(isle.y * 1.1 + 2.6 * mid + 0.7 * sin(isle.y * 2.7 + big * 6.0));
+            rock = vec4(mix(stone.rgb, broad.rgb, mix(0.65, 0.35, near)) * mix(vec3(0.92, 0.86, 0.80), vec3(1.40, 1.27, 1.08), layers), stone.a);
+            if ash > 0.0 {
+                dark = mix(broad * vec4(0.40, 0.34, 0.36, 1.0), flank(BASALT, isle, blend, tall, 0.0, gx, gy), 0.08 + 0.40 * near);
+            }
+        }
+        var cinder = vec4(0.5);
+        var gravel = vec4(0.5);
+        if ash > 0.0 {
+            cinder = mix(pick(ROCK, q.yx * 0.031 + 0.3, gq.yxwz, vec2(0.031)) * vec4(0.42, 0.36, 0.38, 1.0), pick(BASALT, q * 0.13, gq, vec2(0.13)), 0.08 + 0.45 * near);
+            gravel = mix(pick(ROCK, q * 0.013, gq, vec2(0.013)), pick(ROCK, q * 0.19, gq, vec2(0.19)), 0.15 + 0.6 * near);
+        }
 
-        let steep = smoothstep(0.82, 0.66, n.y + (g1.a - 0.5) * 0.12 * near + (mid - 0.5) * 0.16);
         var top = mix(grass, vec4(mix(cinder.rgb * rust * 1.35, gravel.rgb * vec3(0.50, 0.44, 0.45) * rust, 0.5), cinder.a), ash);
         top = mix(top, shore, beach);
         // Tierra pisada, con el borde comido por la hierba, y adoquín en paseos y plazas.
         let trod = ground.b + (g1.a - 0.5) * 0.22 * near + (fine - 0.5) * 0.16;
         let path = smoothstep(0.20, 0.36, trod);
         top = mix(top, vec4(dune.rgb * mix(vec3(0.74, 0.58, 0.40), vec3(0.88, 0.72, 0.52), fine), dune.a), path * 0.92);
-        let pave = tap(PAVING, q * 0.16) * vec4(vec3(0.86, 0.80, 0.72) * (0.86 + 0.28 * mid), 1.0);
         let paved = smoothstep(0.72, 0.80, ground.b);
-        top = mix(top, pave, paved);
+        if paved > 0.0 {
+            top = mix(top, pick(PAVING, q * 0.16, gq, vec2(0.16)) * vec4(vec3(0.86, 0.80, 0.72) * (0.86 + 0.28 * mid), 1.0), paved);
+        }
         // Musgo en las cornisas, y arena solo donde se sostiene.
         var wall = mix(rock, vec4(dark.rgb * rust * 1.25, dark.a), ash);
         wall = mix(wall, vec4(grass.rgb * 0.75, grass.a), smoothstep(0.42, 0.66, n.y + (fine - 0.5) * 0.5) * 0.6 * (1.0 - ash));
@@ -470,7 +508,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let rapid = flow * clamp(drop * 1.4 + 0.10, 0.0, 1.0);
             foam = max(foam, strands * rapid * mix(0.55, 1.0, drop));
             foam = max(foam, smoothstep(0.80, 0.97, brink + (lace - 0.5) * 0.25) * smoothstep(0.32, 0.6, lace) * 0.8);
-            c = mix(c, mix(vec3(0.22, 0.62, 0.72), vec3(0.62, 0.88, 0.94), s2.a), drop);
+            c = mix(c, mix(vec3(0.60, 0.86, 0.93), vec3(0.94, 0.98, 1.0), s2.a), drop);
         }
 #endif
         c = mix(c, vec3(0.90, 0.96, 0.98), foam);
@@ -480,7 +518,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
         // Las olas grandes inclinan la normal; las pequeñas la rizan. De lejos se calman.
         let calm = smoothstep(surface.air.place.w, surface.air.place.w * 0.12, far);
-        let slope = swell(isle.xz, t).yz * mix(1.0, 1.6, open) * (1.0 - flow) * smoothstep(0.2, 2.4, depth) * smoothstep(1100.0, 260.0, far);
+        let slope = swell(isle.xz, t).yz * mix(1.0, 1.6, open) * (1.0 - flow) * smoothstep(0.2, 2.4, depth) * mix(0.15, 1.0, smoothstep(420.0, 60.0, far));
         if drop < 0.3 {
             pbr.N = normalize(from_island(vec3(-slope.x, 1.0, -slope.y)));
         }
@@ -524,7 +562,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.material.base_color = vec4(albedo.rgb * (1.0 - k), 1.0);
         // Camino de luz: destellos del sol en cada rizo.
         let h = pow(max(dot(reflect(v, pbr.N), sun()), 0.0), 220.0);
-        bounce += surface.air.glow.rgb * h * mirror * 2.4 * mix(1.0, 0.35, night);
+        bounce += surface.air.glow.rgb * min(h, 0.6) * mirror * 2.0 * mix(1.0, 0.35, night);
     }
     pbr.material.emissive = vec4(pbr.material.emissive.rgb + glow + bounce, 0.0);
 

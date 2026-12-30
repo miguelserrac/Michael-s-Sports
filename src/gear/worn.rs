@@ -257,7 +257,7 @@ pub(super) fn model(piece: Piece, look: &Look, m: &mut Model) {
         }
         Piece::Mitt => {
             let leather = match look.skin { Skin::Standard => hex(0xa8642f), Skin::Pro => NIGHT, Skin::Legend => PEARL };
-            m.coated(Tex::Skin, look, |p| Vec2::new(p.y / 0.36, p.z / 0.20), |p| if p.z < -0.052 { look.color } else { leather }, |g| {
+            m.coated(Tex::Skin, look, |p| Vec2::new(p.y / 0.36, p.z / 0.20), |_| leather, |g| {
                 // Talón y dedos en abanico, con un cuenco hacia la palma (+X).
                 g.surface(30, 18, true, |u, v| { let d = sphere_dir(u, v); Vec3::new(-0.018 + d.x * if d.x > 0.0 { 0.014 } else { 0.034 } + 0.55 * (d.y * d.y + d.z * d.z) * 0.030, d.y * 0.094, 0.030 + d.z * 0.096) }, |_, _| CREAM);
                 for (i, (y, tilt)) in [(-0.066, -0.30), (-0.024, -0.10), (0.018, 0.08), (0.056, 0.24f32)].into_iter().enumerate() {
@@ -276,6 +276,11 @@ pub(super) fn model(piece: Piece, look: &Look, m: &mut Model) {
                 m.matt.tube(&[Vec3::new(0.012 + 0.022 * k, 0.128 + 0.010 * k, 0.050 + 0.055 * k), Vec3::new(0.010 + 0.022 * k, 0.082 + 0.012 * k, 0.085 + 0.080 * k)], 0.0055, lace);
             }
             m.matt.tube(&[Vec3::new(0.020, 0.112, 0.060), Vec3::new(0.034, 0.120, 0.135)], 0.0055, lace);
+            // Correa de la muñeca, del color de quien lo lleva.
+            let strap: Vec<Vec3> = (0..=36).map(|i| { let (s, c) = (i as f32 / 36.0 * TAU).sin_cos(); Vec3::new(-0.010 + c * 0.036, s * 0.075, -0.041) }).collect();
+            for z in [-0.007, 0.0, 0.007] {
+                m.matt.tube(&strap.iter().map(|p| *p + Vec3::Z * z).collect::<Vec<_>>(), 0.0075, look.color);
+            }
             if fancy {
                 m.shine.torus_oriented(Vec3::new(-0.050, 0.0, 0.02), Quat::from_rotation_z(PI / 2.0), 0.024, 0.005, GOLD);
             }
@@ -291,7 +296,7 @@ pub(super) fn model(piece: Piece, look: &Look, m: &mut Model) {
                     // Un aro que recorre la tabla de cola a morro.
                     let k = v * 2.0 - 1.0;
                     let w = wide * (1.0 - k.abs().powf(3.2)).max(0.0).powf(0.5);
-                    let a = u * TAU;
+                    let a = -u * TAU;
                     let (s, c) = a.sin_cos();
                     let (z, y) = (c.signum() * c.abs().powf(0.7) * w, s.signum() * s.abs().powf(0.5) * 0.013 * (1.0 - k.abs().powi(8)));
                     let x = k * long;

@@ -180,7 +180,7 @@ enum Scenery {
 
 /// Actores del menú (avatares de la portada, pedestales, Michael…).
 #[derive(Component)]
-struct Cast;
+pub struct Cast;
 
 /// Avatar de un pedestal de la sala; `drop` es su altura de caída.
 #[derive(Component)]
@@ -262,7 +262,7 @@ fn shot(screen: Screen, sport: Sport, crowd: usize, t: f32) -> Framing {
         Screen::Title => {
             let a = 1.05 * (t * 0.045).sin();
             let r = 560.0 + 90.0 * (t * 0.031).cos();
-            (Vec3::new(a.sin() * r, 128.0 + 44.0 * (t * 0.057).sin(), 150.0 + a.cos() * r), Vec3::new(-10.0, 58.0, 0.0), 0.74)
+            (Vec3::new(a.sin() * r, 98.0 + 26.0 * (t * 0.057).sin(), 150.0 + a.cos() * r), Vec3::new(-10.0, 66.0, 0.0), 0.74)
         }
         Screen::Activities | Screen::Setup => {
             let v = views::court(sport);
@@ -382,7 +382,7 @@ pub fn pedestal_spots(n: usize) -> Vec<Vec3> {
         (0..count).map(move |i| Vec3::new((i as f32 - (count as f32 - 1.0) / 2.0) * gap + shift, y, z))
     };
     if n <= 5 {
-        let gap = if n == 5 { 2.05 } else { 2.5 };
+        let gap = if n == 5 { 1.8 } else { 2.5 };
         return row(n, gap, 0.0, 0.0, 0.0).collect();
     }
     let front = n.div_ceil(2);
@@ -504,13 +504,12 @@ fn landing(
     }
 }
 
-/// Los avatares de la portada: en la cesta de tres globos que vuelan con la cámara.
+/// Los avatares de la portada: en la cesta de dos globos que vuelan con la cámara.
 fn title_cast(kit: &mut Kit) {
     let cast = spec::presets();
-    let rides: [(Vec3, [Color; 2], &[(usize, Anim)]); 3] = [
-        (Vec3::new(-11.6, -5.6, 26.0), [hex(0xff6f61), hex(0xffd23f)], &[(1, Anim::Wave), (0, Anim::Cheer)]),
-        (Vec3::new(11.8, -5.0, 26.0), [hex(0x2fb8ac), Color::WHITE], &[(5, Anim::Cheer), (7, Anim::Wave)]),
-        (Vec3::new(20.5, 2.6, 58.0), [hex(0x7a5cc8), hex(0xff9ed2)], &[(3, Anim::Wave), (6, Anim::Party)]),
+    let rides: [(Vec3, [Color; 2], &[(usize, Anim)]); 2] = [
+        (Vec3::new(-14.0, -4.6, 26.0), [hex(0xff6f61), hex(0xffd23f)], &[(1, Anim::Wave), (0, Anim::Cheer)]),
+        (Vec3::new(14.2, -5.2, 26.0), [hex(0x2fb8ac), Color::WHITE], &[(5, Anim::Cheer), (7, Anim::Wave)]),
     ];
     for (i, (at, colors, who)) in rides.into_iter().enumerate() {
         let root = kit.root(Transform::from_translation(Vec3::NEG_Y * 500.0));

@@ -513,13 +513,13 @@ fn canopy(look: &Look, m: &mut Model) {
     let mut g = Geo::new();
     g.tex(Tex::Cloth).surface(28, 108, true, |u, v| {
         let x = v * 2.0 - 1.0;
-        let (s, c) = (u * TAU).sin_cos();
+        let (s, c) = (-u * TAU).sin_cos();
         let z = (0.5 + 0.5 * c).max(0.0);
         let fat = if s > 0.0 { 0.24 * z.powf(0.35) * (0.62 + 0.38 * puff(x)) } else { 0.035 + 0.02 * puff(x) };
         let a = x * 0.62;
         sail(x, z) + Vec3::new(a.sin(), a.cos(), 0.0) * s * fat * (1.0 - x.abs().powi(10))
     }, |_, _| CREAM);
-    g.paint(|p, _| color((p.x / 4.0).clamp(-1.0, 1.0).asin() / 0.62, (p.z + 0.62) / 1.75));
+    g.crisp(|p| color((p.x / 4.0).clamp(-1.0, 1.0).asin() / 0.62, (p.z + 0.62) / 1.75));
     m.matt.append(&g, Transform::IDENTITY);
     // Bocas de las celdas en el borde de ataque.
     m.matt.tex(Tex::Cloth);

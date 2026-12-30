@@ -219,7 +219,7 @@ impl Piece {
     }
 
     /// Sitio en la mano: las bolas, apoyadas en la palma.
-    fn rest(self, hand: usize) -> Transform {
+    pub fn rest(self, hand: usize) -> Transform {
         // La palma mira hacia +X en la derecha y hacia −X en la izquierda; los dedos, hacia +Z.
         let palm = if hand == RIGHT { 1.0 } else { -1.0 };
         let at = |x: f32, y: f32, z: f32| Transform::from_xyz(x * palm, y, z);
@@ -277,7 +277,7 @@ impl Model {
         let mut g = Geo::new();
         g.tex(tex);
         make(&mut g);
-        g.paint(|p, _| color(p));
+        g.crisp(color);
         self.matt.append(&g, Transform::IDENTITY);
         self
     }
@@ -477,7 +477,7 @@ mod tests {
                 let m = model(piece, 0, &look);
                 let n = m.matt.vertex_count() + m.coat.vertex_count();
                 // De los vehículos hay como mucho uno por jugador: pueden pesar más.
-                let most = if matches!(piece, Piece::Bike | Piece::Scooter | Piece::Canoe | Piece::Plane | Piece::Canopy) { 26_000 } else { 13_000 };
+                let most = if matches!(piece, Piece::Bike | Piece::Scooter | Piece::Canoe | Piece::Plane | Piece::Canopy) { 28_000 } else { 14_000 };
                 assert!((60..most).contains(&n), "{piece:?} {skin:?}: {n} vértices");
                 assert_eq!(m.shine.vertex_count() > 0, piece.shines(skin) && rides::shines(piece, 0, skin), "{piece:?} {skin:?}");
                 assert_eq!(m.coat.vertex_count() > 0, skin != Skin::Standard && has_coat(piece, 0), "{piece:?} {skin:?}");
