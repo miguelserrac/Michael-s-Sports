@@ -67,10 +67,11 @@ fn shelf(ball: usize) -> Vec3 {
     cart_at(ball / EACH).transform_point(Vec3::new(0.0, scene::TOP + 0.03, -j * scene::PITCH))
 }
 
-/// Sitio de quien espera: tras la línea de fondo, a los lados de la canasta.
+/// Sitio de quien espera: tras la línea de fondo, a los lados de la canasta y lejos de
+/// las esquinas, donde taparían a quien tira.
 fn bench(k: usize) -> Transform {
     let s = if k.is_multiple_of(2) { -1.0 } else { 1.0 };
-    let at = Vec3::new(s * (4.0 + 0.95 * (k / 2) as f32), 0.0, -14.72);
+    let at = Vec3::new(s * (1.75 + 0.82 * (k / 2) as f32), 0.0, -14.72);
     Transform::from_translation(at).with_rotation(facing(Vec3::new(-at.x * 0.6, 0.0, 9.0)))
 }
 
@@ -347,8 +348,9 @@ pub fn play(mut kit: Kit, mut court: Court, mut c: ResMut<Contest>, mut s: Stuff
             if c.t > 3.4 {
                 let marks: Vec<Option<f32>> = c.cards.iter().map(|c| Some(c.points() as f32)).collect();
                 let detail = |i: usize| {
-                    let (made, best) = (c.cards[i].made(), c.cards[i].streak().1);
-                    if n > 5 || best < 3 { format!("{made} de {BALLS}") } else { format!("{made} de {BALLS}, racha de {best}") }
+                    let (points, made) = (c.cards[i].points(), c.cards[i].made());
+                    let points = if points == 1 { "1 punto".into() } else { format!("{points} puntos") };
+                    if n > 4 { points } else { format!("{points}, {made} de {BALLS}") }
                 };
                 court.finish(rank(&marks, false, detail));
             }

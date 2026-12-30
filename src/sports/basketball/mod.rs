@@ -103,7 +103,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Quinientos puntos", text: "Anota 500 puntos en total.", test: Test::Total("points", 500.0) },
                 Badge { title: "Reina de la pista", text: "Gana al equipo de Aldara Triple.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {

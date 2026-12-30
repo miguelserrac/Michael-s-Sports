@@ -264,8 +264,8 @@ fn corner_bar(kit: &mut Kit) -> Entity {
 /// De noche, los focos alumbran de verdad.
 pub fn lights(kit: &mut Kit, day: Daytime, kids: &mut Vec<Entity>) {
     if day == Daytime::Night {
-        for (x, z, power) in [(-5.6f32, -13.0f32, 1_300_000.0f32), (5.6, -13.0, 1_300_000.0), (0.0, -3.5, 1_100_000.0), (0.0, 7.0, 700_000.0)] {
-            kids.push(fx::lamp(kit, Vec3::new(x, 7.0, z), hex(0xfff0d0), power, 20.0));
+        for (x, z, power) in [(-5.6f32, -12.0f32, 2_600_000.0f32), (5.6, -12.0, 2_600_000.0), (0.0, -3.5, 2_200_000.0), (0.0, 7.0, 1_000_000.0)] {
+            kids.push(fx::lamp(kit, Vec3::new(x, 7.0, z), hex(0xfff0d0), power, 24.0));
         }
     }
 }
@@ -395,6 +395,19 @@ pub fn halo(kit: &mut Kit, avatar: Entity, i: usize) {
     });
     let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), Transform::from_xyz(0.0, 0.035, 0.0).with_scale(Vec3::new(0.55, 1.0, 0.55)), NotShadowCaster)).id();
     kit.commands.entity(avatar).add_child(e);
+}
+
+/// Flecha que señala desde arriba a quien lleva el balón.
+pub fn pointer(kit: &mut Kit) -> Entity {
+    let glow = kit.mats.glow.clone();
+    let mesh = kit.cached("flecha del balón", || {
+        let mut g = Geo::new();
+        let mut c = Geo::new();
+        c.cone(Vec3::ZERO, 0.15, 0.24, hex(0xffb020));
+        g.append(&c, Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::PI)));
+        g
+    });
+    kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(glow), Transform::from_xyz(0.0, -50.0, 0.0), NotShadowCaster)).id()
 }
 
 /// Sombra del balón: un disco de radio 1 pegado al suelo.

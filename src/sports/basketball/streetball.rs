@@ -18,7 +18,7 @@ use crate::kit::Kit;
 use crate::motion::{Act, Gesture, Side};
 use crate::network::{Haptic, Pad};
 use crate::play::crowd::{Gaze, Mood};
-use crate::play::hud::{self, Corner, Piece as Plate};
+use crate::play::hud::{Corner, Piece as Plate};
 use crate::play::replay::{Recorded, Replay};
 use crate::play::{Actor, Court, Match, fx, rank, sides};
 use crate::state::*;
@@ -38,9 +38,10 @@ fn facing(d: Vec2) -> Quat {
 #[derive(Component)]
 pub struct Rock;
 
-/// La sombra del balón, que es lo que dice dónde está de verdad.
+/// La sombra del balón, que es lo que dice dónde está de verdad, y la flecha (`true`) sobre quien
+/// lo lleva.
 #[derive(Component)]
-pub struct Shade;
+pub struct Shade(bool);
 
 #[derive(Resource)]
 pub struct Scrap {
@@ -73,7 +74,7 @@ pub struct Stuff<'w, 's> {
     people: People<'w, 's>,
     parts: Query<'w, 's, &'static AvatarParts, With<Actor>>,
     rock: Query<'w, 's, (Entity, &'static mut Transform), (With<Rock>, Without<Net>, Without<Shade>)>,
-    shade: Query<'w, 's, &'static mut Transform, (With<Shade>, Without<Net>)>,
+    shade: Query<'w, 's, (&'static Shade, &'static mut Transform), Without<Net>>,
     nets: Query<'w, 's, (&'static Net, &'static mut Transform)>,
     digits: Query<'w, 's, (&'static Digit, &'static mut Mesh3d)>,
 }
@@ -100,16 +101,19 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         if human[i] {
             scene::halo(&mut kit, e, i);
         }
-        fx::name_over(&mut kit, e, i, &session, 2.25);
+        // Con personas, solo sus nombres: así se sabe a la primera quién es cada cual.
+        if human[i] || people.is_empty() {
+            fx::name_over(&mut kit, e, i, &session, 2.05);
+        }
         kids.push(e);
     }
     kids.push(gear::spawn(&mut kit, Piece::Basketball, Look::plain(scene::CORAL), Transform::from_xyz(0.0, 1.0, -5.0)));
     if let Some(e) = kids.last() {
         kit.commands.entity(*e).insert((Rock, Recorded));
     }
-    kids.push(scene::shade(&mut kit));
-    if let Some(e) = kids.last() {
-        kit.commands.entity(*e).insert(Shade);
+    for (e, arrow) in [(scene::shade(&mut kit), false), (scene::pointer(&mut kit), true)] {
+        kit.commands.entity(e).insert(Shade(arrow));
+        kids.push(e);
     }
     kit.adopt(root, &kids);
     rig.fly(vec![(Vec3::new(8.2, 2.0, -3.0), Vec3::new(-2.0, 1.6, -9.0), 0.84), (Vec3::new(3.0, 1.4, 1.5), Vec3::new(0.0, 2.2, -11.0), 0.76), wide(Vec3::new(0.0, 1.0, -7.0))], 6.0);
@@ -120,10 +124,13 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     });
 }
 
-/// La cámara de siempre: desde el centro de la pista, algo alta, con el aro y los seis dentro.
+/// La cámara de siempre: desde el centro de la pista, algo alta, con el aro y los seis dentro. Se
+/// acerca cuando el balón va hacia el aro.
 fn wide(focus: Vec3) -> (Vec3, Vec3, f32) {
+    // En las esquinas no se acerca: se perdería a quien espera en la otra.
+    let zoom = if focus.z > -7.0 { 0.5 } else { 0.4 * (1.0 - focus.x.abs() / 6.0).max(0.0) };
     let high = (focus.y - 3.2).clamp(0.0, 2.5);
-    (Vec3::new(focus.x * 0.42, 4.7 + high * 0.15, 0.9 + (focus.z + 7.0).max(0.0) * 0.5), Vec3::new(focus.x * 0.52, 1.45 + high * 0.35, -9.2), 0.80)
+    (Vec3::new(focus.x * 0.36, 4.7 + high * 0.15, 0.9 + (focus.z + 7.0) * zoom), Vec3::new(focus.x * 0.42, 1.45 + high * 0.35, -9.2), 0.80)
 }
 
 pub fn play(mut kit: Kit, mut court: Court, mut scrap: ResMut<Scrap>, mut rig: ResMut<CameraRig>, mut replay: ResMut<Replay>, mut stuff: Stuff, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut loops: ResMut<Loops>) {
@@ -289,11 +296,12 @@ fn tell(e: News, c: &mut Scrap, kit: &mut Kit, court: &mut Court, rig: &mut Came
             let team = c.s.bodies[by].team;
             let dunk = slam == Some(true);
             court.stat(by, "points", worth as f32);
-            fx::shout(&mut kit.commands, if dunk { "¡Mate!" } else if worth == 3 { "¡Triple!" } else { "¡Canasta!" }, if dunk { scene::GOLD } else { DYES[team] }, 1.2);
             sfx_with(&mut kit.commands, Sfx::Swish, 1.0, 1.0);
             sfx_with(&mut kit.commands, Sfx::Cheer, if dunk || worth == 3 { 0.9 } else { 0.6 }, 1.0);
             fx::burst(kit, HOOP - Vec3::Y * 0.3, DYES[team], if dunk { 26 } else { 14 }, 0.08, 2.8);
-            fx::pop_text(kit, HOOP + Vec3::Y * 1.3, &format!("+{worth} {}", names[by]), 40.0, DYES[team], 1.4);
+            // Sobre el tablero y no en el centro: lo bonito está pasando debajo.
+            let word = if dunk { "¡Mate! " } else if worth == 3 { "¡Triple! " } else { "" };
+            fx::pop_text(kit, HOOP + Vec3::Y * 1.25, &format!("{word}+{worth} {}", names[by]), if word.is_empty() { 42.0 } else { 54.0 }, if dunk { hex(0xe09a00) } else { DYES[team] }, 1.6);
             mood.cheer(if dunk || worth == 3 { 0.9 } else { 0.55 });
             if dunk {
                 rig.shake = rig.shake.max(0.22);
@@ -474,9 +482,16 @@ fn ball(c: &mut Scrap, kit: &mut Kit, stuff: &mut Stuff, dt: f32) {
     for (_, mut t) in &mut stuff.rock {
         (t.translation, t.rotation) = (c.ball.with_y(c.ball.y.max(R)), c.turn);
     }
-    for mut t in &mut stuff.shade {
-        t.translation = c.ball.with_y(0.016);
-        t.scale = Vec3::splat(0.13 + 0.03 * c.ball.y.clamp(0.0, 6.0));
+    let owner = c.s.holder().filter(|_| c.s.stage != Stage::Over).map(|i| (i, c.s.bodies[i].at));
+    for (s, mut t) in &mut stuff.shade {
+        if s.0 {
+            // Más alta sobre una persona, que lleva su nombre.
+            let hop = 0.06 * (c.s.time * 6.0).sin();
+            t.translation = owner.map_or(Vec3::NEG_Y * 50.0, |(i, p)| Vec3::new(p.x, if c.s.bodies[i].human { 2.72 } else { 2.35 } + hop + lift(c.fall, i), p.y));
+        } else {
+            t.translation = c.ball.with_y(0.016);
+            t.scale = Vec3::splat(0.13 + 0.03 * c.ball.y.clamp(0.0, 6.0));
+        }
     }
 }
 
@@ -509,8 +524,9 @@ fn pads(c: &Scrap, court: &mut Court) {
 fn board(c: &mut Scrap, kit: &mut Kit, court: &mut Court, stuff: &mut Stuff) {
     let s = &c.s;
     court.hud.own_cards = true;
-    let row = |t: usize| hud::Side { players: (0..6).filter(|i| s.bodies[*i].team == t).collect(), games: vec![], points: s.score[t].to_string(), serving: s.ours == t };
-    court.hud.pin("equipos", 0, None, Corner::TopLeft, Plate::Rally(vec![row(0), row(1)]));
+    let row = |t: usize| (TEAMS[t].to_string(), s.score[t], DYES[t]);
+    let list = |t: usize| (0..6).filter(|i| s.bodies[*i].team == t).collect();
+    court.hud.pin("equipos", 0, None, Corner::TopLeft, Plate::Teams { rows: [row(0), row(1)], players: [list(0), list(1)], ball: Some(s.ours) });
     let left = s.clock.ceil() as u32;
     let clock = if s.golden { "Canasta de oro".into() } else { format!("{}:{:02}", left / 60, left % 60) };
     if court.hud.clock != clock {

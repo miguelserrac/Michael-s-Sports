@@ -338,7 +338,7 @@ fn anim(s: &mut Stuff, who: Who, f: impl FnOnce(&mut AvatarAnim)) {
 }
 
 fn head(p: Vec3) -> Vec3 {
-    p + Vec3::Y * 2.75
+    p + Vec3::Y * 2.35
 }
 
 /// Lo que hace una persona.
@@ -679,8 +679,8 @@ fn live(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, cams:
                 sfx_with(&mut kit.commands, Sfx::Cheer, 1.0, 1.0);
                 mood.cheer(1.0);
                 court.stat(p.batter, "homers", 1.0);
-                if slam {
-                    court.stat(p.batter, "grand_slam", 1.0);
+                if p.game.bases.iter().filter(|b| **b).count() >= 2 {
+                    court.stat(p.batter, "big_homer", 1.0);
                 }
                 for k in 0..4 {
                     fx::firework(kit, Vec3::new(k as f32 * 11.0 - 16.0, 15.0 + (k % 2) as f32 * 4.0, -76.0), [DYES[p.game.bats()], hex(0xffc233)][k % 2], 2.0);

@@ -109,6 +109,8 @@ pub mod tests {
         pub fans: u32,
         pub fouls: u32,
         pub seconds: f32,
+        /// Partidos ganados por seis, ganados sin encajar y jonrones de tres carreras o más.
+        pub feats: [u32; 3],
     }
 
     /// Un partido entero, sin escena. Los segundos cuentan lo que tardará en verse.
@@ -162,6 +164,7 @@ pub mod tests {
                         k => {
                             tally.hits += u32::from(matches!(k, Outcome::Hit(_) | Outcome::Homer));
                             tally.homers += u32::from(k == Outcome::Homer);
+                            tally.feats[2] += u32::from(k == Outcome::Homer && g.bases.iter().filter(|b| **b).count() >= 2);
                             moves = Some(play.moves());
                         }
                     }
@@ -190,7 +193,10 @@ pub mod tests {
             let g = game(if flip { [b, a] } else { [a, b] }, haste, &mut t);
             let me = usize::from(flip);
             won += match g.winner() { None => 0.5, Some(w) => f32::from(w == me) };
-            diff += g.runs(me) as f32 - g.runs(1 - me) as f32;
+            let (mine, theirs) = (g.runs(me), g.runs(1 - me));
+            diff += mine as f32 - theirs as f32;
+            t.feats[0] += u32::from(mine >= theirs + 6);
+            t.feats[1] += u32::from(mine > theirs && theirs == 0);
         }
         (won / n as f32, diff / n as f32, t)
     }
@@ -212,6 +218,12 @@ pub mod tests {
         assert!(champion < 0.45, "contra el campeón: {champion}");
         let expert = level(EXPERT, Difficulty::Hard, 1.0);
         assert!((0.13..0.75).contains(&expert), "alguien muy bueno contra el campeón: {expert}");
+    }
+
+    #[test]
+    fn badges_can_be_won() {
+        let (.., t) = wins(Side::Human(EXPERT, Difficulty::Easy), Side::Robot(0.35), 400, super::super::flight::haste(Difficulty::Easy));
+        assert!(t.feats.iter().all(|n| (3..240).contains(n)), "por seis, sin encajar y de tres carreras, de 400: {:?}", t.feats);
     }
 
     #[test]
