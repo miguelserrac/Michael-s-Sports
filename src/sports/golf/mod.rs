@@ -91,7 +91,7 @@ pub static SPORT: SportDef = SportDef {
 fn plugin(app: &mut App) {
     play::install(app, ActivityId::Golf, setup, round::play);
     app.add_systems(Update, scene::make_room.run_if(state_changed::<Screen>));
-    app.add_systems(Update, (scene::tend, scene::flow, chart::draw).run_if(in_state(Screen::Match)));
+    app.add_systems(Update, (scene::tend, scene::flow, chart::draw, round::names).run_if(in_state(Screen::Match)));
 }
 
 /// Tramo del campo por el que se empieza: al azar, salvo en las pruebas.

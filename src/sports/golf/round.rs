@@ -26,6 +26,7 @@ use crate::progress::Progress;
 use crate::sky;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
+use crate::ui::world::WorldLabel;
 
 /// Segundos para tirar, cuándo se avisa y lo que se espera a quien ya ha dejado pasar un turno.
 const LIMIT: f32 = 22.0;
@@ -268,6 +269,9 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
     let mut kids: Vec<Entity> = set.balls.iter().chain(&set.coins).chain(&set.dots).chain([&set.ring, &halo, &set.beam, &set.pin]).copied().collect();
     for (b, l) in set.balls.iter().zip(&looks) {
         kit.commands.entity(*b).insert(Recorded);
+        if craft.leaves_hand() {
+            crate::sports::disc::scene::shine(kit, *b, l.color);
+        }
         let t = gear::trail_like(kit, *b, Vec3::ZERO, lighten(l.color, 0.3).with_alpha(0.72), 0.085, 0.6);
         kids.push(t);
     }
@@ -1075,6 +1079,13 @@ fn group(r: &Round, n: usize, actors: &mut Actors, table: bool) -> Framing {
     let eye = mid - d * far + Vec3::Y * 1.6;
     let eye = eye.with_y(eye.y.max(f.height(eye.xz()) + 1.0));
     (r.w(eye), r.w(mid + Vec3::Y * 0.226 * far), 0.66)
+}
+
+/// Nombres a la vista: el de quien juega, y los de todos con la tarjeta y al final.
+pub fn names(r: Option<Res<Round>>, mut labels: Query<&mut WorldLabel>) {
+    if let Some(r) = r {
+        scene::name_only(&mut labels, &r.avatars, r.last.filter(|_| !matches!(r.step, Step::Present | Step::Tally | Step::Finale)));
+    }
 }
 
 fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, actors: &mut Actors) {

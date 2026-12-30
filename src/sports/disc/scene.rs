@@ -206,6 +206,44 @@ pub fn target(kit: &mut Kit, gold: bool) -> Entity {
     e
 }
 
+/// Hace que un disco luzca de noche: un aro y una cara de luz, colgados de él.
+pub fn shine(kit: &mut Kit, disc: Entity, color: Color) {
+    let glow = kit.mats.glow.clone();
+    let c = lighten(color, 0.35);
+    let kind = u32::from_le_bytes(c.to_srgba().to_u8_array()) as usize;
+    let mesh = kit.cached_kind("disco de luz", kind, || {
+        let r = DISC;
+        let mut g = Geo::new();
+        g.tex(Tex::Plain).torus(Vec3::Y * 0.004, r, 0.017, Color::WHITE);
+        g.lathe(Vec3::Y * 0.004, &[(r * 0.98, 0.0), (r * 0.80, 0.022), (0.0, 0.028)], 36, c);
+        g.lathe(Vec3::Y * -0.004, &[(0.0, -0.012), (r * 0.98, -0.008)], 36, c);
+        g
+    });
+    let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(glow), Transform::IDENTITY, NotShadowCaster, island::Shown(island::When::Night))).id();
+    kit.commands.entity(disc).add_child(e);
+}
+
+/// Radio del disco de `gear`.
+const DISC: f32 = 0.137;
+
+/// Guirnalda de bombillas de colores que cuelga entre `posts`. Solo sale de noche.
+pub fn garland(kit: &mut Kit, posts: &[Vec3]) -> Entity {
+    let mut g = Geo::new();
+    g.tex(Tex::Plain);
+    for (k, w) in posts.windows(2).enumerate() {
+        let at = |t: f32| w[0].lerp(w[1], t) - Vec3::Y * 1.1 * 4.0 * t * (1.0 - t);
+        g.tube(&(0..=16).map(|i| at(i as f32 / 16.0)).collect::<Vec<_>>(), 0.012, hex(0x4a5a78));
+        for i in 1..12 {
+            let c = [hex(0xffe39a), hex(0xff9d86), hex(0x9fe8ff), hex(0xffd0ec)][(i + k) % 4];
+            g.ball(at(i as f32 / 12.0) - Vec3::Y * 0.10, 0.10, c);
+        }
+    }
+    let glow = kit.mats.glow.clone();
+    let e = kit.geo(g, &glow, Transform::IDENTITY);
+    kit.commands.entity(e).insert((NotShadowCaster, island::Shown(island::When::Night)));
+    e
+}
+
 pub fn balloon(kit: &mut Kit, k: usize) -> Entity {
     let c = [hex(0xffc42e), hex(0x8b6cf0), hex(0x36c98a), hex(0xff7fb5)][k % 4];
     let mesh = kit.cached_kind("globo del prado", k % 4, || {

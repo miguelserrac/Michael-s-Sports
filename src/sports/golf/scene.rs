@@ -19,6 +19,7 @@ use crate::props;
 use crate::state::{Lobby, Screen};
 use crate::textures::{Painter, Tex};
 use crate::ui::scenery::CameraRig;
+use crate::ui::world::WorldLabel;
 
 /// La bola y la bandera se ven más grandes de lo que son, para que se sigan desde el sofá.
 pub const BIG: f32 = 2.1;
@@ -81,6 +82,18 @@ pub fn make_room(lobby: Res<Lobby>, screen: Res<State<Screen>>, mut q: Query<(&O
     let busy = *screen.get() == Screen::Match && links.contains(&lobby.activity);
     for (o, mut v) in &mut q {
         v.set_if_neq(if busy && o.0 != lobby.activity { Visibility::Hidden } else { Visibility::Inherited });
+    }
+}
+
+/// Durante un turno solo sale el nombre de quien juega: los de quienes esperan, juntos, se amontonan.
+/// Con `who` a nada, los de todos.
+pub fn name_only(labels: &mut Query<&mut WorldLabel>, avatars: &[Entity], who: Option<usize>) {
+    for mut l in labels {
+        let Some(k) = l.follow.and_then(|e| avatars.iter().position(|a| *a == e)) else { continue };
+        let reach = if who.is_none_or(|w| w == k) { f32::MAX } else { 0.0 };
+        if l.reach != reach {
+            l.reach = reach;
+        }
     }
 }
 

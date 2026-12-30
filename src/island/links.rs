@@ -101,7 +101,7 @@ pub(super) fn view(p: Vec2) -> bool {
         let d = (l.axis[1] - l.axis[0]).normalize();
         let q = p - l.axis[0];
         // Y alrededor de cada green, donde se patea, se posa y está la cesta de los discos.
-        (-9.0..60.0).contains(&q.dot(d)) && q.perp_dot(d).abs() < 8.0 || p.distance(l.green.0) < l.green.1 + 9.5
+        (-9.0..60.0).contains(&q.dot(d)) && q.perp_dot(d).abs() < 8.0 || p.distance(l.green.0) < l.green.1 + 12.0
     })
 }
 

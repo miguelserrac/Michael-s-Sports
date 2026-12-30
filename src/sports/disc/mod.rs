@@ -119,6 +119,7 @@ pub static SPORT: SportDef = SportDef {
 
 fn plugin(app: &mut App) {
     play::install(app, ActivityId::DiscDog, kiko::setup, kiko::play);
+    app.add_systems(Update, kiko::names.run_if(in_state(crate::state::Screen::Match)));
     play::install(app, ActivityId::DiscGolf, setup_links, crate::sports::golf::round::play);
 }
 

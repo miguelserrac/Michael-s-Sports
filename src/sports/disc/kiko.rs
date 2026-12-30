@@ -25,9 +25,10 @@ use crate::progress::Progress;
 use crate::sky;
 use crate::sports::golf::craft::firm;
 use crate::sports::golf::physics::{Event, Trace, Turf, turn};
-use crate::sports::golf::scene::{Frame, beam, follow, hidden, lantern, smooth};
+use crate::sports::golf::scene::{Frame, beam, follow, hidden, lantern, name_only, smooth};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
+use crate::ui::world::WorldLabel;
 
 const LIMIT: f32 = 20.0;
 const WARN: f32 = 12.0;
@@ -179,9 +180,13 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
     let mut kids = vec![kiko];
     let discs_e: Vec<Entity> = looks.iter().map(|l| gear::spawn(kit, Gear::Disc, *l, hidden())).collect();
     let bites: Vec<Entity> = looks.iter().map(|l| gear::spawn(kit, Gear::Disc, *l, hidden())).collect();
+    for (e, l) in bites.iter().zip(&looks) {
+        scene::shine(kit, *e, l.color);
+    }
     for (e, l) in discs_e.iter().zip(&looks) {
         kit.commands.entity(*e).insert(Recorded);
         kids.push(*e);
+        scene::shine(kit, *e, l.color);
         kids.push(gear::trail_like(kit, *e, Vec3::ZERO, lighten(l.color, 0.3).with_alpha(0.5), 0.08, 0.45));
     }
     let bitten = bites.clone();
@@ -203,8 +208,11 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
     }
     let beam = beam(kit);
     kids.push(beam);
-    for (x, z) in [(-9.5f32, -7.0f32), (10.5, -13.0), (-10.5, -25.0), (10.5, -31.0)] {
-        kids.push(lantern(kit, Vec3::new(x, meadow.height(Vec2::new(x, z)), z), 1_100_000.0));
+    // De noche, cuatro farolas a cada lado del prado con guirnaldas de bombillas entre ellas.
+    for side in [-1.0f32, 1.0] {
+        let feet: Vec<Vec3> = [-2.5f32, -14.0, -25.5, -37.0].iter().map(|z| { let x = side * 10.5; Vec3::new(x, meadow.height(Vec2::new(x, *z)), *z) }).collect();
+        kids.extend(feet.iter().map(|p| lantern(kit, *p, 1_100_000.0)));
+        kids.push(scene::garland(kit, &feet.iter().map(|p| *p + Vec3::Y * 3.75).collect::<Vec<_>>()));
     }
     let stage = Stage::new(0, discs, |j| dice(j + seed * 977));
     let mut r = Round {
@@ -740,6 +748,13 @@ fn run(kit: &mut Kit, r: &mut Round, hound: &mut Hound, dt: f32) {
     }
 }
 
+/// Nombres a la vista: el de quien tira, y los de todos al presentar y al final.
+pub fn names(r: Option<Res<Round>>, mut labels: Query<&mut WorldLabel>) {
+    if let Some(r) = r {
+        name_only(&mut labels, &r.avatars, Some(r.who).filter(|_| !matches!(r.step, Step::Arrive | Step::Finale)));
+    }
+}
+
 fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, actors: &mut Actors) {
     let n = court.n();
     court.game.turn = None;
@@ -813,7 +828,16 @@ fn show(r: &mut Round, court: &Court, rig: &CameraRig, props: &mut Props) {
             None => hidden(),
         });
     }
-    set(r.beam, follow(rig));
+    // De noche, el foco va con Kiko en cuanto sale corriendo.
+    let star = match r.step {
+        Step::Fly => Some(r.trace.at(r.t).lerp(r.chase.at, 0.5)),
+        Step::Show(_) => Some(r.chase.at),
+        _ => None,
+    };
+    set(r.beam, match star {
+        Some(p) => Transform::from_translation(p + (rig.eye - p).with_y(0.0).clamp_length_max(3.2) + Vec3::Y * 4.2),
+        None => follow(rig),
+    });
     let line = r.step == Step::Aim && !court.bot(r.who) && !r.preview.path.is_empty();
     let reach = court.level().pick(1.0, 0.55, 0.28) * r.preview.air;
     let march = (court.t() * 0.9).fract();
