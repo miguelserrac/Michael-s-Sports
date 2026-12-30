@@ -410,6 +410,32 @@ fn nothing_piles_up() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
+/// Una tarde entera sin cerrar el juego: todas las actividades, dos vueltas. La segunda no deja más
+/// que la primera. Lo que se queda guardado de cada deporte se ve en la lista.
+#[test]
+#[ignore = "todas las actividades dos veces en el mismo juego: tarda"]
+fn a_whole_evening() {
+    let memory = || {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        status.lines().find_map(|l| l.strip_prefix("VmRSS:")).and_then(|l| l.split_whitespace().next()?.parse::<usize>().ok()).unwrap_or(0) / 1024
+    };
+    let mut g = Playtest::new().coarse(FPS);
+    let mut laps = vec![];
+    for lap in 0..2 {
+        for id in ActivityId::ALL.into_iter().filter(|a| a.spec().ready && wanted(a.spec().slug)) {
+            g.play(id, 0, 1, id.spec().players.1);
+            g.until(20.0, "juego", |g| g.phase() == Phase::Play);
+            g.fool(4.0);
+            g.act(UiAction::ExitToMenu);
+            g.run(2.0);
+            println!("{lap} {:>16}: {:?} {} MB", id.spec().slug, census(&mut g), memory());
+        }
+        laps.push(census(&mut g));
+    }
+    let (a, b) = (laps[0], laps[1]);
+    assert!((0..5).all(|k| b[k] <= a[k] + [20, 0, 12, 12, 12][k]), "{laps:?}");
+}
+
 macro_rules! hassles {
     ($($name:ident $part:expr),+) => {$(
         #[test]
