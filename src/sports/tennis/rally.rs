@@ -79,6 +79,8 @@ pub struct Body {
     /// Hasta cuándo no puede volver a golpear, ni arrancar a correr.
     rest: f32,
     frozen: f32,
+    /// Se dejó pasar un turno de saque: a la siguiente se le espera menos.
+    asleep: bool,
     /// Lo que suele retrasarse: la tele y las manos de cada casa tienen su tiempo.
     habit: f32,
 }
@@ -143,9 +145,9 @@ pub struct Rally {
 pub const RELEASE: f32 = 0.35;
 /// Altura a la que se suelta.
 const HAND: f32 = 1.62;
-/// Segundos para sacar: aviso y tope, tras el que se saca solo y suave.
-pub const HINT: f32 = 12.0;
+/// Segundos para sacar: el tope, tras el que se saca solo y suave, y lo que se avisa antes.
 pub const LIMIT: f32 = 20.0;
+pub const WARN: f32 = 8.0;
 /// Con cuánta antelación arranca el brazo de una CPU.
 const WINDUP: f32 = 0.42;
 /// Vallas del recinto.
@@ -179,7 +181,7 @@ impl Rally {
             let end = ends[teams[i]];
             let lane = if (0..i).any(|k| teams[k] == teams[i]) { -1.0 } else { 1.0 };
             let at = Vec2::new(lane * 1.7 * end, 6.0 * end);
-            Body { at, v: Vec2::ZERO, goal: at, route: vec![], hurry: 1.0, run: if human[i] { 5.6 } else { legs(skill[i]) }, skill: skill[i], human: human[i], front: false, lane, rest: 0.0, frozen: 0.0, habit: 0.0 }
+            Body { at, v: Vec2::ZERO, goal: at, route: vec![], hurry: 1.0, run: if human[i] { 5.6 } else { legs(skill[i]) }, skill: skill[i], human: human[i], front: false, lane, rest: 0.0, frozen: 0.0, asleep: false, habit: 0.0 }
         });
         let mut r = Self {
             clock: 0.0,
@@ -350,6 +352,7 @@ impl Rally {
     /// Una persona ha dado un golpe con su mando.
     pub fn swing(&mut self, i: usize, s: &Swing, source: Source) {
         let made = self.clock - s.ago.clamp(0.0, 0.3);
+        self.bodies[i].asleep = false;
         if self.clock < self.bodies[i].rest {
             return;
         }
@@ -406,6 +409,11 @@ impl Rally {
     fn air(&mut self, i: usize, late: Option<f32>) {
         self.bodies[i].rest = self.clock + self.touch.rest;
         self.events.push(News::Air { who: i, late });
+    }
+
+    /// Lo que se espera a que saque una persona.
+    pub fn limit(&self) -> f32 {
+        if self.bodies[self.server].asleep { 7.0 } else { LIMIT }
     }
 
     fn serve_point(&self) -> Vec3 {
@@ -580,7 +588,13 @@ impl Rally {
             }
             Stage::Ready(since) => {
                 let gone = self.clock - since;
-                if gone > if self.bodies[self.server].human { LIMIT } else { 0.75 } {
+                let human = self.bodies[self.server].human;
+                if gone > if human { self.limit() } else { 0.75 } {
+                    if human {
+                        // Nadie contesta: saca el juego, y suave.
+                        self.tosses = 2;
+                        self.bodies[self.server].asleep = true;
+                    }
                     self.toss();
                 }
             }
@@ -646,7 +660,7 @@ impl Rally {
             }
         } else if t > RELEASE + TOSS - LEAD + self.touch.late + self.bodies[who].habit + 0.08 {
             self.tosses += 1;
-            self.stage = Stage::Ready(self.clock - if self.tosses >= 2 { LIMIT - 1.0 } else { 0.0 });
+            self.stage = Stage::Ready(self.clock - if self.tosses >= 2 { self.limit() - 1.0 } else { 0.0 });
             self.ball.v = Vec3::ZERO;
             self.events.push(News::Caught(who));
         }
@@ -816,6 +830,47 @@ pub mod tests {
             assert!((4.0..10.0).contains(&hits), "{info}");
             assert!(all.iter().all(|n| *n < 60.0) && count(How::Winner) > 0.12 && count(How::DoubleFault) < 0.12 && count(How::Ace) < 0.2, "{info}");
         }
+    }
+
+    /// Con todo el mundo de cañas, el partido sigue y se acaba.
+    #[test]
+    fn nobody_can_stop_a_match() {
+        let mut r = Rally::new(3, [0, 0, 1, 1], 0, [true; 4], [0.5; 4], 0.0, 5);
+        let mut last = 0.0f32;
+        let mut points = 0;
+        while r.stage != Stage::Over {
+            r.advance(0.1);
+            for e in std::mem::take(&mut r.events) {
+                if let News::Point { .. } = e {
+                    assert!(r.clock - last < 50.0, "un punto de {} s", r.clock - last);
+                    (last, points) = (r.clock, points + 1);
+                }
+            }
+        }
+        assert!(points >= 8 && r.clock < 450.0, "{points} puntos en {} s", r.clock);
+    }
+
+    /// Quien lanza la bola y no le da puede repetir; y un golpe a destiempo se ve.
+    #[test]
+    fn a_missed_toss_comes_back() {
+        let mut r = Rally::new(1, [0, 0, 1, 1], 0, [true; 4], [0.5; 4], 0.0, 5);
+        let mut seen = vec![];
+        let mut swings = 0;
+        for _ in 0..60 * 12 {
+            r.advance(1.0 / 60.0);
+            if matches!(r.stage, Stage::Ready(t) if r.clock > t + 0.5) {
+                r.swing(0, &Swing::new(0.6), Source::Touch);
+            }
+            if matches!(r.stage, Stage::Toss(t) if r.clock > t + 0.65 && swings == 0) {
+                r.swing(0, &Swing::new(0.6), Source::Touch);
+                swings = 1;
+            }
+            seen.append(&mut r.events);
+        }
+        let first = |f: fn(&News) -> bool| seen.iter().position(f).expect("tenía que pasar");
+        assert!(first(|e| matches!(e, News::Toss(0))) < first(|e| matches!(e, News::Air { who: 0, late: Some(l) } if *l < 0.0)));
+        assert!(first(|e| matches!(e, News::Air { .. })) < first(|e| matches!(e, News::Caught(0))));
+        assert!(seen.iter().any(|e| matches!(e, News::Hit { who: 0, stroke: Stroke::Serve, .. })), "a la tercera saca solo");
     }
 
     /// Cuántos partidos gana una persona sola, con su pareja y sus rivales de CPU.

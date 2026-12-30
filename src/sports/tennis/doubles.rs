@@ -26,6 +26,7 @@ use crate::play::{Actor, Cameras, Court, crowd::Mood, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
+use crate::ui::world::{WorldLabel, tag};
 
 /// Opciones de duración: juegos y si dos personas van a cada lado de la red.
 pub const LENGTHS: [(u8, bool); 4] = [(1, false), (3, false), (5, false), (3, true)];
@@ -53,6 +54,8 @@ pub struct Duel {
     /// Un recogepelotas ya la tiene.
     picked: bool,
     prepared: bool,
+    /// Ya se está con los ganadores.
+    closing: bool,
     joys: [Option<bool>; 4],
 }
 
@@ -75,7 +78,7 @@ fn behind(end: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     // Con la bola encima, se abre un poco.
     let lift = (focus.y - 3.0).clamp(0.0, 3.0);
     if narrow {
-        (Vec3::new(x * 0.55, 6.6 + lift * 0.3, end * 22.4), Vec3::new(x * 0.62, 0.7 + lift * 0.25, end * 1.2), 0.80)
+        (Vec3::new(x * 0.55, 7.2 + lift * 0.3, end * 21.6), Vec3::new(x * 0.62, 0.2 + lift * 0.25, end * 3.4), 0.70)
     } else {
         (Vec3::new(x * 0.24, 6.3 + lift * 0.35, end * 22.4), Vec3::new(x * 0.34, 0.35 + lift * 0.3, end * 2.6), 0.62)
     }
@@ -120,13 +123,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         let ball = gear::hold(&mut kit, e, gear::LEFT, gear::Piece::TennisBall, gear::Look::plain(scene::BALL));
         kit.commands.entity(ball).insert((InHand(i), Visibility::Hidden));
         scene::halo(&mut kit, e, i);
-        // Los que se ven de espaldas llevan el nombre a los pies: encima de ellos va el aro del saque.
-        let height = if owners.is_empty() && teams[i] == 0 { -0.30 } else { 2.15 };
-        if owners.is_empty() {
-            fx::name_over(&mut kit, e, i, &session, height);
-        } else {
-            fx::name_in_views(&mut kit, e, i, &session, height, owners.len());
-        }
+        name(&mut kit, e, i, &session, &teams, &owners);
         kids.push(e);
     }
     kit.adopt(root, &kids);
@@ -137,8 +134,19 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     mood.0 = 0.0;
     kit.commands.insert_resource(Duel {
         owners, view, focus: Vec3::Y, marks: [(Vec3::ZERO, -99.0); MARKS], next_mark: 0, top: 0.0, speed: 0.0, replay: None, points: 0, last_replay: 0, from: Vec3::ZERO, call: String::new(), picked: false,
-        prepared: false, joys: [None; 4], r,
+        prepared: false, closing: false, joys: [None; 4], r,
     });
+}
+
+/// El nombre, sobre la cabeza; a los pies en quienes se ven de espaldas, que encima llevan el aro
+/// del saque.
+fn name(kit: &mut Kit, e: Entity, i: usize, session: &Session, teams: &[usize; 4], owners: &[usize]) {
+    let views: Vec<(Option<usize>, usize)> = if owners.is_empty() { vec![(None, 0)] } else { owners.iter().enumerate().map(|(k, o)| (Some(k), teams[*o])).collect() };
+    for (view, near) in views {
+        let label = WorldLabel { view, ..WorldLabel::over(e, if teams[i] == near { -0.32 } else { 2.15 }) };
+        let t = tag(&mut kit.commands, label, session.name(i), 20.0, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
+        kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
+    }
 }
 
 /// Gesto del avatar para cada golpe.
@@ -295,10 +303,9 @@ fn tell(e: News, duel: &mut Duel, kit: &mut Kit, court: &mut Court, cams: &mut C
         News::Change => {
             fx::shout(&mut kit.commands, "Cambio de lado", hex(0x2fa7a0), 1.8);
             let old = -duel.r.end(0);
-            for c in cams.each() {
-                c.cut_to(Vec3::new(9.6, 5.6, old * 12.5), Vec3::new(-1.0, 0.6, old), 0.72);
-                c.drift(0.05, 0.10);
-            }
+            cams.aside(true);
+            cams.main.cut_to(Vec3::new(9.6, 5.6, old * 12.5), Vec3::new(-1.0, 0.6, old), 0.72);
+            cams.main.drift(0.05, 0.10);
         }
     }
 }
@@ -357,7 +364,7 @@ fn point(team: usize, how: How, by: usize, won: Won, duel: &mut Duel, kit: &mut 
     duel.points += 1;
     // Repetición de lo mejor, y no todo el rato.
     let worth = matches!(how, How::Winner | How::Ace) && r.strokes != 2 && (long || how == How::Ace || r.ball.v.length() > 9.0);
-    if won == Won::Match || worth && duel.points >= duel.last_replay + 4 {
+    if won == Won::Match && duel.owners.is_empty() || won != Won::Match && worth && duel.points >= duel.last_replay + 4 {
         duel.last_replay = duel.points;
         let end = duel.from.z.signum();
         let side = if duel.from.x > 0.0 { -1.0 } else { 1.0 };
@@ -377,7 +384,7 @@ fn pads(duel: &Duel, court: &mut Court) {
         let mine = r.countdown(i).is_some();
         match r.stage {
             Stage::Ready(since) if i == r.server => {
-                let hint = if r.clock - since > HINT { "Golpea ya o sacará solo." } else { "Primero la lanzas; luego le das arriba." };
+                let hint = if r.clock - since > r.limit() - WARN { "Golpea ya o sacará solo." } else { "Primero la lanzas; luego le das arriba." };
                 court.pad(i, "¡Sacas tú!", "Golpea para lanzar la bola.", true, pad().hint(hint));
             }
             Stage::Toss(_) if i == r.server => court.pad(i, "¡Ahora!", "Dale cuando se cierre el aro.", true, pad()),
@@ -537,7 +544,7 @@ fn scoreboard(duel: &mut Duel, court: &mut Court) {
     let hint = match r.stage {
         Stage::Ready(since) if !court.bot(r.server) => {
             let who = court.session.name(r.server);
-            if r.clock - since > HINT { format!("{who}: golpea o se sacará solo") } else { format!("Saca {who}: golpea para lanzar la bola") }
+            if r.clock - since > r.limit() - WARN { format!("{who}: golpea o se sacará solo") } else { format!("Saca {who}: golpea para lanzar la bola") }
         }
         _ => String::new(),
     };
@@ -573,9 +580,21 @@ fn film(duel: &mut Duel, cams: &mut Cameras, dt: f32) {
     if r.stage == Stage::Change && !r.crossed() {
         return;
     }
+    if let (Stage::Dead(_) | Stage::Over, Some(team)) = (r.stage, r.score.winner()) {
+        // Final: con los ganadores, a pantalla entera.
+        cams.aside(true);
+        let w: Vec<Vec2> = (0..4).filter(|i| r.teams[*i] == team).map(|i| r.bodies[i].at).collect();
+        let (mid, end) = ((w[0] + w[1]) / 2.0, r.ends[team]);
+        let shot = (Vec3::new(mid.x * 0.6 + 1.5, 2.4, mid.y - end * (6.0 + w[0].distance(w[1]) * 0.6)), Vec3::new(mid.x, 1.1, mid.y), 0.7);
+        if duel.owners.is_empty() { cams.main.aim(shot.0, shot.1, shot.2) } else if !duel.closing { cams.main.cut_to(shot.0, shot.1, shot.2) }
+        duel.closing = true;
+        cams.main.speed = 1.8;
+        return;
+    }
+    cams.aside(false);
+    // Tras el cambio de lado, un corte: la cámara no cruza la pista volando.
     let fresh = |c: &mut CameraRig, s: (Vec3, Vec3, f32)| {
-        // Tras el cambio de lado, un corte: la cámara no cruza la pista volando.
-        if c.eye.z.signum() != s.0.z.signum() || (c.eye.y - 5.6).abs() < 1e-3 && c.eye.x > 9.0 { c.cut_to(s.0, s.1, s.2) } else { c.aim(s.0, s.1, s.2) }
+        if (c.eye.y - 5.6).abs() < 1e-3 || c.eye.z.signum() != s.0.z.signum() { c.cut_to(s.0, s.1, s.2) } else { c.aim(s.0, s.1, s.2) }
         c.speed = 2.6;
     };
     if cams.on() {
@@ -588,17 +607,7 @@ fn film(duel: &mut Duel, cams: &mut Cameras, dt: f32) {
         return;
     }
     duel.view = (0..4).find(|i| r.bodies[*i].human).map_or(r.ends[0], |i| r.end(i));
-    let mut shot = behind(duel.view, duel.focus, false);
-    if let (Stage::Dead(_) | Stage::Over, Some(team)) = (r.stage, r.score.winner()) {
-        // Final: con los ganadores.
-        let w: Vec<Vec2> = (0..4).filter(|i| r.teams[*i] == team).map(|i| r.bodies[i].at).collect();
-        let mid = (w[0] + w[1]) / 2.0;
-        let end = r.ends[team];
-        shot = (Vec3::new(mid.x * 0.6 + 1.5, 2.4, mid.y - end * (6.0 + w[0].distance(w[1]) * 0.6)), Vec3::new(mid.x, 1.1, mid.y), 0.7);
-        cams.main.speed = 1.8;
-        cams.main.aim(shot.0, shot.1, shot.2);
-        return;
-    }
+    let shot = behind(duel.view, duel.focus, false);
     fresh(&mut cams.main, shot);
 }
 

@@ -100,6 +100,14 @@ impl Cameras<'_> {
         self.views.on()
     }
 
+    /// Pantalla entera por un momento (con la cámara `main`), sin perder las vistas.
+    pub fn aside(&mut self, on: bool) {
+        // Sin tocar el recurso si ya está así: cada cambio redibuja el marcador.
+        if self.views.aside != on {
+            self.views.aside(on);
+        }
+    }
+
     /// Quién tiene vista propia. Si no se ha partido, quien se pidió.
     pub fn owners(&self) -> Vec<usize> {
         self.views.rigs.iter().map(|r| r.0).collect()
