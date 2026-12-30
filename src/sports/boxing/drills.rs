@@ -2,7 +2,6 @@
 
 use std::f32::consts::PI;
 
-use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::bout::Kind;
