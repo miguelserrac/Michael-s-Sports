@@ -6,7 +6,6 @@ use bevy::prelude::*;
 use super::anim::*;
 use super::spec;
 use crate::geo::*;
-use crate::kit::Kit;
 use crate::motion::Side;
 use crate::shots::Studio;
 use crate::textures::Tex;
@@ -69,15 +68,15 @@ pub fn sheets(s: &mut Studio) {
         ("table-back", PaddleBackhand), ("table-serve", PaddleServe), ("bow", Loose), ("cut-0", Cut(0)), ("cut-2", Cut(2)), ("cut-4", Cut(4)), ("cut-6", Cut(6)), ("cut-7", Cut(7)), ("stagger", Stagger),
         ("topple", Topple), ("golf", GolfSwing), ("putt", Putt), ("disc", DiscThrow), ("catch", Catch), ("shot", JumpShot), ("pass", Pass), ("steal", Steal(Right)), ("rebound", Rebound),
         ("bat", BatSwing), ("pitch", Pitch), ("throw", Throw), ("scoop", Scoop), ("jab", Jab(Left)), ("cross", Jab(Right)), ("hook-l", Hook(Left)), ("hook-r", Hook(Right)), ("uppercut", Uppercut(Right)),
-        ("dodge", Dodge(Right)), ("duck", Duck), ("hurt", Hurt(Right)), ("knockdown", Knockdown), ("getup", GetUp), ("paddle", Paddle(Right)), ("hop", BoardJump), ("trick-0", Trick(0)),
-        ("trick-1", Trick(1)), ("trick-2", Trick(2)), ("trick-3", Trick(3)), ("wipeout", Wipeout), ("flare", Flare), ("five", HighFive), ("shake", Congratulate), ("bowing", Bow), ("pickup", PickUp),
+        ("dodge", Dodge(Right)), ("hurt", Hurt(Right)), ("knockdown", Knockdown), ("getup", GetUp), ("paddle", Paddle(Right)), ("hop", BoardJump), ("trick-0", Trick(0)),
+        ("trick-1", Trick(1)), ("trick-2", Trick(2)), ("trick-3", Trick(3)), ("wipeout", Wipeout), ("flare", Flare), ("five", HighFive), ("bowing", Bow),
     ] {
         strip(s, &format!("pose-{name}"), Reel::Act(a.home(), a));
     }
     for (name, a, secs) in [
         ("cheer", Anim::Cheer, 1.2), ("pump", Anim::FistPump, 1.1), ("twirl", Anim::Twirl, 2.0), ("flex", Anim::Flex, 2.3), ("party", Anim::Party, 1.0), ("sad", Anim::Sad, 3.0), ("facepalm", Anim::FacePalm, 2.0),
         ("shrug", Anim::Shrug, 2.4), ("kneel", Anim::Kneel, 2.0), ("stomp", Anim::Stomp, 0.95), ("idle", Anim::Idle, 14.0), ("hips", Anim::Hips, 14.0), ("arms", Anim::ArmsCrossed, 14.0), ("wave", Anim::Wave, 0.6),
-        ("clap", Anim::Clap, 0.4), ("root", Anim::Root, 2.6), ("watch", Anim::Watch, 4.0), ("dribble", Anim::Dribble, 0.56), ("guard", Anim::BoxGuard, 1.2), ("canoe", Anim::Canoe, 2.0), ("board", Anim::Board, 1.0),
+        ("clap", Anim::Clap, 0.4), ("watch", Anim::Watch, 4.0), ("dribble", Anim::Dribble, 0.56), ("guard", Anim::BoxGuard, 1.2), ("canoe", Anim::Canoe, 2.0), ("board", Anim::Board, 1.0),
         ("scooter", Anim::WaterScooter, 1.0), ("bike", Anim::Bike, 0.87), ("bike-up", Anim::BikeStand, 0.87), ("fall", Anim::Freefall, 1.0), ("canopy", Anim::Canopy, 2.8), ("pilot", Anim::Pilot, 1.0),
         ("float", Anim::Float, 1.4),
     ] {

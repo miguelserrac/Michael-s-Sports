@@ -55,7 +55,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Suelta con la fuerza justa.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [10.0, 17.0, 26.0],
             badges: [
                 Badge { title: "Mano caliente", text: "Suma 22 puntos en un concurso.", test: Test::Mark(22.0) },
@@ -94,7 +94,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Sin balón: pulsa tu tecla para saltar, o arrastra a un lado para robar.",
                 },
             ],
-            mark: Mark { name: "Diferencia", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [0.0, 6.0, 15.0],
             badges: [
                 Badge { title: "Paliza de barrio", text: "Gana por 15 puntos.", test: Test::Mark(15.0) },

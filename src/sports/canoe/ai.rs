@@ -1,7 +1,5 @@
 //! La CPU con la pala: lleva el compás, alterna y da dos seguidas del mismo lado para girar.
 
-use bevy::prelude::*;
-
 use super::course::Course;
 use super::physics::{BEAT, Canoe, off};
 use crate::motion::Side;

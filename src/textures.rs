@@ -783,32 +783,8 @@ impl Painter {
         self.fill_in(c, h, color, |p| polyline(p, pts) - w)
     }
 
-    pub fn polygon(&mut self, pts: &[Vec2], color: Color) -> &mut Self {
-        self.polygon_grown(pts, 0.0, color)
-    }
-
-    /// Polígono con las esquinas redondeadas `grow` hacia fuera.
-    pub fn polygon_grown(&mut self, pts: &[Vec2], grow: f32, color: Color) -> &mut Self {
-        let (c, h) = bounds(pts, grow + 0.03);
-        self.fill_in(c, h, color, |p| polygon(p, pts) - grow)
-    }
-
     pub fn rect(&mut self, c: Vec2, half: Vec2, radius: f32, color: Color) -> &mut Self {
         self.fill_in(c, half + Vec2::splat(0.03), color, |p| rounded_rect(p - c, half, radius))
-    }
-
-    /// Texto con cifras, «+» y «-»; `h` es la altura de las cifras.
-    pub fn number(&mut self, text: &str, c: Vec2, h: f32, w: f32, color: Color) -> &mut Self {
-        let advance = h * 0.74;
-        let x0 = c.x - advance * (text.chars().count() as f32 - 1.0) / 2.0;
-        for (i, ch) in text.chars().enumerate() {
-            let o = Vec2::new(x0 + advance * i as f32, c.y);
-            for s in strokes(ch) {
-                let pts: Vec<Vec2> = s.iter().map(|p| o + *p * h).collect();
-                self.line(&pts, w, color);
-            }
-        }
-        self
     }
 
     /// Texto con la letra gruesa del juego, girado `angle` alrededor de `c`. `h` es la altura de
@@ -962,19 +938,6 @@ fn polyline(p: Vec2, pts: &[Vec2]) -> f32 {
     pts.windows(2).map(|s| segment(p, s[0], s[1])).fold(f32::MAX, f32::min)
 }
 
-fn polygon(p: Vec2, pts: &[Vec2]) -> f32 {
-    let mut d = f32::MAX;
-    let mut inside = false;
-    for i in 0..pts.len() {
-        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-        d = d.min(segment(p, a, b));
-        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-            inside = !inside;
-        }
-    }
-    if inside { -d } else { d }
-}
-
 pub fn rounded_rect(p: Vec2, half: Vec2, r: f32) -> f32 {
     let q = p.abs() - half + Vec2::splat(r);
     q.max(Vec2::ZERO).length() + q.max_element().min(0.0) - r
@@ -985,34 +948,9 @@ pub fn arc(c: Vec2, r: Vec2, from: f32, to: f32) -> Vec<Vec2> {
     (0..=16).map(|i| c + Vec2::from_angle((from + (to - from) * i as f32 / 16.0) * TAU) * r).collect()
 }
 
-/// Trazos de una cifra dentro de una caja de altura 1.
-fn strokes(ch: char) -> Vec<Vec<Vec2>> {
-    let v = |x: f32, y: f32| Vec2::new(x, y);
-    let chain = |mut a: Vec<Vec2>, b: &[Vec2]| {
-        a.extend(b);
-        a
-    };
-    match ch {
-        '0' => vec![arc(v(0.0, 0.0), v(0.25, 0.42), 0.0, 1.0)],
-        '1' => vec![vec![v(-0.16, 0.24), v(0.04, 0.42), v(0.04, -0.42)]],
-        '2' => vec![chain(arc(v(0.0, 0.18), v(0.24, 0.24), 0.45, -0.1), &[v(-0.25, -0.42), v(0.26, -0.42)])],
-        '3' => vec![arc(v(-0.02, 0.2), v(0.23, 0.22), 0.42, -0.25), arc(v(-0.02, -0.2), v(0.26, 0.22), 0.25, -0.42)],
-        '4' => vec![vec![v(0.12, -0.42), v(0.12, 0.42), v(-0.28, -0.16), v(0.28, -0.16)]],
-        '5' => vec![chain(vec![v(0.22, 0.42), v(-0.18, 0.42), v(-0.22, 0.06)], &arc(v(-0.02, -0.14), v(0.26, 0.27), 0.32, -0.4))],
-        '6' => vec![arc(v(0.0, -0.17), v(0.25, 0.25), 0.0, 1.0), vec![v(-0.24, -0.12), v(-0.12, 0.2), v(0.12, 0.42)]],
-        '7' => vec![vec![v(-0.24, 0.42), v(0.25, 0.42), v(-0.06, -0.42)]],
-        '8' => vec![arc(v(0.0, 0.21), v(0.2, 0.2), 0.0, 1.0), arc(v(0.0, -0.2), v(0.25, 0.22), 0.0, 1.0)],
-        '9' => vec![arc(v(0.0, 0.17), v(0.25, 0.25), 0.0, 1.0), vec![v(0.24, 0.12), v(0.12, -0.2), v(-0.12, -0.42)]],
-        '+' => vec![vec![v(-0.26, 0.0), v(0.26, 0.0)], vec![v(0.0, -0.26), v(0.0, 0.26)]],
-        '-' => vec![vec![v(-0.24, 0.0), v(0.24, 0.0)]],
-        _ => vec![],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geo::hex;
 
     #[test]
     fn atlas_has_every_layer_with_mips() {
@@ -1064,10 +1002,8 @@ mod tests {
     #[test]
     fn painter_draws_inside_and_not_outside() {
         let mut p = Painter::new(64, Color::BLACK);
-        p.circle(Vec2::ZERO, 0.5, Color::WHITE).number("+4", Vec2::new(0.0, 0.8), 0.2, 0.03, hex(0xff0000));
+        p.circle(Vec2::ZERO, 0.5, Color::WHITE);
         assert!(p.pixels()[32 * 64 + 32].x > 0.999);
         assert_eq!(p.pixels()[63 * 64].x, 0.0);
-        assert!(p.pixels().iter().any(|c| c.x > 0.9 && c.y < 0.1));
-        assert!("0123456789+-".chars().all(|c| !strokes(c).is_empty()));
     }
 }

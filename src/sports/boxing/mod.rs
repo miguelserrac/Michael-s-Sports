@@ -50,7 +50,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Mantén tu tecla para cubrirte. Aporrear cansa.",
                 },
             ],
-            mark: Mark { name: "Asaltos ganados", unit: "asaltos", digits: 0, lower: false },
+            mark: Mark { unit: "asaltos", digits: 0, lower: false },
             solo: [0.0, 2.0, 3.0],
             badges: [
                 Badge { title: "Por la vía rápida", text: "Gana sin llegar a los puntos.", test: Test::Stat("knockout", 1.0) },

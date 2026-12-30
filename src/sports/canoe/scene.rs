@@ -1,7 +1,6 @@
 //! Lo que hay en el río: puertas, rocas, patos, pancartas de salida y meta, gente en las orillas y
 //! la foto de la tarjeta.
 
-use std::f32::consts::PI;
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;

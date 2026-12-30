@@ -73,11 +73,6 @@ impl Sheet {
         }
     }
 
-    /// ¿Ha empezado ya la décima entrada?
-    pub fn starts_tenth(&self) -> bool {
-        self.starts().len() == 10
-    }
-
     /// Lo que se escribe en cada entrada: «X», «7 /», «9 –».
     pub fn cells(&self) -> Vec<String> {
         let mark = |v: u8| if v == 0 { "–".to_string() } else { v.to_string() };

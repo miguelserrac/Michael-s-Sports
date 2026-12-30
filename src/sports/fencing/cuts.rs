@@ -38,22 +38,8 @@ pub enum Thing {
 
 impl Thing {
     pub const PLAIN: [Thing; 8] = [Thing::Melon, Thing::Pineapple, Thing::Orange, Thing::Bread, Thing::Cheese, Thing::Bamboo, Thing::Log, Thing::Candle];
+    #[cfg(test)]
     pub const ALL: [Thing; 10] = [Thing::Melon, Thing::Pineapple, Thing::Orange, Thing::Bread, Thing::Cheese, Thing::Bamboo, Thing::Log, Thing::Candle, Thing::Cake, Thing::Bell];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Thing::Melon => "Sandía",
-            Thing::Pineapple => "Piña",
-            Thing::Orange => "Naranja",
-            Thing::Bread => "Hogaza",
-            Thing::Cheese => "Queso",
-            Thing::Bamboo => "Bambú",
-            Thing::Log => "Tronco",
-            Thing::Candle => "Velón",
-            Thing::Cake => "Tarta",
-            Thing::Bell => "Campana",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

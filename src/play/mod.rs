@@ -24,7 +24,7 @@ pub mod views;
 pub mod wake;
 
 pub use court::Court;
-pub use fx::{Ttl, burst, jolt, loose, pop_text, shout, splash};
+pub use fx::{Ttl, shout};
 pub use views::Cameras;
 
 use std::collections::BTreeMap;

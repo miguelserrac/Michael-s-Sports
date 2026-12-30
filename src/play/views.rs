@@ -25,7 +25,6 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 
-use crate::geo::*;
 use crate::pulse::Picture;
 use crate::state::*;
 use crate::ui::canvas;
@@ -145,11 +144,6 @@ impl Cameras<'_> {
             return self.views.rigs.iter_mut().find(|r| r.0 == player).map(|r| &mut r.1).expect("acaba de estar");
         }
         &mut self.main
-    }
-
-    /// Trozo del lienzo de un jugador.
-    pub fn rect(&self, player: usize) -> Rect {
-        self.views.rect(player)
     }
 
     /// Todas las cámaras, para sacudirlas o cambiarles la rapidez a la vez.

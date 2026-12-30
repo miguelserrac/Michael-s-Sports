@@ -12,7 +12,7 @@ use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 
 use super::anim::{AvatarAnim, AvatarParts, Face, GRIP};
-pub use super::body::{OutfitLook, css, outfit_looks};
+pub use super::body::{OutfitLook, outfit_looks};
 use super::body::{bow, flared, frame, sew};
 use super::face::{self, Expr};
 use super::hair::{hair, shell};
@@ -35,6 +35,7 @@ pub const NECK: f32 = 0.47;
 pub const UPPER_ARM: f32 = 0.225;
 pub const THIGH: f32 = 0.35;
 /// Altura aproximada de la coronilla con escala 1.
+#[cfg(test)]
 pub const TOP: f32 = 1.80;
 
 /// Forma de la cabeza: óvalo con mofletes que se afina hacia la barbilla.

@@ -130,13 +130,9 @@ impl Pose {
         self.zip(o, |a, b| a + (b - a) * k)
     }
 
+    #[cfg(test)]
     pub fn is_finite(&self) -> bool {
         self.array().iter().all(|v| v.is_finite())
-    }
-
-    /// La mayor diferencia entre dos posturas.
-    pub fn gap(&self, o: &Pose) -> f32 {
-        self.array().iter().zip(o.array()).map(|(a, b)| (*a - b).length()).fold(0.0, f32::max)
     }
 
     /// La misma postura para el otro lado.
@@ -251,17 +247,6 @@ impl Pose {
 
     pub fn squash(mut self, s: f32) -> Self {
         self.squash.x = s;
-        self
-    }
-
-    /// Las piernas (y la altura de la cadera) de otra postura.
-    pub fn legs_of(mut self, o: &Pose, k: f32) -> Self {
-        for i in 0..2 {
-            self.feet[i] = self.feet[i].lerp(o.feet[i], k);
-            self.toes[i] = self.toes[i].lerp(o.toes[i], k);
-            self.knees[i] = self.knees[i].lerp(o.knees[i], k);
-        }
-        self.root = self.root.lerp(o.root, k);
         self
     }
 

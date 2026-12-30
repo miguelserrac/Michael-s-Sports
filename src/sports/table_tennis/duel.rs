@@ -4,7 +4,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use super::physics::*;
 use super::rally::*;
 use super::rules::*;
 use super::scene::{self, Central, Digit, InHand, MARKS, Prop, Sight, Streak};

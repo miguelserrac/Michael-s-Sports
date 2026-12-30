@@ -421,11 +421,6 @@ impl Bout {
             self.men[i].think = now + mix(0.9, 0.35, k);
         }
     }
-
-    /// Asaltos ganados menos perdidos.
-    pub fn mark(&self, i: usize) -> f32 {
-        f32::from(self.men[i].wins) - f32::from(self.men[1 - i].wins)
-    }
 }
 
 #[cfg(test)]

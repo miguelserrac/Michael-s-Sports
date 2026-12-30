@@ -373,16 +373,6 @@ pub(super) fn model(piece: Piece, look: &Look, m: &mut Model) {
             }
             m.shine.torus_oriented(Vec3::new(0.0, 0.065, -0.315), Quat::from_rotation_z(PI / 2.0), 0.018, 0.005, STEEL);
         }
-        Piece::Balloon => {
-            m.coated(Tex::Plain, look, |p| Vec2::new(p.x / 0.62, p.y / 0.42), |_| look.color, |g| turn(g, 30, 30, |v| {
-                let a = (v - 0.5) * PI;
-                let low = smooth(0.1, -1.0, a.sin());
-                (0.30 * a.cos() * (1.0 - 0.22 * low), 0.36 * a.sin() * (1.0 + 0.10 * low))
-            }, CREAM));
-            m.matt.tex(Tex::Plain).lathe(Vec3::Y * -0.432, &[(0.036, 0.0), (0.028, 0.012), (0.010, 0.030), (0.016, 0.044)], 14, darken(look.color, 0.12));
-            let cord: Vec<Vec3> = (0..=18).map(|i| { let k = i as f32 / 18.0; Vec3::new(0.022 * (k * 9.0).sin() * k, -0.43 - 0.75 * k, 0.016 * (k * 7.0).cos() * k) }).collect();
-            m.matt.tube(&cord, 0.0035, CREAM);
-        }
         Piece::Phone => {
             // Un poco más grande que el de verdad, para que se lea desde el sofá.
             let c = if fancy { NIGHT } else { mix(look.color, INK, 0.15) };

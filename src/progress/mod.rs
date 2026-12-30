@@ -192,6 +192,7 @@ impl Records {
     }
 
     /// Apunta una marca si mejora la que había.
+    #[cfg(test)]
     pub fn mark(&mut self, id: ActivityId, name: &str, value: f32) -> bool {
         self.mark_by(id, name, "", value)
     }

@@ -18,6 +18,7 @@ pub struct Hole {
     /// Centro y radio del green.
     pub green: (Vec3, f32),
     /// Centro y radio de cada búnker.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub bunkers: Vec<(Vec3, f32)>,
     pub par: u8,
     /// Eje de la calle, del tee al centro del green.
@@ -39,6 +40,7 @@ impl Hole {
 
 /// Media anchura de la calle segada y del pasillo sin árboles.
 pub const MOWN: f32 = 8.5;
+#[cfg(test)]
 pub const CLEAR: f32 = 15.0;
 
 /// Tee, codo de la calle, green, radio del green y búnkeres (metros hacia delante y a la derecha

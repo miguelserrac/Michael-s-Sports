@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use super::alley::{self, Fixture, LIFT};
 use super::courses::{self, Course};
-use super::physics::{BIG, Kind, Launch, Motion, Shape, Solid, World};
+use super::physics::{Kind, Launch, Motion, Shape, Solid, World};
 use super::stage::{Event, Feel, Hall, Outcome, Rig, Setup, Stage};
 use super::throw::{self, Planner};
 use super::{hundred, lane, ten};

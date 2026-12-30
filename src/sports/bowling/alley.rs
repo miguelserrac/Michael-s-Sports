@@ -706,9 +706,6 @@ pub fn solid(g: &mut Geo, s: &Solid) {
             g.tex(Tex::Plain).cylinder(base, r * 0.92, h * 2.0, 0.02, PEARL).torus(s.at, r * 0.86, r * 0.14, CORAL).torus(s.at + Vec3::Y * h * 0.5, r * 0.86, r * 0.14, CORAL);
             g.tex(Tex::Lamp).ellipsoid_res(base + Vec3::Y * h * 2.0, v(r * 0.7, r * 0.4, r * 0.7), hex(0xffd166), 18, 10);
         }
-        (Shape::Ball(r), _) => {
-            g.tex(Tex::Plain).sphere(s.at, r, CORAL);
-        }
     }
 }
 
