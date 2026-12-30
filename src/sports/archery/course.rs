@@ -110,7 +110,7 @@ pub static COURSES: [[Stage; STAGES]; 3] = [
     [
         Stage {
             name: "El patio", hint: "Tensa del todo y busca el centro.",
-            at: Vec2::new(0.0, 0.0), turn: 0.0, far: 15.0, high: 1.9, half: 5.0, wind: (0.0, 1.2),
+            at: Vec2::new(0.0, 0.0), turn: 0.0, far: 15.0, high: 1.9, half: 5.0, wind: (0.3, 1.2),
             marks: &[board(1.0, 0.0, 1.75, -15.0, Path::Still)],
             solids: &[],
         },

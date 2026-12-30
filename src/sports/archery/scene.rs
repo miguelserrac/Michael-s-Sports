@@ -718,15 +718,32 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
     kids.push(kit.toy(g, Transform::IDENTITY));
 }
 
-/// Fuego del templo, del patio y del último puesto: solo durante la partida.
-pub fn fires(kit: &mut Kit, last: &Stage, kids: &mut Vec<Entity>) {
+/// Si algo en ese sitio se pondría entre quien tira y las dianas.
+fn blocks(s: &Stage, at: Vec3) -> bool {
+    let p = s.frame().compute_affine().inverse().transform_point3(at);
+    p.z < 0.0 && p.z > -s.far - 1.5 && p.x.abs() < s.half * 0.95 * (-p.z / s.far).max(0.2) + 0.5
+}
+
+/// Fuego del templo, del patio y del último puesto, donde no estorbe: solo durante la partida.
+pub fn fires(kit: &mut Kit, stages: &[Stage; STAGES], kids: &mut Vec<Entity>) {
     for s in [-1.0, 1.0] {
         fx::flame(kit, Vec3::new(s * 6.1, GROUND + 1.5, TEMPLE + 1.9), 2.1, 900_000.0, kids);
     }
-    let near = last.frame().transform_point(Vec3::new(-2.7, 0.0, -1.3));
-    for (x, z) in [(-9.2, TEMPLE + 3.4), (9.2, TEMPLE + 3.4), (-5.6, -2.4), (5.6, -2.4), (near.x, near.z)] {
-        kids.push(kit.toy(props::torch(), Transform::from_xyz(x, GROUND, z).with_scale(Vec3::splat(1.5))));
-        fx::flame(kit, Vec3::new(x, GROUND + 1.55, z), 1.35, 260_000.0, kids);
+    let first = kids.len();
+    let torch = |kit: &mut Kit, kids: &mut Vec<Entity>, p: Vec3| {
+        kids.push(kit.toy(props::torch(), Transform::from_translation(p).with_scale(Vec3::splat(1.5))));
+        fx::flame(kit, p + Vec3::Y * 1.55, 1.35, 260_000.0, kids);
+    };
+    // La del último puesto se enciende con él.
+    torch(kit, kids, stages[STAGES - 1].frame().transform_point(Vec3::new(-2.7, GROUND, -1.3)));
+    for e in &kids[first..] {
+        kit.commands.entity(*e).insert(Local(STAGES - 1));
+    }
+    for (x, z) in [(-9.2, TEMPLE + 3.4), (9.2, TEMPLE + 3.4), (-5.6, -2.4), (5.6, -2.4)] {
+        let p = Vec3::new(x, GROUND, z);
+        if !stages.iter().any(|s| blocks(s, p)) {
+            torch(kit, kids, p);
+        }
     }
 }
 
@@ -748,8 +765,8 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> crate::booth::View {
         g.append(&props::flowers([hex(0xff7da6), hex(0xffd23f), hex(0xffffff)][k % 3], k as f32), at);
     }
     // El volcán y las lomas, a lo lejos.
-    decor::hills(&mut g, Tex::Grass, -3.6, -26.0, hex(0x8cc873));
-    g.tex(Tex::Rock).lathe(Vec3::new(-0.6, -1.0, -46.0), &[(17.0, 0.0), (10.0, 3.6), (5.4, 8.2), (3.4, 11.4), (2.9, 11.7), (2.0, 11.0)], 40, hex(0xd08a72));
+    decor::hills(&mut g, Tex::Grass, -3.6, -26.0, hex(0xa9cf9a));
+    g.tex(Tex::Rock).lathe(Vec3::new(-0.6, -1.0, -46.0), &[(25.0, 0.0), (15.0, 4.0), (8.0, 8.6), (4.2, 12.4), (2.0, 15.4), (1.6, 15.6), (1.1, 15.0)], 40, hex(0xf0b9a4));
     kids.push(kit.toy(g, Transform::IDENTITY));
     let face = Transform::from_xyz(1.75, 1.42, -0.5).with_rotation(Quat::from_rotation_y(-0.62));
     let mut t = boss(1.12);

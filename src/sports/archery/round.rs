@@ -192,7 +192,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
     let mut kids = vec![];
     let marks = COURSES[course].iter().enumerate().map(|(k, s)| scene::stage(&mut kit, k, s, &mut kids)).collect::<Vec<_>>();
     kids.extend(scene::petals(&mut kit));
-    scene::fires(&mut kit, &COURSES[course][STAGES - 1], &mut kids);
+    scene::fires(&mut kit, &COURSES[course], &mut kids);
     let first = &COURSES[course][0];
     let (mut avatars, mut looks) = (vec![], vec![]);
     for i in 0..session.len() {
@@ -790,7 +790,7 @@ fn score(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, i:
         _ => {}
     }
     let text = if l.points == 0 { "Fuera".to_string() } else { format!("+{}", l.points) };
-    fx::pop_text(kit, at + Vec3::Y * if l.points == 0 { 0.7 } else { 0.95 }, &text, if l.points >= 8 { 74.0 } else { 54.0 }, darken(tint(l.points), if l.points == 2 { 0.0 } else { 0.08 }), 1.2);
+    fx::pop_text(kit, at + Vec3::Y * if l.points == 0 { 0.7 } else { 0.95 }, &text, if l.points >= 8 { 74.0 } else { 54.0 }, darken(tint(l.points), if l.points == 2 { 0.0 } else { 0.08 }), 0.95);
     let c = &mut kit.commands;
     match l.points {
         10 => {
