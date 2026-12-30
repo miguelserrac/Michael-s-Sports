@@ -83,13 +83,13 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
   }
   {
     await mando("bow", { grip: "Tensar" }); const [x, y] = await caja(".zona");
-    await dedo("touchStart", [x, y - 20]); await arrastra([x, y - 20], [x - 40, y + 125], 10); await pausa(60); await foto("bow-tensado");
+    await dedo("touchStart", [x, y - 20]); await arrastra([x, y - 20], [x - 40, y + 125], 10); await reloj(null); await pausa(60); await foto("bow-tensado");
     const d = de("drag").pop(); await levanta(); await pausa(60);
     exige(cerca(d.x, -40 / 360) && cerca(d.y, -145 / 360) && /drag,grip,swipe$/.test(tipos()) && dicho[0].t === "grip", "bow: coger, tensar arrastrando y soltar");
   }
   {
     await mando("golf"); const [x, y] = await caja(".zona");
-    await dedo("touchStart", [x, y - 60]); await arrastra([x, y - 60], [x, y + 120], 8); await pausa(40); await foto("golf-cargado"); await levanta(); await pausa(60);
+    await dedo("touchStart", [x, y - 60]); await arrastra([x, y - 60], [x, y + 120], 8); await reloj(null); await pausa(40); await foto("golf-cargado"); await levanta(); await pausa(60);
     exige(de("drag").length > 2 && de("swipe").length === 1 && de("swipe")[0].y < -.35, "golf: arrastrar carga y soltar golpea");
   }
   {
@@ -178,6 +178,25 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
   const [baja] = await Promise.all([p.waitForEvent("download"), p.click("[data-act=baja]")]);
   const traza = JSON.parse(fs.readFileSync(await baja.path())), modelo = JSON.parse(fs.readFileSync(path.join(__dirname, "../traces/sintetica-bowl.json")));
   exige(Object.keys(modelo).every(k => k in traza) && traza.formato === modelo.formato && traza.version === modelo.version && traza.gesture === "bowl" && traza.times === 2 && traza.samples.every(s => s.length === 11) && traza.events.map(e => e[1] + e[2]).join() === "center1,grip1,grip0", `la grabadora da una traza con el formato de las pruebas (${traza.samples.length} muestras)`);
+  // ---------------------------------------------------------------- lo que no es jugar
+  await p.click("[data-act=hoja]");
+  await mando("bowl", { grip: "Coger" });
+  { // El gesto de atrás, en pleno golpe: avisa, no se sale y no deja nada pulsado.
+    const [x, y] = await caja(".zona"); await dedo("touchStart", [x, y]); await dedo("touchEnd"); await pausa(60);
+    await dedo("touchStart", [x, y]); dicho = []; await p.evaluate(() => history.back()); await pausa(200);
+    exige(await p.evaluate(() => document.querySelector("#brindis.ver") && !agarrado) && !de("grip").pop().on, "atrás: avisa y suelta, pero no se va de la partida"); await dedo("touchEnd");
+    exige(await p.evaluate(() => history.state && history.state.mando), "atrás: y otro toque lo vuelve a armar");
+  }
+  // Sensores negados y sensores que no hay: se dice, y se sigue con el dedo.
+  for (const [que, da, texto] of [["negados", "denied", "Has dicho que no"], ["que no dan datos", "granted", "no da datos"]]) {
+    const o = await n.newContext({ ...TELEFONO, viewport: { width: 360, height: 640 } }), q = await o.newPage();
+    q.on("pageerror", e => errores.push(e.message));
+    await q.addInitScript(da => { for (const D of [DeviceMotionEvent, DeviceOrientationEvent]) D.requestPermission = () => Promise.resolve(da); addEventListener("deviceorientation", e => e.stopImmediatePropagation(), true); addEventListener("devicemotion", e => e.stopImmediatePropagation(), true) }, da);
+    await q.goto(j.https + "/?via=ws"); await q.waitForFunction(() => dentro);
+    await q.click("#sens"); await q.waitForFunction(t => document.querySelector("#hoja.ver") && document.querySelector("#hoja").textContent.includes(t), texto, { timeout: 8000 });
+    await q.click("#hoja [data-act=hoja]"); exige(await q.evaluate(() => dentro && !document.querySelector("#hoja.ver")), `sensores ${que}: lo dice y sigue con el dedo`);
+    await o.close();
+  }
   exige(!errores.length, "sin errores en la página " + errores.join("; "));
   await n.close(); j.parar(); console.log("\nTodo bien"); process.exit(0);
 })().catch(e => { console.error("\n✗ " + e.message, JSON.stringify(ultimo).slice(0, 700)); process.exit(1) });

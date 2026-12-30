@@ -169,6 +169,7 @@ header{display:flex;align-items:center;gap:8px;flex:none;min-height:50px}
  #editor:not(.lib) .previa{grid-column:1;grid-row:1/4;height:auto;min-height:0;margin-right:0}#editor:not(.lib) .previa svg{position:absolute;inset:0;margin:auto;height:100%}#editor:not(.lib) #nombre{grid-column:1;grid-row:4;margin-right:0}
  #editor:not(.lib) .sexo{grid-column:2;grid-row:1}#editor:not(.lib) .tabs{grid-column:2;grid-row:2}#editor:not(.lib) .ops{grid-column:2;grid-row:3}#editor:not(.lib) .fila{grid-column:2;grid-row:4}#editor .sexo,#editor .fila{margin-left:14px}
 }
+@media (orientation:landscape) and (max-height:360px){#hoja .carta{gap:5px 12px;padding:8px 14px 12px}#hoja .pasos{gap:3px}#hoja .pasos li{padding-block:2px}.cruz{grid-template:repeat(3,44px)/repeat(3,64px);gap:5px;margin:0 auto 2px}.menu .btn{min-height:44px}}
 /* Safari anterior al 16.2 no mezcla colores, y sin esto los botones se quedan sin fondo. */
 @supports not (color:color-mix(in srgb,red,blue)){#cara{background:var(--c)}.btn{background:var(--b)}#editor{background:#f4fcfb}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important}}
