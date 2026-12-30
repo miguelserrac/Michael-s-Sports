@@ -669,7 +669,7 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
     kids.push(e);
     stands(kit, kids);
     // Banderolas en la entrada y junto al templo.
-    for (k, (x, z)) in [(-8.6f32, -3.0f32), (8.6, -3.0), (-7.4, -72.0), (7.4, -72.0)].into_iter().enumerate() {
+    for (k, (x, z)) in [(-8.6f32, -3.0f32), (8.6, -3.0), (-10.4, -73.0), (10.4, -73.0)].into_iter().enumerate() {
         let e = kit.toy(decor::flag(RINGS[[1, 3, 4, 3][k]], 4.6), Transform::from_xyz(x, GROUND, z));
         let base = if x < 0.0 { Quat::IDENTITY } else { Quat::from_rotation_y(0.35) };
         kit.commands.entity(e).insert(Sway { base, axis: Vec3::Y, amp: 0.22, speed: 1.6, phase: k as f32 });
@@ -696,12 +696,13 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
     kids.push(kit.toy(g, Transform::IDENTITY));
 }
 
-/// Fuego del templo y del patio: solo durante la partida.
-pub fn fires(kit: &mut Kit, kids: &mut Vec<Entity>) {
+/// Fuego del templo, del patio y del último puesto: solo durante la partida.
+pub fn fires(kit: &mut Kit, last: &Stage, kids: &mut Vec<Entity>) {
     for s in [-1.0, 1.0] {
         fx::flame(kit, Vec3::new(s * 6.1, GROUND + 1.5, TEMPLE + 1.9), 2.1, 900_000.0, kids);
     }
-    for (x, z) in [(-3.4, TEMPLE + 3.4), (3.4, TEMPLE + 3.4), (-5.6, -2.4), (5.6, -2.4)] {
+    let near = last.frame().transform_point(Vec3::new(-2.7, 0.0, -1.3));
+    for (x, z) in [(-9.2, TEMPLE + 3.4), (9.2, TEMPLE + 3.4), (-5.6, -2.4), (5.6, -2.4), (near.x, near.z)] {
         kids.push(kit.toy(props::torch(), Transform::from_xyz(x, GROUND, z).with_scale(Vec3::splat(1.5))));
         fx::flame(kit, Vec3::new(x, GROUND + 1.55, z), 1.35, 260_000.0, kids);
     }

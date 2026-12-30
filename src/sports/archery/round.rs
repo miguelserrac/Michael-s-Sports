@@ -200,7 +200,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         }
     }
     kids.extend(scene::petals(&mut kit));
-    scene::fires(&mut kit, &mut kids);
+    scene::fires(&mut kit, &COURSES[course][STAGES - 1], &mut kids);
     let first = &COURSES[course][0];
     let (mut avatars, mut looks) = (vec![], vec![]);
     for i in 0..session.len() {

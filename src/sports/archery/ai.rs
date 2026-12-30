@@ -125,6 +125,38 @@ mod tests {
         }
     }
 
+    /// Una persona normal, con la ayuda de su nivel: tiembla `sd` medias pantallas, calcula la mitad
+    /// del viento y suelta una décima antes o después.
+    fn person(option: usize, sd: f32, aid: f32) -> f32 {
+        let games = 60;
+        let sum: u32 = (0..games).flat_map(|g| COURSES[option].iter().map(move |s| (g, s))).map(|(g, s)| {
+            (0..ARROWS).map(|k| {
+                let (wind, none) = (s.wind(g, k), |_: usize, _: f32| false);
+                let clock = rand::random::<f32>() * 20.0;
+                let p = plan(s, wind * 0.5, clock, 1.0, &none, &mut |_| 0.0);
+                let at = s.view().aim(s.sighted(p.v)) + Vec2::new(gauss(0.0, sd * 0.6), gauss(0.0, sd));
+                let start = p.release + gauss(0.0, 0.1);
+                let f = Flight { from: super::super::course::HAND, v: s.sight(s.point(at)), wind };
+                s.land(&help(s, f, start, &none, aid), start, &none).points
+            }).sum::<u32>()
+        }).sum();
+        sum as f32 / games as f32
+    }
+
+    /// Quien empieza gana a la CPU fácil, y con buen pulso se puede con la difícil.
+    #[test]
+    fn people_can_win() {
+        for option in 0..3 {
+            let new = person(option, 0.06, crate::sports::archery::aid(Difficulty::Easy));
+            let used = person(option, 0.035, crate::sports::archery::aid(Difficulty::Medium));
+            let good = person(option, 0.018, 0.0);
+            println!("personas {option}: {new} {used} {good}");
+            assert!(new > mean(option, 0.35) + 6.0, "recorrido {option}: {new}");
+            assert!(used > mean(option, 0.62) - 8.0, "recorrido {option}: {used}");
+            assert!(good > mean(option, 0.86) - 22.0, "recorrido {option}: {good}");
+        }
+    }
+
     #[test]
     fn nobody_always_wins() {
         let beats = |a: f32, b: f32| (0..150).filter(|_| course(0, a) > course(0, b)).count();

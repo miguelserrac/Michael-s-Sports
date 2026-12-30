@@ -345,7 +345,7 @@ impl Stage {
     /// Por encima del hombro derecho de quien tira, que siempre ocupa lo mismo en pantalla.
     pub fn view(&self) -> View {
         let tan = (self.half - 1.35) / self.far;
-        View { eye: Vec3::new(1.2, 1.98, 1.35 / tan), look: Vec3::new(0.0, self.high, -self.far), tan }
+        View { eye: Vec3::new(1.5, 1.98, 1.35 / tan), look: Vec3::new(0.0, self.high, -self.far), tan }
     }
 
     /// Punto al que apunta la mira cuando está en `aim`, de −1 a 1 en cada eje.
