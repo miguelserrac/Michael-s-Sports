@@ -539,9 +539,7 @@ fn draw(st: &mut Stage, court: &Court, w: &mut Around, q: &mut Bits, dt: f32) {
     for (i, b) in st.bodies.iter().enumerate() {
         let at = if finale { Vec3::Y * 2.05 } else { name_at(j.who[i].mode, j.ahead.extend(0.0).xzy()) };
         for e in &b.names {
-            if let Ok(mut l) = q.labels.get_mut(*e) {
-                if l.at != at { l.at = at }
-            }
+            if let Ok(mut l) = q.labels.get_mut(*e) && l.at != at { l.at = at }
         }
     }
     for (g, mut t) in &mut q.guides {
@@ -560,7 +558,7 @@ fn draw(st: &mut Stage, court: &Court, w: &mut Around, q: &mut Bits, dt: f32) {
     }
     for (mut t, mut ride) in &mut q.aircraft {
         let p = j.door();
-        *t = Transform::from_translation(p + Vec3::Y * (0.4 + 1.5 * (j.clock - 3.5).max(0.0).min(40.0))).with_rotation(turned(j.ahead.x.atan2(j.ahead.y), 0.0, 0.05 * (now * 0.9).sin())).with_scale(Vec3::splat(2.0));
+        *t = Transform::from_translation(p + Vec3::Y * (0.4 + 1.5 * (j.clock - 3.5).clamp(0.0, 40.0))).with_rotation(turned(j.ahead.x.atan2(j.ahead.y), 0.0, 0.05 * (now * 0.9).sin())).with_scale(Vec3::splat(2.0));
         ride.power = 12.0;
     }
     for (h, mut t) in &mut q.hoops {

@@ -39,7 +39,7 @@ pub fn target() -> Vec3 {
     static AT: LazyLock<Vec3> = LazyLock::new(|| {
         let at = Vec2::new(254.0, 148.0);
         // La colchoneta tapa la cuesta de la playa.
-        let top = (0..32).map(|k| at + Vec2::from_angle(k as f32 * 0.7854) * (PAD * [0.0, 0.45, 0.8, 1.0][k / 8])).map(|p| height(p.x, p.y)).fold(0.0, f32::max);
+        let top = (0..32).map(|k| at + Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * (PAD * [0.0, 0.45, 0.8, 1.0][k / 8])).map(|p| height(p.x, p.y)).fold(0.0, f32::max);
         Vec3::new(at.x, top + 0.18, at.y)
     });
     *AT
@@ -55,7 +55,7 @@ fn bullseye() -> Geo {
     }
     g.tex(Tex::Plain).torus(Vec3::Y * 0.02, PAD - 0.35, 0.42, CORAL);
     for k in 0..16 {
-        let d = Quat::from_rotation_y(k as f32 * 0.3927) * Vec3::X;
+        let d = Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_8) * Vec3::X;
         g.capsule(d * (PAD - 0.75) + Vec3::Y * 0.16, d * (PAD + 0.05) + Vec3::Y * 0.16, 0.36, 0.36, Color::WHITE);
     }
     g
@@ -66,12 +66,12 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
     let at = target();
     let mut g = bullseye();
     for k in 0..12 {
-        let p = Quat::from_rotation_y(k as f32 * 0.5236 + 0.26) * Vec3::X * (PAD + 2.6);
+        let p = Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_6 + 0.26) * Vec3::X * (PAD + 2.6);
         let y = height(at.x + p.x, at.z + p.z).max(-0.5) - at.y;
         let c = [CORAL, TEAL, GOLD][k % 3];
         g.tex(Tex::Metal).capsule(p.with_y(y - 0.4), p.with_y(y + 4.2), 0.05, 0.04, hex(0xf1f1ee));
         // Vela de playa, curvada en la punta.
-        let d = Quat::from_rotation_y(k as f32 * 0.5236 + 1.2) * Vec3::X;
+        let d = Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_6 + 1.2) * Vec3::X;
         for s in [1.0f32, -1.0] {
             let face = move |u: f32, v: f32| { let u = if s > 0.0 { u } else { 1.0 - u }; p.with_y(y + 1.0 + 3.3 * v) + d * (u * 0.85 * (1.0 - v * v * 0.75)) + d.cross(Vec3::Y) * 0.10 * (u * 3.0 + v * 4.0).sin() };
             g.tex(Tex::Cloth).surface(3, 8, false, face, move |q, _| if q.y > y + 3.4 { Color::WHITE } else { c });

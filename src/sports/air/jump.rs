@@ -253,7 +253,7 @@ impl Jump {
         let d = &mut self.who[i];
         d.pos = door;
         if self.clock > turn {
-            let side = if i % 2 == 0 { 5.0 } else { -5.0 };
+            let side = if i.is_multiple_of(2) { 5.0 } else { -5.0 };
             (d.mode, d.t) = (Mode::Fall, 0.0);
             d.vel = Vec3::new(self.ahead.x * 12.0 + right.x * side, 1.0, self.ahead.y * 12.0 + right.y * side);
             out.push((i, Event::Leap));
