@@ -18,7 +18,7 @@ pub const MOUTH: Vec3 = Vec3::new(0.0, 1.15, -11.7);
 /// Bolas de los retos que no van con vidas, y tope del que sí.
 pub const TIMED: usize = 16;
 pub const AIMED: usize = 18;
-const ENOUGH: usize = 60;
+const ENOUGH: usize = 50;
 pub const LIVES: u8 = 3;
 /// Quien entrena está siempre en el fondo más cercano.
 pub const END: f32 = 1.0;
@@ -149,7 +149,7 @@ impl Machine {
 
     /// Dificultad de la bola que toca, de 0 a 1.
     fn heat(&self) -> f32 {
-        let full = match self.drill { Drill::TennisReturn => 34.0, _ => self.total() as f32 };
+        let full = match self.drill { Drill::TennisReturn => 28.0, _ => self.total() as f32 };
         (self.fed.saturating_sub(1) as f32 / full).min(1.0)
     }
 
@@ -191,7 +191,7 @@ impl Machine {
         let k = self.heat();
         // Cerca de quien juega, y cada vez más abierta y más rápida.
         let (wide, time) = match self.drill {
-            Drill::TennisReturn => (mix(1.6, 4.2, k), mix(1.45, 0.92, k)),
+            Drill::TennisReturn => (mix(1.6, 4.3, k), mix(1.45, 0.88, k)),
             // El ritmo cambia sin avisar.
             Drill::TennisTiming => (1.8, [1.25, 1.6, 1.0, 1.4, 0.9, 1.75][(self.luck.unit() * 6.0) as usize % 6]),
             _ => (1.4, mix(1.45, 1.2, k)),
@@ -436,16 +436,17 @@ mod tests {
     /// Un niño saca el bronce a la primera; quien se maneja, plata u oro; el platino, casi nadie.
     #[test]
     fn medals_match_the_hands() {
+        let mut wrong = vec![];
         for d in [Drill::TennisReturn, Drill::TennisTiming, Drill::TennisTargets] {
             let [kid, adult, expert] = [KID, ADULT, EXPERT].map(|h| middle(d, h));
             let medals = [kid, adult, expert].map(|m| d.medal(m.0));
-            assert_eq!(medals[0], 1, "{d:?}: el niño saca {}", kid.0);
-            assert!((2..=3).contains(&medals[1]), "{d:?}: {}", adult.0);
-            assert!(medals[2] >= 3, "{d:?}: {}", expert.0);
-            assert!([kid, adult, expert].iter().all(|m| (12.0..95.0).contains(&m.1)), "{d:?}: dura {} {} {}", kid.1, adult.1, expert.1);
             let top = (1..=40).map(|s| run(d, Hand { slip: 0.02, ..EXPERT }, s * 31).0).fold(0.0, f32::max);
-            assert_eq!(d.medal(top), 4, "{d:?}: el platino no existe, {top}");
+            let long = [kid, adult, expert].iter().any(|m| !(12.0..95.0).contains(&m.1));
+            if medals[0] != 1 || !(2..=3).contains(&medals[1]) || medals[2] < 3 || d.medal(top) != 4 || long {
+                wrong.push(format!("{d:?}: {kid:?} {adult:?} {expert:?}, a lo sumo {top}"));
+            }
         }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// Sin tocar nada también se acaba, y con la CPU se hace algo digno.

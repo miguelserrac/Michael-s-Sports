@@ -48,7 +48,7 @@ const fn wall(size: usize, x: f32, sway: f32, back: usize, back_x: f32) -> Wall 
 }
 
 const WALLS: [Wall; 8] = [
-    wall(1, 0.0, 0.0, 0, 0.0), wall(2, 0.0, 0.0, 0, 0.0), wall(2, 0.35, 0.0, 0, 0.0), wall(3, -0.12, 0.0, 0, 0.0),
+    wall(1, 0.36, 0.0, 0, 0.0), wall(1, 0.0, 0.0, 0, 0.0), wall(2, 0.35, 0.0, 0, 0.0), wall(3, -0.12, 0.0, 0, 0.0),
     wall(2, 0.0, 0.42, 0, 0.0), wall(2, -0.40, 0.0, 1, 0.45), wall(3, 0.0, 0.30, 0, 0.0), wall(4, 0.0, 0.0, 0, 0.0),
 ];
 /// Media anchura y altura de cada pieza, y dónde se levantan las dos barreras.
@@ -366,10 +366,15 @@ mod tests {
                 let l = (0..tries).map(|k| guess(k, std::array::from_fn(|_| dice.unit()))).max_by_key(|l| throw::preview(w, *l)).unwrap();
                 throw::slip(l, p, dice.four())
             }
+            // El niño también ve el hueco, pero elige a ojo y el brazo le falla.
+            (Drill::CurveBowl, None) => {
+                let l = (0..2).map(|k| guess(k, std::array::from_fn(|_| dice.unit()))).max_by_key(|l| throw::preview(w, *l)).unwrap();
+                throw::slip(l, 0.35, dice.four())
+            }
             // El niño mira al primer bolo y le sale lo que le sale.
             _ => {
                 let to = up.iter().max_by(|a, b| a.y.total_cmp(&b.y)).map_or(0.0, |p| p.x);
-                let l = throw::launch(&Swing::new(a.power + 0.15 * dice.bell()).side(a.aim * dice.bell()).spin((0.35 * dice.bell()).clamp(-1.0, 1.0)), 0.0, if d == Drill::CurveBowl { courses::AIM } else { throw::AIM });
+                let l = throw::launch(&Swing::new(a.power + 0.15 * dice.bell()).side(a.aim * dice.bell()).spin((0.35 * dice.bell()).clamp(-1.0, 1.0)), 0.0, throw::AIM);
                 Launch { angle: l.angle + to / lane::LANE, ..l }
             }
         }
