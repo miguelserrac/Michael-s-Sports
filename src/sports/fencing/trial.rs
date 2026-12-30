@@ -61,6 +61,8 @@ fn people_with_swords() {
             break;
         }
         let mut name: Option<String> = None;
+        // Para ver a la jefa hay que llegar a ella.
+        if wanted.iter().any(|w| w.starts_with("jefa")) && let Some(mut a) = world.get_resource_mut::<Assault>() && a.r.hearts > 0 { a.r.hearts = onslaught::HEARTS }
         let mut moves = vec![];
         let mut goal = [Vec3::ZERO; 2];
         let mut cut = |i: usize, now: f32, dir: u8, wait: f32| {
