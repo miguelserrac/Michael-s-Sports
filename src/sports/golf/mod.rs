@@ -1,5 +1,10 @@
 //! Golf.
 
+pub mod ai;
+pub mod course;
+pub mod physics;
+pub mod rules;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
+use std::sync::LazyLock;
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
@@ -58,7 +59,7 @@ fn free(p: Vec2, r: f32) -> bool {
         let s = soil(p.x + d.x * r, p.y + d.y * r);
         s.mown < 0.12 && s.trod < 0.12
     });
-    clean && relief::pads().iter().all(|k| k.outside(p) > r + 0.5) && super::sights::clear(p, r)
+    clean && super::links::basins().iter().all(|(c, half)| ((p - c) / (half + r + 0.5)).length() > 1.0) && relief::pads().iter().all(|k| k.outside(p) > r + 0.5) && super::sights::clear(p, r)
 }
 
 /// Distancia al borde de la carretera y del río.
@@ -67,6 +68,33 @@ fn verge(p: Vec2) -> f32 {
     let (road, river) = (road(), river());
     let gap = |c: &super::Curve| { let s = c.nearest(v).0; let k = c.at(s); k.pos.xz().distance(p) - k.half };
     gap(road).min(gap(river) - 0.5)
+}
+
+/// Un árbol de los que paran una bola o un disco.
+#[derive(Clone, Copy, Debug)]
+pub struct Trunk {
+    pub foot: Vec3,
+    /// Grueso del tronco, centro de la copa y radio de esta.
+    pub thick: f32,
+    pub crown: Vec3,
+    pub radius: f32,
+}
+
+/// Los árboles de toda la isla, en sus coordenadas.
+pub fn trunks() -> &'static [Trunk] {
+    static TRUNKS: LazyLock<Vec<Trunk>> = LazyLock::new(|| {
+        sow().iter().filter_map(|p| {
+            let (thick, high, wide) = match p.kind {
+                Kind::Tree => (0.10, 1.16, 0.56),
+                Kind::Pine => (0.09, 0.80, 0.36),
+                Kind::Palm => (0.06, 1.85, 0.45),
+                _ => return None,
+            };
+            let (foot, size) = (p.at.translation, p.at.scale.x);
+            Some(Trunk { foot, thick: thick * size, crown: foot + Vec3::Y * high * size, radius: wide * size })
+        }).collect()
+    });
+    &TRUNKS
 }
 
 fn sow() -> Vec<Plant> {
