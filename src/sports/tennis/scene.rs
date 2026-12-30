@@ -433,5 +433,5 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     for (k, (x, y)) in [(-7.5f32, 7.2f32), (2.5, 8.4), (10.0, 6.6)].into_iter().enumerate() {
         kids.push(kit.toy(props::cloud(k), put(x * 1.5, y, -28.0, 0.0, 1.6)));
     }
-    (Vec3::new(-0.45, 1.35, 8.0), Vec3::new(-0.05, 1.32, 0.0), 0.60, hex(0x9adcf0))
+    (Vec3::new(-0.45, 1.40, 8.5), Vec3::new(-0.05, 1.18, 0.0), 0.60, hex(0x9adcf0))
 }

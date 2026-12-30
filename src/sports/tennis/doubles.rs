@@ -396,6 +396,23 @@ fn pads(duel: &Duel, court: &mut Court) {
     }
 }
 
+/// El siguiente paso de quien va corriendo a un sitio sin atravesar la red.
+fn around_net(at: Vec2, to: Vec2) -> Vec2 {
+    const OUT: f32 = POST + 0.6;
+    let side = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+    let (inside, reaches) = (at.x.abs() < OUT, to.x.abs() < OUT);
+    // Junto a la malla, a un palmo como poco.
+    let to = if reaches { Vec2::new(to.x, side(to.y) * to.y.abs().max(0.45)) } else { to };
+    if at.y * to.y > 0.0 || !inside && !reaches {
+        to
+    } else if inside {
+        // Al otro lado se pasa por fuera del poste que pilla más cerca.
+        Vec2::new(side(at.x) * (OUT + 0.1), side(at.y) * 0.6)
+    } else {
+        Vec2::new(at.x, side(to.y) * 0.5)
+    }
+}
+
 fn actors(duel: &mut Duel, stuff: &mut Stuff, dt: f32) {
     let r = &duel.r;
     let ball = r.ball.at;
@@ -412,11 +429,11 @@ fn actors(duel: &mut Duel, stuff: &mut Stuff, dt: f32) {
         if let Some(kid) = kid {
             // Corre a por la bola muerta y vuelve a su sitio.
             let at = t.translation.xz();
-            let to = if resting && nearest == Some(e) { ball.xz() } else { kid.home };
-            let d = to - at;
+            let fetch = resting && nearest == Some(e);
+            let d = around_net(at, if fetch { ball.xz() } else { kid.home }) - at;
             let step = d.clamp_length_max(5.4 * dt);
             t.translation += Vec3::new(step.x, 0.0, step.y);
-            if resting && nearest == Some(e) && d.length() < 0.35 {
+            if fetch && t.translation.xz().distance(ball.xz()) < 0.6 {
                 duel.picked = true;
             }
             let look = if d.length() > 0.3 { d } else { ball.xz() - at };
@@ -521,6 +538,13 @@ fn scoreboard(duel: &mut Duel, court: &mut Court) {
     let row = |t: usize| hud::Side { players: (0..4).filter(|i| r.teams[*i] == t).collect(), games: vec![r.score.games[t]], points: r.score.label(t).into(), serving: r.teams[r.server] == t };
     court.hud.own_cards = true;
     court.hud.pin("tenis", 0, None, Corner::TopLeft, Piece::Rally(vec![row(0), row(1)]));
+    // Media pantalla es de una pareja, no de una sola persona.
+    for &i in &duel.owners {
+        let note = format!("con {}", court.session.name(r.mate(i)));
+        if court.hud.notes[i] != note {
+            court.hud.notes[i] = note;
+        }
+    }
     // Entre puntos, lo que canta la jueza y si el que viene decide algo.
     let quiet = matches!(r.stage, Stage::Ready(_) | Stage::Toss(_));
     let big = (0..2).find(|t| r.score.match_point(*t)).map(|_| "Punto de partido").or((0..2).find(|t| r.score.game_point(*t)).map(|_| "Punto de juego"));
@@ -670,6 +694,24 @@ mod tests {
             hits += g.tally[0].hits;
         }
         assert!(aces >= 3 && love > 0 && clean > 0 && hits > 500, "{aces} {love} {clean} {hits}");
+    }
+
+    #[test]
+    fn ball_kids_go_round_the_net() {
+        let spots = [Vec2::new(9.0, 0.0), Vec2::new(-3.0, 17.0), Vec2::new(3.0, -17.0), Vec2::new(0.0, 0.1), Vec2::new(-5.0, -2.0), Vec2::new(6.2, 8.0), Vec2::new(-9.5, -4.0)];
+        for from in spots {
+            for to in spots {
+                let mut at = if from.x.abs() < 7.0 && from.y.abs() < 0.45 { Vec2::new(from.x, 0.45) } else { from };
+                let mut left = 700;
+                while at.distance(to) > 0.6 {
+                    let next = at + (around_net(at, to) - at).clamp_length_max(0.09);
+                    assert!(at.y * next.y > 0.0 || at.x.abs().min(next.x.abs()) > POST, "de {from} a {to}: cruza la red en {at}");
+                    at = next;
+                    left -= 1;
+                    assert!(left > 0, "de {from} a {to}: no llega, se queda en {at}");
+                }
+            }
+        }
     }
 
     #[test]

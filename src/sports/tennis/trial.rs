@@ -92,6 +92,9 @@ fn people_on_court() {
         if r.stage != Stage::Over && matches!(r.stage, Stage::Dead(t) if (0.9..0.92).contains(&(t - r.clock))) {
             name = Some("punto");
         }
+        if r.score.winner().is_some() && matches!(r.stage, Stage::Dead(t) if (0.5..0.52).contains(&(t - r.clock))) {
+            name = Some("ganadores");
+        }
         // ¿Pasa la raqueta por la bola en el impacto?
         let ball = r.ball.at;
         let struck: Vec<(usize, Vec3, String)> = world.run_system_once(move |q: Query<(&Actor, &Transform, &AvatarAnim)>| {

@@ -6,13 +6,25 @@
 //! - `ai`: quién va a por la bola, dónde la espera y adónde tira la CPU.
 //! - `rally`: el partido entero sin pantalla; `doubles` lo lleva a la pista.
 //! - `scene`: pista, gradas y piezas; `crowd`, el público que sigue la bola.
+//!
+//! Para un reto suelto (o para otro deporte de raqueta) basta con `physics` y `strokes`:
+//!
+//! ```ignore
+//! let (mut ball, t) = physics::over(maquina, blanco, 1.1, 0.2, 0.0, 0.4); // la que llega, pasando la red
+//! let track = physics::Track::of(ball, &Surface::HARD, 4.0); // dónde estará: `track.at(t)`, `track.bounces`
+//! let u = strokes::timing(tarde, &ayuda);                  // de -1 (pronto) a 1 (tarde); `None`, al aire
+//! let shot = strokes::hit(&swing, fuente, u, Stroke::Forehand, contacto, 1.0, &ayuda, azar);
+//! let (ball, _) = shot.launch(contacto);                    // y luego `ball.step(&Surface::HARD)` a paso fijo
+//! ```
+//!
+//! `scene::ball` pone bola, sombra, botes, estelas y aro; `doubles::props` enseña cómo se mueven.
 
-mod ai;
-mod crowd;
+pub mod ai;
+pub mod crowd;
 mod doubles;
 pub mod physics;
-mod rally;
-mod rules;
+pub mod rally;
+pub mod rules;
 pub mod scene;
 pub mod strokes;
 #[cfg(test)]
