@@ -65,7 +65,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Cien kilómetros de caída", text: "Cae 100 kilómetros, sumando todos tus saltos.", test: Test::Total("metres", 100000.0) },
                 Badge { title: "Hola, gaviota", text: "Alguien más vuela por aquí.", test: Test::Secret("gull", 1.0) },
             ],
-            ready: false,
+            ready: true,
         },
         Spec {
             id: ActivityId::FreeFlight,
@@ -104,7 +104,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Horas de vuelo", text: "Vuela durante una hora en total.", test: Test::Total("seconds", 3600.0) },
                 Badge { title: "Dentro del volcán", text: "Está dormido… ¿verdad?", test: Test::Secret("crater", 1.0) },
             ],
-            ready: false,
+            ready: true,
         },
         Spec {
             id: ActivityId::BalloonFight,
@@ -143,7 +143,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Quinientos globos", text: "Pincha 500 globos en total.", test: Test::Total("pops", 500.0) },
                 Badge { title: "As de la bahía", text: "Gana a Ícaro Nube.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {

@@ -10,6 +10,7 @@ use super::scene::target;
 use super::tour_stage::shoreline;
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::anim::{joy, woe};
+use crate::avatar::rig::smooth;
 use crate::avatar::{Action, Anim, AvatarAnim, Limb, Target};
 use crate::catalog::Sport;
 use crate::decor::*;
@@ -26,6 +27,7 @@ use crate::play::{Court, Match, crowd, decimal, fx, rank};
 use crate::progress::Progress;
 use crate::props;
 use crate::state::*;
+use crate::sky::Mood;
 use crate::textures::Tex;
 
 const FINALE: f32 = 4.6;
@@ -40,7 +42,6 @@ const TEAL: Color = hex(0x18b6b0);
 /// Lo que se ve de uno.
 struct Body {
     avatar: Entity,
-    canopy: Entity,
     rush: Option<Entity>,
     open: f32,
     yaw: f32,
@@ -51,6 +52,10 @@ struct Body {
 /// Un jirón de tela que ondea al viento: de quién es, dónde nace y su compás.
 #[derive(Component)]
 pub struct Flutter(usize, Vec3, f32);
+
+/// La vela de uno y su tamaño cuando está abierta.
+#[derive(Component)]
+pub struct Sail(usize, Option<f32>);
 
 #[derive(Component)]
 pub struct Hoop(usize);
@@ -72,6 +77,8 @@ pub struct Stage {
     home: f32,
     end: Option<f32>,
     pull: Vec<bool>,
+    /// La bruma de abajo.
+    haze: f32,
 }
 
 #[cfg(test)]
@@ -87,6 +94,7 @@ impl Stage {
         (self.jump.clock, self.end)
     }
 }
+
 
 /// Bufanda ondulada que sale hacia +Y desde el origen.
 fn scarf(c: Color, long: f32) -> Geo {
@@ -107,7 +115,7 @@ fn hoop() -> Geo {
     g
 }
 
-pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, ground: Res<Ground>, mut cams: Cameras) {
+pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, ground: Res<Ground>, mood: Res<Mood>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
     let people: Vec<usize> = (0..n).filter(|i| !session.automatic(&seats, *i)).collect();
@@ -129,6 +137,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::wear(&mut kit, avatar, Gear::Backpack, look);
         gear::wear(&mut kit, avatar, Gear::JumpHelmet, look);
         let canopy = gear::wear(&mut kit, avatar, Gear::Canopy, look);
+        kit.commands.entity(canopy).insert(Sail(i, None));
         for (k, (at, long)) in [(Vec3::new(0.0, 0.30, 0.42), 0.85), (Vec3::new(0.34, 0.12, 0.30), 0.34), (Vec3::new(-0.34, 0.12, 0.30), 0.34), (Vec3::new(0.20, 0.10, -0.62), 0.36), (Vec3::new(-0.20, 0.10, -0.62), 0.36)].into_iter().enumerate() {
             let mesh = kit.cached_kind("tela al viento", i * 2 + usize::from(k > 0), || scarf(look.color, long));
             kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::default(), Flutter(i, at, k as f32 * 1.7), NotShadowCaster)).id());
@@ -136,7 +145,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         let rush = people.contains(&i).then(|| rush::spawn(&mut kit, 3.0));
         kids.push(avatar);
         kids.extend(rush);
-        bodies.push(Body { avatar, canopy, rush, open: 0.0, yaw: 0.0, swing: Vec2::ZERO });
+        bodies.push(Body { avatar, rush, open: 0.0, yaw: 0.0, swing: Vec2::ZERO });
     }
     // El avión del club, con las puertas abiertas.
     let look = gear::Look::plain(CORAL);
@@ -179,7 +188,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     for i in people.iter().filter(|_| views > 0) {
         cams.rig(*i).cut_to(d - a * 9.0 + Vec3::Y * 5.0, d - Vec3::Y * 2.0, 0.95);
     }
-    kit.commands.insert_resource(Stage { jump, bodies, map, split: people, pose: 0.0, home: 0.0, end: None, pull: vec![false; n] });
+    kit.commands.insert_resource(Stage { jump, bodies, map, split: people, pose: 0.0, home: 0.0, end: None, pull: vec![false; n], haze: mood.want.fog.1 });
 }
 
 #[derive(SystemParam)]
@@ -188,15 +197,16 @@ pub struct Around<'w> {
     crowd: ResMut<'w, crowd::Mood>,
     gaze: ResMut<'w, crowd::Gaze>,
     loops: ResMut<'w, Loops>,
+    mood: ResMut<'w, Mood>,
     time: Res<'w, Time>,
 }
 
-type Free = (Without<AvatarAnim>, Without<Ride>);
+type Free = (Without<AvatarAnim>, Without<Ride>, Without<Sail>);
 
 #[derive(SystemParam)]
 pub struct Bits<'w, 's> {
     actors: Query<'w, 's, (&'static mut Transform, &'static mut AvatarAnim, &'static mut Visibility)>,
-    rides: Query<'w, 's, (&'static mut Ride, &'static mut Visibility), (Without<AvatarAnim>, Without<Aircraft>)>,
+    sails: Query<'w, 's, (&'static mut Sail, &'static mut Transform, &'static mut Visibility), (Without<AvatarAnim>, Without<Ride>)>,
     aircraft: Query<'w, 's, (&'static mut Transform, &'static mut Ride), (With<Aircraft>, Without<AvatarAnim>)>,
     cloth: Query<'w, 's, (&'static Flutter, &'static mut Transform, &'static mut Visibility), Free>,
     hoops: Query<'w, 's, (&'static Hoop, &'static mut Transform), (Free, Without<Flutter>)>,
@@ -272,6 +282,11 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         w.gaze.wave();
     }
     draw(st, &court, &mut w, &mut q, dt);
+    // Desde tan arriba, el aire tiene que estar más limpio para que se vea la isla.
+    let clear = st.haze + (st.jump.level.max(0.0) * 0.08).round() * 60.0;
+    if w.mood.want.fog.1 != clear {
+        w.mood.want.fog.1 = clear;
+    }
     w.gaze.0 = Some(st.jump.at(people.first().copied().unwrap_or(0)).0);
     cameras(st, &mut cams, &people);
     board(&mut court, st, &people);
@@ -389,10 +404,6 @@ fn draw(st: &mut Stage, court: &Court, w: &mut Around, q: &mut Bits, dt: f32) {
         let v = d.vel.length();
         let want = if d.mode == Mode::Canopy { (d.t / 1.3).min(1.0) } else { 0.0 };
         b.open += (want - b.open) * ease(if want > b.open { 9.0 } else { 3.0 });
-        if let Ok((mut ride, mut seen)) = q.rides.get_mut(b.canopy) {
-            ride.open = b.open;
-            seen.set_if_neq(if b.open > 0.02 { Visibility::Inherited } else { Visibility::Hidden });
-        }
         if let Ok((mut t, mut a, mut seen)) = q.actors.get_mut(b.avatar) {
             seen.set_if_neq(if d.mode == Mode::Aboard { Visibility::Hidden } else { Visibility::Inherited });
             if !finale || i >= j.seats {
@@ -430,6 +441,16 @@ fn draw(st: &mut Stage, court: &Court, w: &mut Around, q: &mut Bits, dt: f32) {
             w.loops.hum(Loop::Wind, i, vol, 0.6 + 0.018 * v);
         }
     }
+    for (mut sail, mut t, mut seen) in &mut q.sails {
+        let k = st.bodies[sail.0].open;
+        // La talla de quien la lleva puesta llega un poco después de crearla.
+        let size = *sail.1.get_or_insert(t.scale.x);
+        seen.set_if_neq(if k > 0.02 { Visibility::Inherited } else { Visibility::Hidden });
+        // Primero sube estirada; luego se llena de aire de golpe.
+        let wide = smooth(0.35, 1.0, k).max(0.05) * (1.0 + 0.10 * (k * 9.4).sin() * (1.0 - k));
+        t.scale = Vec3::new(wide, smooth(0.0, 0.5, k).max(0.03), wide.max(0.12)) * size;
+        t.translation.y = 1.2 * (1.0 - smooth(0.0, 0.5, k));
+    }
     for (f, mut t, mut seen) in &mut q.cloth {
         let d = &j.who[f.0];
         let on = d.mode == Mode::Fall;
@@ -440,7 +461,7 @@ fn draw(st: &mut Stage, court: &Court, w: &mut Around, q: &mut Bits, dt: f32) {
             // Hacia donde se va el aire, dando latigazos.
             let up = (-d.vel).normalize_or(Vec3::Y);
             let whip = Quat::from_rotation_z(0.30 * (now * 21.0 + f.2).sin()) * Quat::from_rotation_x(0.24 * (now * 27.0 + f.2 * 2.0).sin());
-            t.translation = pos + turned(yaw, -b.swing.y, b.swing.x) * f.1;
+            t.translation = pos + Vec3::Y * 0.92 + turned(yaw, -b.swing.y, b.swing.x) * f.1;
             t.rotation = Quat::from_rotation_arc(Vec3::Y, up) * whip * Quat::from_rotation_y(yaw + f.2);
             t.scale = Vec3::new(1.0, 0.9 + 0.12 * (now * 31.0 + f.2).sin(), 1.0 + 0.9 * (now * 24.0 + f.2).sin());
         }
@@ -493,9 +514,9 @@ fn cameras(st: &Stage, cams: &mut Cameras, people: &[usize]) {
                 cut = st.pose > POSE - 0.02;
                 let c = j.center(j.level);
                 let c = Vec3::new(c.x, j.level, c.y) + Vec3::NEG_Y * 34.0 * 2.0 / (SPEED * 1.75);
-                (c + ahead * 4.4 + right * 1.2 + Vec3::Y * 3.4, c, 0.80)
+                (c + ahead * 4.2 + right * 1.2 + Vec3::Y * 4.4, c + Vec3::Y * 0.8, 0.80)
             }
-            Mode::Fall => (p - ahead * 5.6 + Vec3::Y * 4.3, p + ahead * 2.4 - Vec3::Y * 1.4, 0.98),
+            Mode::Fall => (p - ahead * 3.7 + Vec3::Y * 6.6, p + ahead * 1.5 - Vec3::Y * 0.6, 1.0),
             Mode::Canopy => {
                 let near = ((40.0 - (pos.y - j.target.y)) / 40.0).clamp(0.0, 1.0);
                 (p - dir * (8.4 - 1.5 * near) + Vec3::Y * (4.6 - 0.8 * near), p + dir * (7.0 - 3.0 * near) - Vec3::Y * (2.2 - 1.0 * near), 0.95)
