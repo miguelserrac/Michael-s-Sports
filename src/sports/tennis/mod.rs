@@ -1,4 +1,20 @@
-//! Tenis.
+//! Tenis: dobles en la pista central.
+//!
+//! - `physics`: vuelo, bote y red; `over` calcula la bola que cae donde se quiere.
+//! - `strokes`: del gesto a la bola: momento, fuerza, efecto, globos y dejadas.
+//! - `rules`: marcador, saques y equipos.
+//! - `ai`: quién va a por la bola, dónde la espera y adónde tira la CPU.
+//! - `rally`: el partido entero sin pantalla; `doubles` lo lleva a la pista.
+//! - `scene`: pista, gradas y piezas; `crowd`, el público que sigue la bola.
+
+mod ai;
+mod crowd;
+mod doubles;
+pub mod physics;
+mod rally;
+mod rules;
+pub mod scene;
+pub mod strokes;
 
 use bevy::prelude::*;
 
@@ -8,6 +24,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::state::Screen;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Tennis,
@@ -21,11 +38,11 @@ pub static SPORT: SportDef = SportDef {
             slug: "tenis",
             title: "Tenis de dobles",
             text: "Partido de dobles a uno, tres o cinco juegos. El juego mueve a tu tenista: tú pones el golpe y el momento.",
-            minutes: "5-20",
+            minutes: "2-7",
             players: (4, 4),
             humans: 4,
             pace: Pace::Together,
-            options: Options { title: "Duración", list: &["1 juego", "3 juegos", "5 juegos"], default: 1 },
+            options: Options { title: "Partido", list: &["1 juego", "3 juegos", "5 juegos", "3, cara a cara"], default: 0 },
             gesture: Gesture::Racket,
             lesson: [
                 Step {
@@ -53,7 +70,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Peloteo eterno", text: "Golpea 500 bolas entre todos tus partidos.", test: Test::Total("hits", 500.0) },
                 Badge { title: "Contra las cuerdas", text: "Gana a Bruno Revés.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {
@@ -66,12 +83,17 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    crate::play::install(app, ActivityId::Tennis, doubles::setup, doubles::play);
+    app.init_resource::<crowd::Gaze>().add_systems(Update, (crowd::follow, doubles::digits).chain().run_if(in_state(Screen::Match)).run_if(crate::play::is(ActivityId::Tennis)).run_if(resource_exists::<doubles::Duel>));
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
 fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+    scene::poster(kit, kids)
 }

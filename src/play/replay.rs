@@ -83,7 +83,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Replay>()
         .add_systems(OnEnter(Screen::Match), |mut r: ResMut<Replay>| *r = default())
         .add_systems(OnExit(Screen::Match), |mut r: ResMut<Replay>| *r = default())
-        .add_systems(PostUpdate, (record, play).chain().before(TransformSystems::Propagate).run_if(in_state(Screen::Match)));
+        .add_systems(PostUpdate, (record, play).chain().after(crate::avatar::Animated).before(TransformSystems::Propagate).run_if(in_state(Screen::Match)));
 }
 
 fn record(time: Res<Time>, game: Res<Match>, mut replay: ResMut<Replay>, q: Query<(Entity, &Transform), With<Recorded>>) {

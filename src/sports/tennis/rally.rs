@@ -22,7 +22,7 @@ pub enum How {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Event {
+pub enum News {
     /// Todos en su sitio: se canta el marcador y se puede sacar.
     Set,
     Toss(usize),
@@ -136,7 +136,7 @@ pub struct Rally {
     pub love: [u32; 2],
     pub longest: u32,
     tosses: u32,
-    pub events: Vec<Event>,
+    pub events: Vec<News>,
 }
 
 /// Desde que se lanza la bola con la mano hasta que se separa de ella.
@@ -326,6 +326,21 @@ impl Rally {
         }
     }
 
+    /// En el cambio de lado: ¿han pasado ya todos la red?
+    pub fn crossed(&self) -> bool {
+        self.bodies.iter().all(|b| b.route.is_empty())
+    }
+
+    /// Segundos desde el primer golpe pendiente de alguien (o hasta él): para armar el brazo.
+    pub fn waiting_for(&self, i: usize) -> Option<(Stroke, f32)> {
+        self.due.filter(|d| d.plan.who == i && d.armed.is_none() && !d.beaten).map(|d| (d.plan.stroke, d.when - self.clock))
+    }
+
+    /// Aún no se ha jugado nada.
+    pub fn unplayed(&self) -> bool {
+        self.last == self.first && self.tally.iter().all(|t| t.hits == 0)
+    }
+
     fn in_place(&self) -> bool {
         self.bodies.iter().all(|b| b.route.is_empty() && b.at.distance(b.goal) < 0.25)
     }
@@ -390,7 +405,7 @@ impl Rally {
 
     fn air(&mut self, i: usize, late: Option<f32>) {
         self.bodies[i].rest = self.clock + self.touch.rest;
-        self.events.push(Event::Air { who: i, late });
+        self.events.push(News::Air { who: i, late });
     }
 
     fn serve_point(&self) -> Vec3 {
@@ -400,7 +415,7 @@ impl Rally {
     fn toss(&mut self) {
         self.stage = Stage::Toss(self.clock);
         self.due = None;
-        self.events.push(Event::Toss(self.server));
+        self.events.push(News::Toss(self.server));
     }
 
     /// El golpe ya está decidido: el brazo arranca y el impacto llega a su hora.
@@ -409,7 +424,7 @@ impl Rally {
         let at = self.expected(when, stroke, who);
         let plan = self.due.map_or(Plan { who, stroke, t: when - self.launched, at, stand: self.bodies[who].at, spare: 0.0 }, |d| d.plan);
         self.due = Some(Due { plan, when, armed: Some((shot, power, u)), beaten: false });
-        self.events.push(Event::Strike { who, stroke, wait: when - self.clock, at });
+        self.events.push(News::Strike { who, stroke, wait: when - self.clock, at });
     }
 
     /// Dónde estará la bola en ese momento.
@@ -440,7 +455,7 @@ impl Rally {
         if u.is_some_and(|u| u.abs() < SWEET) {
             self.tally[who].perfect += 1;
         }
-        self.events.push(Event::Hit { who, stroke, shot, power, u });
+        self.events.push(News::Hit { who, stroke, shot, power, u });
         // Quien ha golpeado cerca de la red se queda; si no, vuelve atrás.
         let near = from.z.abs();
         let b = &mut self.bodies[who];
@@ -515,7 +530,7 @@ impl Rally {
             if short > 0.75 || d.beaten {
                 if left < 0.05 {
                     self.due = None;
-                    self.events.push(Event::Air { who, late: None });
+                    self.events.push(News::Air { who, late: None });
                 }
                 return;
             }
@@ -560,7 +575,7 @@ impl Rally {
                 if self.in_place() {
                     self.stage = Stage::Ready(self.clock);
                     self.bodies.iter_mut().for_each(|b| b.v = Vec2::ZERO);
-                    self.events.push(Event::Set);
+                    self.events.push(News::Set);
                 }
             }
             Stage::Ready(since) => {
@@ -595,7 +610,7 @@ impl Rally {
         if let Some(Touch::Ground(at, hard)) = self.ball.step(&self.ground)
             && hard > 1.2
         {
-            self.events.push(Event::Bounce { at, hard: hard * 0.6, good: false });
+            self.events.push(News::Bounce { at, hard: hard * 0.6, good: false });
         }
         self.fence();
         if self.ball.at.y <= RADIUS + 0.02 {
@@ -633,7 +648,7 @@ impl Rally {
             self.tosses += 1;
             self.stage = Stage::Ready(self.clock - if self.tosses >= 2 { LIMIT - 1.0 } else { 0.0 });
             self.ball.v = Vec3::ZERO;
-            self.events.push(Event::Caught(who));
+            self.events.push(News::Caught(who));
         }
     }
 
@@ -646,21 +661,21 @@ impl Rally {
             None => {}
             Some(Touch::Cord(p)) => {
                 self.cord = true;
-                self.events.push(Event::Cord(p));
+                self.events.push(News::Cord(p));
             }
             Some(Touch::Net(p)) => {
-                self.events.push(Event::Net(p));
+                self.events.push(News::Net(p));
                 if serve { self.fault() } else { self.point(other, How::Net, self.last) }
             }
             Some(Touch::Ground(at, hard)) => {
                 self.bounces += 1;
                 let good = if serve && self.bounces == 1 { self.good_serve(at) } else { self.good(at, self.last) };
-                self.events.push(Event::Bounce { at, hard, good });
+                self.events.push(News::Bounce { at, hard, good });
                 match (self.bounces, good) {
                     (1, false) if serve => self.fault(),
                     (1, false) => self.point(other, How::Out, self.last),
                     (1, true) if serve && self.cord => {
-                        self.events.push(Event::Let);
+                        self.events.push(News::Let);
                         self.again(1.1);
                     }
                     (1, true) => {}
@@ -682,7 +697,7 @@ impl Rally {
             self.point(1 - self.teams[self.server], How::DoubleFault, self.server);
         } else {
             self.second = true;
-            self.events.push(Event::Fault);
+            self.events.push(News::Fault);
             self.again(0.9);
         }
     }
@@ -699,7 +714,7 @@ impl Rally {
             _ => self.tally[by].errors += 1,
         }
         self.second = false;
-        self.events.push(Event::Point { team, how, by, won });
+        self.events.push(News::Point { team, how, by, won });
         self.again(if won == Won::Point { 1.7 } else { 2.6 });
     }
 
@@ -712,7 +727,7 @@ impl Rally {
         let new_game = self.score.points == [0; 2] && self.score.played() > 0 && self.strokes > 0 && !self.second && self.server != server(&self.teams, self.first, self.score.played());
         if new_game && self.score.played() % 2 == 1 {
             self.stage = Stage::Change;
-            self.events.push(Event::Change);
+            self.events.push(News::Change);
             self.swap_ends();
         } else {
             self.stage = Stage::Walk;
@@ -756,7 +771,7 @@ pub mod tests {
         while r.stage != Stage::Over && r.clock < 1500.0 {
             r.advance(1.0 / 60.0);
             for e in std::mem::take(&mut r.events) {
-                if let Event::Point { how, by, .. } = e {
+                if let News::Point { how, by, .. } = e {
                     out.0.push(r.strokes);
                     out.1.push((how, by));
                 }
