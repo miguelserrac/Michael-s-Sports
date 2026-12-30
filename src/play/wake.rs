@@ -293,19 +293,18 @@ fn bead() -> Mesh {
 }
 
 /// Blanco con la luz de pleno día encima: sin luces, el blanco liso sale gris.
-fn white(day: f32) -> Color {
-    Color::linear_rgba(2.5 * day, 2.8 * day, 2.9 * day, CLEAR)
-}
+const WHITE: Color = Color::linear_rgba(2.5, 2.8, 2.9, CLEAR);
 
 /// Sin luces ni sombras: una gota a contraluz sigue siendo clara. `tint` la apaga con la hora.
 fn dew(kit: &mut Kit, name: &'static str) -> Handle<StandardMaterial> {
-    kit.material(name, Color::WHITE, |_| StandardMaterial { base_color: white(1.0), unlit: true, alpha_mode: AlphaMode::Blend, ..default() })
+    kit.material(name, Color::WHITE, |_| StandardMaterial { base_color: WHITE, unlit: true, alpha_mode: AlphaMode::Blend, ..default() })
 }
 
 /// Las gotas toman algo del color de la bruma, y de noche no brillan solas.
 fn tint(mood: Res<Mood>, spray: Res<Spray>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let (now, dim) = (&mood.now, 1.0 - 0.86 * mood.now.night);
-    let c = white(dim).mix(&Color::from(now.haze.to_linear() * 1.6 * dim), 0.25).with_alpha(CLEAR);
+    let now = &mood.now;
+    let day = WHITE.mix(&Color::from(now.haze.to_linear() * 1.6), 0.25);
+    let c = day.mix(&Color::linear_rgb(0.10, 0.19, 0.36), now.night).with_alpha(CLEAR);
     if materials.get(&spray.paint).is_some_and(|m| m.base_color != c) {
         materials.get_mut(&spray.paint).unwrap().base_color = c;
     }
@@ -333,8 +332,9 @@ pub fn pool(kit: &mut Kit, n: usize) {
     kit.commands.insert_resource(Spray { pool, paint, ..default() });
 }
 
-fn fly(time: Res<Time>, mut spray: ResMut<Spray>, mut blobs: Query<(&mut Blob, &mut Transform, &mut Visibility)>) {
+fn fly(time: Res<Time>, mut spray: ResMut<Spray>, eyes: Query<(&Camera, &GlobalTransform), With<Camera3d>>, mut blobs: Query<(&mut Blob, &mut Transform, &mut Visibility)>) {
     let dt = time.delta_secs();
+    let eyes: Vec<Vec3> = eyes.iter().filter(|e| e.0.is_active).map(|e| e.1.translation()).collect();
     let s = &mut *spray;
     for p in s.ask.drain(..) {
         s.next = (s.next + 1) % s.pool.len().max(1);
@@ -352,7 +352,9 @@ fn fly(time: Res<Time>, mut spray: ResMut<Spray>, mut blobs: Query<(&mut Blob, &
         at.translation += b.velocity * dt;
         let k = (b.t / b.life).min(1.0);
         // Sale pequeña, se abre en bruma y se deshace.
-        let r = b.size * 0.27 * (0.5 + 0.9 * k) * (1.0 - k * k);
+        // Pegada a una cámara sería un disco enorme: ahí mengua.
+        let near = eyes.iter().map(|e| e.distance(at.translation)).fold(f32::MAX, f32::min);
+        let r = b.size * 0.27 * (0.5 + 0.9 * k) * (1.0 - k * k) * (near / 5.0).min(1.0);
         // Alargada hacia donde va: se lee como agua y no como una bolita.
         at.rotation = Quat::from_rotation_arc(Vec3::Y, b.velocity.normalize_or(Vec3::Y));
         at.scale = Vec3::new(r, r * (1.2 + 0.32 * b.velocity.length()).min(3.6), r).max(Vec3::splat(1e-3));
