@@ -81,6 +81,9 @@ pub struct Round {
     /// Palo que lleva cada uno.
     held: Vec<Option<usize>>,
     set: Set,
+    /// Dónde está la cámara, y el resplandor que acompaña a la bola.
+    pub eye: Vec3,
+    halo: Entity,
     /// Viento de este hoyo y de este golpe, en la isla.
     breeze: Vec3,
     pub wind: Vec3,
@@ -183,8 +186,9 @@ impl Round {
             let a = side * (0.62 + 0.38 * (k / 2) as f32);
             (self.field.cup.xz() + turn(d, a) * away, p)
         } else {
-            let (row, col) = (k / 4, k % 4);
-            (p.xz() + r * (3.1 + 1.05 * col as f32 + 0.4 * row as f32) + d * (0.9 - 1.25 * row as f32 - 0.35 * col as f32), p + Vec3::new(d.x, 0.0, d.y) * 1.5)
+            // De tres en fondo y hacia delante: así caben a la izquierda de la barra de fuerza.
+            let (row, col) = (k / 3, k % 3);
+            (p.xz() + r * (2.55 + 0.88 * col as f32 + 0.25 * row as f32) + d * (0.7 + 1.35 * row as f32 - 0.2 * col as f32), p + Vec3::new(d.x, 0.0, d.y) * 1.5)
         };
         let q = if self.field.lie(q) == Lie::Water { p.xz() - d * (1.5 + 0.8 * k as f32) + r * 2.0 } else { q };
         let at = Vec3::new(q.x, self.field.height(q), q.y);
@@ -258,11 +262,13 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
         })
         .collect();
     let set = scene::props(kit, &looks, craft.ball());
+    let (round, glow) = (kit.ball(), kit.material("resplandor", Color::WHITE.with_alpha(0.30), |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() }));
+    let halo = kit.commands.spawn((Mesh3d(round), MeshMaterial3d(glow), hidden(), bevy::light::NotShadowCaster)).id();
     let tee = field.tee;
-    let mut kids: Vec<Entity> = set.balls.iter().chain(&set.coins).chain(&set.dots).chain([&set.ring]).copied().collect();
+    let mut kids: Vec<Entity> = set.balls.iter().chain(&set.coins).chain(&set.dots).chain([&set.ring, &halo]).copied().collect();
     for (b, l) in set.balls.iter().zip(&looks) {
         kit.commands.entity(*b).insert(Recorded);
-        let t = gear::trail_like(kit, *b, Vec3::ZERO, lighten(l.color, 0.3).with_alpha(0.62), 0.055, 0.5);
+        let t = gear::trail_like(kit, *b, Vec3::ZERO, lighten(l.color, 0.3).with_alpha(0.72), 0.085, 0.6);
         kids.push(t);
     }
     // Gradas junto al último green.
@@ -287,6 +293,8 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
         looks,
         held: vec![None; n],
         set,
+        eye: Vec3::ZERO,
+        halo,
         breeze: Vec3::ZERO,
         wind: Vec3::ZERO,
         tool: 0,
@@ -411,10 +419,10 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
             if r.t > 3.0 {
                 let over = r.over();
                 let marks: Vec<Option<f32>> = over.iter().map(|o| Some(*o as f32)).collect();
-                let cards = r.cards.clone();
+                let (cards, word) = (r.cards.clone(), r.craft.stroke());
                 court.finish(rank(&marks, true, |i| {
                     let under = if over[i] == 0 { "Al par".to_string() } else { signed(over[i]) };
-                    if n < 5 { format!("{under}, {} golpes", cards[i].strokes()) } else { under }
+                    if n < 5 { format!("{under}, {} {word}s", cards[i].strokes()) } else { under }
                 }));
             }
         }
@@ -677,7 +685,10 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
             continue;
         }
         if let Some((_, wait)) = fire {
-            anim.strike(action, wait / if court.bot(i) { 1.15 } else { 1.0 }).meet(r.w(r.balls[i]) + Vec3::Y * BALL);
+            let strike = anim.strike(action, wait / if court.bot(i) { 1.15 } else { 1.0 });
+            if !r.craft.leaves_hand() {
+                strike.meet(r.w(r.balls[i]) + Vec3::Y * BALL);
+            }
         } else if r.power > 0.02 {
             anim.wind(action, r.power);
         } else {
@@ -700,7 +711,7 @@ fn launch(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft) {
     let at = r.w(from);
     let putt = r.craft.putts(r.tool);
     r.craft.sound(kit, shot.tool, shot.power);
-    if !putt {
+    if !putt && !r.craft.leaves_hand() {
         let d = r.frame.way(Vec3::new(shot.dir.x, 0.0, shot.dir.y));
         let lie = r.field.lie(from.xz());
         if lie == Lie::Sand {
@@ -732,7 +743,7 @@ fn fly(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
     if t > 0.45 && !r.craft.putts(r.tool) {
         for (a, _, mut anim) in actors.iter_mut() {
             if a.0 == i {
-                anim.play(Anim::GolfWatch);
+                anim.play(if r.craft.leaves_hand() { Anim::Watch } else { Anim::GolfWatch });
                 anim.look = Some(Target::World(r.w(now)));
             }
         }
@@ -774,10 +785,15 @@ fn fly(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
             // Detrás de la bola; al caer, por encima y más cerca.
             let k = smooth(air * 0.75, air + 0.8, t);
             let lead = r.trace.at(t + 0.12);
-            let mut eye = lead - d * (9.0 - 2.5 * k) + side * 1.6 + Vec3::Y * (1.8 + 2.0 * k);
+            // Si acaba cerca del hoyo, se va poniendo detrás para que la bandera salga en el plano.
+            let flag = (r.field.cup - lead).with_y(0.0);
+            let near = k * smooth(45.0, 25.0, r.field.left(end));
+            let d = if flag.length() > 2.0 { d.lerp(flag.normalize(), 0.85 * near).normalize_or(d) } else { d };
+            let side = Vec3::new(-d.z, 0.0, d.x);
+            let mut eye = lead - d * (8.0 - 3.6 * k) + side * 1.2 + Vec3::Y * (1.7 + 0.4 * k);
             eye.y = eye.y.max(r.field.height(eye.xz()) + 1.6);
             w.rig.speed = 2.2 + 2.6 * smooth(0.3, 1.1, t);
-            w.rig.aim(r.w(eye), r.w(lead + d * 2.0), 0.80);
+            w.rig.aim(r.w(eye), r.w(lead + d * (2.0 + 1.5 * near) + Vec3::Y * 0.5 * near), 0.80 - 0.08 * k);
         }
     }
     if t >= total {
@@ -903,7 +919,7 @@ fn settle(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
         } else if v.gift {
             say = Some((format!("Dada. {name}"), hex(0x17a3a8)));
         } else {
-            say = Some(("Recoge la bola".into(), hex(0x8a93a8)));
+            say = Some((if r.craft.leaves_hand() { "Recoge el disco" } else { "Recoge la bola" }.into(), hex(0x8a93a8)));
             court.buzz(i, Haptic::Bad);
         }
     } else if v.lost {
@@ -1065,6 +1081,7 @@ fn show(kit: &mut Kit, r: &mut Round, court: &Court, w: &mut Stagecraft, props: 
     let me = court.game.turn;
     let putt = r.craft.putts(r.tool);
     let turn_on = matches!(r.step, Step::Walk | Step::Aim | Step::Strike(_));
+    r.eye = w.rig.eye;
     let green = putt && matches!(r.step, Step::Walk | Step::Aim | Step::Strike(_) | Step::Fly);
     if green != r.grid {
         r.grid = green;
@@ -1092,6 +1109,15 @@ fn show(kit: &mut Kit, r: &mut Round, court: &Court, w: &mut Stagecraft, props: 
         set(r.set.coins[i], if coin { Transform::from_translation(r.w(ball) + Vec3::Y * 0.012) } else { hidden() });
         w.chart.balls[i] = (!gone && !waits).then_some(ball);
     }
+    // Resplandor de la que se está siguiendo.
+    let follow = matches!(r.step, Step::Fly | Step::Look(_)) && !(r.verdict.holed && r.step != Step::Fly) && !r.craft.leaves_hand();
+    set(r.halo, if follow {
+        let p = if r.step == Step::Fly { r.trace.at(r.t) } else { r.balls_at() };
+        let big = BALL * grown(r, p);
+        Transform::from_translation(r.w(p) + Vec3::Y * big).with_scale(Vec3::splat(big * (1.75 + 0.12 * (court.t() * 7.0).sin())))
+    } else {
+        hidden()
+    });
     // Línea de tiro, de persona: cuanto más difícil, menos se enseña.
     let human = me.is_some_and(|i| !court.bot(i));
     let line = turn_on && human && r.step == Step::Aim && !r.preview.path.is_empty();
@@ -1130,7 +1156,7 @@ fn board(court: &mut Court, r: &Round) {
         court.hud.scores[i] = signed(r.cards[i].over(&r.pars));
         court.hud.notes[i] = match r.plays.get(i) {
             Some(p) if p.done => "Ya está".into(),
-            Some(p) if p.strokes > 0 => format!("{} golpe{}", p.strokes, if p.strokes == 1 { "" } else { "s" }),
+            Some(p) if p.strokes > 0 => format!("{} {}{}", p.strokes, r.craft.stroke(), if p.strokes == 1 { "" } else { "s" }),
             _ => String::new(),
         };
     }
@@ -1184,7 +1210,7 @@ fn board(court: &mut Court, r: &Round) {
         Step::Aim if !bot && r.warned => "¡Se acaba el tiempo!".into(),
         Step::Aim if decided && win == 1 => "¡Si la mete, gana!".into(),
         Step::Aim if decided && win == 0 => "Si la mete, empata".into(),
-        Step::Aim if decided && win > 1 => format!("Le valen {win} golpes para ganar"),
+        Step::Aim if decided && win > 1 => format!("Le valen {win} {}s para ganar", r.craft.stroke()),
         Step::Aim if !bot && r.power < 0.05 && r.now == 0 && strokes == 0 => r.craft.advice().into(),
         Step::Aim | Step::Fly if bot && !court.people().is_empty() && !r.hurry && r.now == 0 => "Pulsa una tecla para ir más deprisa".into(),
         _ => String::new(),
@@ -1192,10 +1218,15 @@ fn board(court: &mut Court, r: &Round) {
     court.hud.hint = hint;
 }
 
+/// Lo que se agranda la bola para que desde el sofá se vea siempre de un tamaño decente: su radio
+/// nunca baja de unos siete puntos de los 720 de alto.
+pub fn grown(r: &Round, p: Vec3) -> f32 {
+    (r.eye.distance(r.w(p)) * 0.0085 / BALL).clamp(1.0, 5.0)
+}
+
 /// Bola en la isla, dibujada sobre el suelo y girando al volar.
 pub fn ball(r: &Round, p: Vec3, flying: bool) -> Transform {
     let spin = if flying { Quat::from_axis_angle(r.frame.way(Vec3::new(-r.dir().y, 0.0, r.dir().x)), -r.t * 14.0) } else { Quat::IDENTITY };
-    // En el aire se agranda algo, para que no se pierda.
-    let big = if flying && r.trace.air > 0.0 { 1.0 + 0.9 * smooth(0.5, 6.0, p.y - r.field.height(p.xz())) } else { 1.0 };
+    let big = grown(r, p);
     Transform::from_translation(r.w(p) + Vec3::Y * BALL * big).with_rotation(spin).with_scale(Vec3::splat(BIG * big))
 }

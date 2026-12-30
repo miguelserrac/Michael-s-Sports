@@ -123,7 +123,7 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
         for x in [-2.3, 2.3] {
             g.tex(Tex::Plain).ball(f.world(side(x, 0.1)) + Vec3::Y * 0.10, 0.13, CLOTH[k / 3]);
         }
-        let post = side(-3.7, -0.6);
+        let post = side(-3.4, -2.4);
         let look = f.place(Transform::from_translation(post).with_rotation(t.rotation * Quat::from_rotation_y(0.45)));
         let mut s = Geo::new();
         s.tex(Tex::Wood);

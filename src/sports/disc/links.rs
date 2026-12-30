@@ -181,6 +181,10 @@ impl Craft for DiscGolf {
         "Disco"
     }
 
+    fn stroke(&self) -> &'static str {
+        "tiro"
+    }
+
     fn advice(&self) -> &'static str {
         "Más rápido el gesto, más lejos. A las cadenas."
     }

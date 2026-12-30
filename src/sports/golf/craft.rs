@@ -79,6 +79,8 @@ pub trait Craft: Send + Sync {
     fn ball(&self) -> Piece;
     /// Cómo se llama lo que se elige: «Palo», «Disco».
     fn label(&self) -> &'static str;
+    /// «golpe» o «tiro».
+    fn stroke(&self) -> &'static str;
     /// Consejo del primer tiro, en la tele.
     fn advice(&self) -> &'static str;
     fn sound(&self, kit: &mut Kit, tool: usize, power: f32);
@@ -221,6 +223,10 @@ impl Craft for Golf {
 
     fn label(&self) -> &'static str {
         "Palo"
+    }
+
+    fn stroke(&self) -> &'static str {
+        "golpe"
     }
 
     fn advice(&self) -> &'static str {

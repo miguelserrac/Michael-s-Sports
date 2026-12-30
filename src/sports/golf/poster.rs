@@ -15,11 +15,18 @@ use crate::{decor, props};
 pub fn meadow(g: &mut Geo) {
     g.tex(Tex::Grass).disc(Vec3::NEG_Y * 0.05, 24.0, hex(0x86cb55));
     // Loma del fondo, con el green encima.
-    g.tex(Tex::Grass).ellipsoid(Vec3::new(3.4, -0.7, -9.0), Vec3::new(9.0, 1.9, 5.2), hex(0x7cc44c));
-    g.tex(Tex::Grass).ellipsoid(Vec3::new(3.0, -0.52, -8.2), Vec3::new(5.2, 1.86, 3.4), hex(0xb6e488));
+    g.tex(Tex::Grass).ellipsoid(Vec3::new(3.0, -0.7, -7.4), Vec3::new(8.6, 1.75, 5.0), hex(0x7cc44c));
+    g.tex(Tex::Grass).ellipsoid(Vec3::new(2.5, -0.52, -6.6), Vec3::new(4.6, 1.72, 3.2), hex(0xb6e488));
     g.tex(Tex::Plain).disc(Vec3::new(0.0, -1.2, -40.0), 34.0, hex(0x3fbfd6));
     decor::hills(g, Tex::Grass, -3.6, -26.0, hex(0xa9cf9a));
     g.tex(Tex::Plain).lathe(Vec3::new(-6.0, -1.0, -46.0), &[(17.0, 0.0), (10.0, 3.0), (5.6, 6.4), (3.0, 9.4), (1.8, 11.0), (1.4, 11.1), (0.9, 10.5)], 40, hex(0xdf9d88));
+    g.append(&props::palm(0.35), Transform::from_xyz(-4.3, -0.05, -4.4).with_scale(Vec3::splat(0.95)));
+    for (k, (x, z, s)) in [(6.2f32, -6.4f32, 1.7f32), (-6.8, -7.5, 1.9), (-2.4, -10.5, 1.6), (8.6, -9.0, 2.0)].into_iter().enumerate() {
+        g.append(&props::tree([hex(0x4fae46), hex(0x74bf4a)][k % 2], k as f32 * 1.7), Transform::from_xyz(x, if z < -9.0 { 0.3 } else { 0.4 }, z).with_scale(Vec3::splat(s)));
+    }
+    for (k, (x, y)) in [(-9.0f32, 11.5f32), (9.5, 12.5), (2.5, 15.0)].into_iter().enumerate() {
+        g.append(&props::cloud(k), Transform::from_xyz(x, y, -38.0).with_scale(Vec3::splat(1.5)));
+    }
     for (k, (x, z)) in [(-4.4f32, 0.4f32), (-3.6, -1.6), (4.3, 0.6), (3.3, 1.8), (-2.7, 2.2)].into_iter().enumerate() {
         let at = Transform::from_xyz(x, -0.04, z).with_scale(Vec3::splat(2.0));
         g.append(&props::flowers([hex(0xff7da6), hex(0xffd23f), hex(0xffffff)][k % 3], k as f32), at);
@@ -31,9 +38,9 @@ pub fn golf(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     meadow(&mut g);
     // Salida segada y un búnker.
     g.tex(Tex::Grass).disc(Vec3::new(-0.4, -0.03, 0.4), 2.7, hex(0xa9de78));
-    g.tex(Tex::Sand).ellipsoid(Vec3::new(5.4, 0.35, -5.3), Vec3::new(2.0, 0.42, 1.1), hex(0xf6e3b4));
+    g.tex(Tex::Sand).ellipsoid(Vec3::new(4.9, -0.12, -3.0), Vec3::new(2.1, 0.22, 0.9), hex(0xf6e3b4));
     // Bandera al viento.
-    let foot = Vec3::new(2.5, 1.32, -7.6);
+    let foot = Vec3::new(1.75, 1.18, -5.6);
     g.tex(Tex::Plain).cylinder(foot, 0.035, 3.0, 0.01, hex(0xffffff));
     for s in [1.0f32, -1.0] {
         g.surface(14, 1, false, |u, v| {
@@ -45,11 +52,11 @@ pub fn golf(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     let color = hex(0xff5f45);
     let look = gear::Look::plain(color);
     let yaw = Quat::from_rotation_y(0.62);
-    let feet = Vec3::new(-1.15, 0.0, 0.7);
+    let feet = Vec3::new(-1.0, 0.0, 1.7);
     let e = kit.avatar_playing(&AvatarSpec::guest("golf", "Elsa Eagle", 13), Transform::from_translation(feet).with_rotation(yaw), Anim::GolfReady, 0.3);
     let mut anim = AvatarAnim::new(Anim::GolfReady, 0.3);
     anim.eyes = Some(true);
-    anim.wind(Action::GolfSwing, 0.92);
+    anim.wind(Action::GolfSwing, 0.62);
     kit.commands.entity(e).insert(anim);
     gear::hold(kit, e, gear::RIGHT, gear::Piece::Driver, look);
     gear::suit_up(kit, e, crate::catalog::Sport::Golf, look);
