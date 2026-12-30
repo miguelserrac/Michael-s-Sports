@@ -37,7 +37,7 @@ pub fn bat(form: f32, p: &Pitch, g: &Game, last: Option<Kind>, noise: &mut dyn F
         let pace = |k: Kind| match k { Kind::Fast => 1.0, Kind::Slider => 1.12, Kind::Curve => 1.30, Kind::Slow => 1.55 };
         (pace(k) - pace(p.kind)) * 0.10 * (1.15 - form)
     });
-    let late = fooled + noise(0.092 - 0.042 * form);
+    let late = fooled + noise(0.092 - 0.032 * form);
     // Con dos strikes, más corto y seguro.
     let power = (0.64 + 0.22 * form + noise(0.14) - if must { 0.08 } else { 0.0 }).clamp(0.3, 1.15);
     let lift = 0.04 + 0.08 * form + noise(0.34 - 0.08 * form);
