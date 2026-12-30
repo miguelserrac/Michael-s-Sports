@@ -161,6 +161,15 @@ pub(super) fn beam(kit: &mut Kit, kids: &mut Vec<Entity>, at: Vec3) {
     kids.push(e);
 }
 
+/// Dónde están los tres veleros de la bahía, en la isla: la misma cuenta que hace `circle`.
+pub fn sailboats(t: f32) -> [Vec3; 3] {
+    [0, 1, 2].map(|k| {
+        let r = 90.0 + 30.0 * k as f32;
+        let a = k as f32 * 2.2 + 0.7 + t * 1.9 / r * if k % 2 == 0 { 1.0 } else { -1.0 };
+        Vec3::new(BAY.x + a.cos() * r, 0.0, BAY.y + 10.0 + a.sin() * r)
+    })
+}
+
 pub(super) fn spawn(kit: &mut Kit, kids: &mut Vec<Entity>) {
     // Agua pulverizada donde rompe la cascada.
     let foot = super::scene::fall_foot();

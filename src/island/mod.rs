@@ -51,7 +51,7 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 
-pub use life::Shown;
+pub use life::{Shown, sailboats};
 pub use pieces::hot_air_balloon;
 pub use sights::When;
 pub use curve::{Curve, Spot};

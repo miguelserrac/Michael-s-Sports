@@ -1,5 +1,10 @@
 //! Moto de agua.
 
+mod ai;
+mod course;
+mod physics;
+mod run;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;

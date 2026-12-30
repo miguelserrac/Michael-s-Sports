@@ -13,10 +13,12 @@ pub mod fx;
 pub mod hud;
 pub mod intro;
 pub mod movers;
+pub mod race;
 pub mod replay;
 pub mod results;
 pub mod tutorial;
 pub mod views;
+pub mod wake;
 
 pub use court::Court;
 pub use fx::{Ttl, burst, jolt, loose, pop_text, shout, splash};
@@ -223,6 +225,7 @@ pub fn plugin(app: &mut App) {
     tutorial::plugin(app);
     crowd::plugin(app);
     views::plugin(app);
+    wake::plugin(app);
 }
 
 fn enter(
