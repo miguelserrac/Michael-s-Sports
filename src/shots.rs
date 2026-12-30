@@ -65,14 +65,19 @@ impl Studio {
         });
         app.finish();
         app.cleanup();
+        // `ESCALA`: la ampliación de Windows (1,5 en muchas teles). La interfaz se ajusta a la ventana.
+        let zoom: f32 = std::env::var("ESCALA").ok().and_then(|z| z.parse().ok()).unwrap_or(1.0);
         let size = std::env::var("TAMANO").ok().and_then(|t| { let (w, h) = t.split_once('x')?; Some(UVec2::new(w.parse().ok()?, h.parse().ok()?)) }).unwrap_or(UVec2::new(1280, 720));
         let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
         let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
         app.update();
         let world = app.world_mut();
         let cam = world.query_filtered::<Entity, With<MainCamera>>().single(world).unwrap();
-        world.entity_mut(cam).insert(RenderTarget::Image(target.clone().into()));
-        world.insert_resource(crate::play::views::Outlet(RenderTarget::Image(target.clone().into())));
+        let mut window = world.query::<&mut Window>().single_mut(world).unwrap();
+        window.resolution = bevy::window::WindowResolution::new(size.x, size.y).with_scale_factor_override(zoom);
+        let screen = RenderTarget::Image(bevy::camera::ImageRenderTarget { handle: target.clone(), scale_factor: zoom });
+        world.entity_mut(cam).insert(screen.clone());
+        world.insert_resource(crate::play::views::Outlet(screen));
         let folder = PathBuf::from(std::env::var("SHOTS").unwrap_or("target/shots".into()));
         std::fs::create_dir_all(&folder).unwrap();
         let only = std::env::var("ONLY").ok();
