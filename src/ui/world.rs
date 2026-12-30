@@ -113,13 +113,20 @@ pub fn place_labels(
             .and_then(|(k, c, t)| {
                 let p = c.world_to_viewport(t, point).ok().filter(|p| c.logical_viewport_rect().is_none_or(|r| cams.len() == 1 || r.contains(*p)))?;
                 // Cada vista cuenta desde su propia esquina.
-                Some(p + k.map_or(Vec2::ZERO, |k| split.corner(k) * window.size()))
+                let corner = k.map_or(Vec2::ZERO, |k| split.corner(k) * window.size());
+                let sides = c.logical_viewport_rect().filter(|_| cams.len() > 1).map(|r| Vec2::splat(corner.x) + Vec2::new(0.0, r.width()));
+                Some((p + corner, sides))
             });
         let shown = match seen {
             // En el primer fotograma aún no hay tamaño con que centrar.
-            Some(p) if size.size().x > 0.0 => {
+            Some((p, sides)) if size.size().x > 0.0 => {
                 let half = size.size() * size.inverse_scale_factor() / 2.0;
-                let mut p = p / scale.0 - half - if nested { margin } else { Vec2::ZERO };
+                let inset = if nested { margin } else { Vec2::ZERO };
+                let mut p = p / scale.0 - half - inset;
+                // Ni medio nombre en la vista de al lado.
+                if let Some(s) = sides.map(|s| s / scale.0 - inset.x) {
+                    p.x = p.x.min(s.y - half.x * 2.0 - 4.0).max(s.x + 4.0);
+                }
                 let off = if nested { Vec2::ZERO } else { margin };
                 // Los nombres no se meten debajo de los botones de la esquina.
                 if l.follow.is_some() && p.x + half.x * 2.0 - off.x > CORNER.x && (0.0..CORNER.y).contains(&(p.y - off.y + half.y)) {

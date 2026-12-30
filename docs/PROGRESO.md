@@ -41,6 +41,7 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 - **De fácil a medio hay un salto grande para un niño** en Cortes, Asalto y boxeo (de ganar siempre a ganar poco o nada, con personas simuladas). Si se confirma en el salón, haría falta un nivel intermedio o una ayuda por jugador.
 - En difícil, un adulto normal gana poco en el primer recorrido de moto de agua y en el descenso de piragua.
 - Un tiro de baloncesto muy exagerado puede contar dos veces; un tirón de tabla muy brusco, no saltar; y un pedaleo muy corto, no contar. Se afina con trazas de verdad.
+- Wakeboard de noche: se nota una línea recta en el borde de la estela de la lancha.
 - Bolos a diez entradas con ocho personas dura unos 13 o 14 minutos.
 - Con el modo «Solo táctil» (HTTP) el navegador no deja mantener la pantalla encendida: puede apagarse entre turnos.
 - Sin medir en una gráfica de verdad: los 60 FPS a 1080p.

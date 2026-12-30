@@ -407,8 +407,10 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
         let tail = (0..st.run.riders.len()).filter(|k| *k != i).any(|k| { let (d, s) = st.run.at(k); (0.6..6.4).contains(&(done - d)) && (s - side).abs() < 1.5 });
         let hop = &mut st.racers[i].hop;
         *hop += (f32::from(tail) - *hop) * (1.0 - (-3.0 * dt).exp());
-        let eye = eye + Vec3::Y * 1.95 * *hop;
-        let look = look - Vec3::Y * 1.3 * *hop;
+        // Por encima y algo de lado: a quien va muy pegado no lo salva solo la altura.
+        let out = (look - eye).with_y(0.0).normalize_or(Vec3::Z).cross(Vec3::Y);
+        let eye = eye + (Vec3::Y * 2.6 + out * 1.3) * *hop;
+        let look = look - Vec3::Y * 1.7 * *hop;
         let rig = cams.rig(i);
         rig.speed = CHASE;
         rig.aim(eye, look, fov);

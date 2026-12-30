@@ -36,6 +36,8 @@ struct Off;
 pub struct Studio {
     pub app: App,
     target: Handle<Image>,
+    /// Lo mismo, con su ampliación: así lo busca quien hace la foto.
+    screen: RenderTarget,
     folder: PathBuf,
     only: Option<String>,
     size: UVec2,
@@ -77,7 +79,7 @@ impl Studio {
         window.resolution = bevy::window::WindowResolution::new(size.x, size.y).with_scale_factor_override(zoom);
         let screen = RenderTarget::Image(bevy::camera::ImageRenderTarget { handle: target.clone(), scale_factor: zoom });
         world.entity_mut(cam).insert(screen.clone());
-        world.insert_resource(crate::play::views::Outlet(screen));
+        world.insert_resource(crate::play::views::Outlet(screen.clone()));
         let folder = PathBuf::from(std::env::var("SHOTS").unwrap_or("target/shots".into()));
         std::fs::create_dir_all(&folder).unwrap();
         let only = std::env::var("ONLY").ok();
@@ -86,7 +88,7 @@ impl Studio {
         if part().is_some() || only.as_ref().is_some_and(|o| !o.split(',').any(|o| cards.iter().any(|c| o.contains(c) || c.contains(o)))) {
             crate::booth::skip_cards(app.world_mut());
         }
-        Self { app, target, folder, only, size }
+        Self { app, target, screen, folder, only, size }
     }
 
     pub fn wants(&self, name: &str) -> bool {
@@ -123,7 +125,7 @@ impl Studio {
             self.frames(1, false);
         }
         self.frames(3, true);
-        self.app.world_mut().spawn(Screenshot::image(self.target.clone())).observe(save_to_disk(path.clone()));
+        self.app.world_mut().spawn(Screenshot(self.screen.clone())).observe(save_to_disk(path.clone()));
         for _ in 0..200 {
             self.app.update();
             if path.exists() {
