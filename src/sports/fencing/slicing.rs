@@ -286,7 +286,7 @@ fn pads(s: &Stall, court: &mut Court) {
         match s.t.stage {
             Stage::Shown(_) | Stage::Risen(_) | Stage::Empty(_) if stuck => court.pad(i, "¡Ay!", "Un momento…", false, pad),
             Stage::Shown(_) if s.t.thing == Thing::Bell => court.pad(i, "¡Quieto!", "La campana no se corta.", true, pad),
-            Stage::Shown(_) => court.pad(i, "¡Corta!", &format!("Corta {}.", rules::label(s.t.dir)), true, pad),
+            Stage::Shown(_) => court.pad(i, "¡Corta!", format!("Corta {}.", rules::label(s.t.dir)), true, pad),
             Stage::Risen(_) | Stage::Empty(_) => court.pad(i, "Espera", "Aún no se ve la flecha.", true, pad),
             Stage::Greet(_) => court.pad(i, "Prepárate", "Corta por donde diga la flecha.", false, pad),
             _ if s.t.men[i].points >= GOAL => court.watch(i, "¡Ronda tuya!", "Saluda."),

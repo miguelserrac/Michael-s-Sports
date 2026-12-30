@@ -190,7 +190,7 @@ fn local_seconds() -> i64 {
     let mut tm = Tm { parts: [0; 9], offset: 0, rest: [0; 4] };
     // SEGURIDAD: los dos punteros son de variables vivas y `Tm` es al menos tan grande como el suyo.
     let done = unsafe { !localtime_r(&now, &mut tm).is_null() };
-    now + if done { tm.offset as i64 } else { 0 }
+    now + if done { tm.offset } else { 0 }
 }
 
 #[cfg(not(any(windows, unix)))]

@@ -433,7 +433,7 @@ fn attend(
     }
     *last = Some(now);
     for (g, mut v) in &mut guests {
-        v.set_if_neq(if g.0 < turnout(best) * settings.quality.crowd() { Visibility::Inherited } else { Visibility::Hidden });
+        v.set_if_neq(if g.0 < turnout(best) * picture.quality.crowd() { Visibility::Inherited } else { Visibility::Hidden });
     }
     for (f, mut v) in &mut fans {
         let points = stands.get(f.stand).ok().and_then(|s| s.0).unwrap_or(best);

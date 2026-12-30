@@ -632,7 +632,7 @@ impl Geo {
         self.idx = idx;
         let mid = rim.iter().sum::<Vec3>() / rim.len().max(1) as f32;
         self.tex(Tex::Plain);
-        for e in rim.chunks_exact(2) {
+        for e in rim.as_chunks::<2>().0 {
             let (a, b) = if (e[0] - mid).cross(e[1] - mid).dot(n) < 0.0 { (e[0], e[1]) } else { (e[1], e[0]) };
             self.fan(mid, &[a, b], |_| -n, inside);
         }

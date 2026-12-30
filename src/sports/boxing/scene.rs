@@ -61,7 +61,7 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
         let s = corner(i).with_y(0.0).signum();
         let p = |x: f32, z: f32| Vec3::new(s.x * x, up, s.z * z);
         let rim = [p(HALF, HALF - 1.25), p(HALF - 1.25, HALF)];
-        g.fan(p(HALF, HALF), &if i == 0 { [rim[0], rim[1]] } else { [rim[0], rim[1]] }, |_| Vec3::Y, c).fan(p(HALF, HALF), &[rim[1], rim[0]], |_| Vec3::Y, c);
+        g.fan(p(HALF, HALF), &[rim[0], rim[1]], |_| Vec3::Y, c).fan(p(HALF, HALF), &[rim[1], rim[0]], |_| Vec3::Y, c);
     }
     // Postes, cuerdas y protectores.
     for (k, (x, z)) in [(-1.0f32, 1.0f32), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].into_iter().enumerate() {
