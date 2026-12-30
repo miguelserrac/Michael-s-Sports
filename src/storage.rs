@@ -13,12 +13,16 @@ use crate::avatar::AvatarLibrary;
 use crate::music::Settings;
 use crate::progress::{Progress, Records};
 
+/// La carpeta del ejecutable.
+pub fn beside() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
+}
+
 /// Carpeta de datos: la del ejecutable o, si no se puede escribir en ella (un sitio protegido, un
 /// disco de solo lectura), la del usuario. La actual, si tampoco.
 pub fn data_dir() -> PathBuf {
-    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let own = || crate::network::private_dir().filter(|d| std::fs::create_dir_all(d).is_ok() && writable(d));
-    exe.filter(|d| writable(d)).or_else(own).unwrap_or_else(|| PathBuf::from("."))
+    beside().filter(|d| writable(d)).or_else(own).unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn writable(dir: &Path) -> bool {

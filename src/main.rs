@@ -114,7 +114,7 @@ fn build(app: &mut App, data: Option<PathBuf>) {
             pulse::plugin,
             sky::plugin,
             audio::plugin,
-            music::MusicPlugin(data),
+            music::MusicPlugin(data.and_then(|_| storage::beside())),
         ))
         .add_systems(Update, fullscreen);
 }
