@@ -472,7 +472,8 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
         let (eye, look, fov) = behind(pos + lead(ski.vel, SPEED), c.heading, ski.speed(), ski.boost > 0.0);
         let rig = cams.rig(i);
         rig.speed = SPEED;
-        rig.aim(eye + Vec3::Y * 2.1 * hop, look, fov);
+        // Desde más arriba se mira más cerca, o la moto propia se iría detrás de su tarjeta.
+        rig.aim(eye + Vec3::Y * 2.1 * hop, look - c.heading * 4.8 * hop, fov);
     }
     // La tele: persigue la cabeza de la carrera y cambia de plano cada pocos segundos.
     if people.is_empty() || people.len() == 3 {
