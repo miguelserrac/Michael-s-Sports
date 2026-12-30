@@ -23,6 +23,10 @@ pub enum ClientMsg {
         /// Sistema del móvil, para la «Prueba de mando».
         #[serde(default)]
         os: Os,
+        /// Número al azar de esta página. Si vuelve la misma tras un corte, el mando sigue
+        /// centrado; otra mide los giros desde otro cero. 0: no lo dice.
+        #[serde(default)]
+        page: u32,
     },
     /// Guardar el avatar editado en el móvil y usarlo.
     Avatar { avatar: AvatarSpec },
@@ -114,6 +118,8 @@ pub enum ServerMsg {
         /// Puerto de la página HTTPS, para pasar a ella y tener sensores.
         #[serde(skip_serializing_if = "Option::is_none")]
         secure: Option<u16>,
+        /// Huella de la web de este juego: quien tenga otra abierta la recarga.
+        version: &'static str,
     },
     /// Avatar actual del asiento y biblioteca completa para elegir.
     Avatars { mine: AvatarSpec, library: Vec<AvatarSpec> },
@@ -430,15 +436,6 @@ impl PhoneView {
         }
     }
 
-    /// Gesto que se atiende ahora mismo en ese móvil.
-    pub fn gesture(&self) -> Option<Gesture> {
-        match self {
-            PhoneView::Pad { pad, enabled: true, .. } => Some(pad.gesture),
-            PhoneView::Lesson { gesture, .. } => Some(*gesture),
-            _ => None,
-        }
-    }
-
     /// ¿Tiene ahora mismo esa tecla y se puede pulsar?
     pub fn accepts(&self, key: u8) -> bool {
         matches!(self, PhoneView::Pad { pad, enabled: true, .. } if pad.accepts(key))
@@ -471,9 +468,9 @@ mod tests {
 
     #[test]
     fn client_messages_parse() {
-        assert_eq!(parse(r#"{"t":"hello"}"#), ClientMsg::Hello { token: "".into(), hidden: false, os: Os::Other });
-        assert_eq!(parse(r#"{"t":"hello","token":"a","hidden":true,"os":"ios"}"#), ClientMsg::Hello { token: "a".into(), hidden: true, os: Os::Ios });
-        assert_eq!(parse(r#"{"t":"hello","os":"nokia"}"#), ClientMsg::Hello { token: "".into(), hidden: false, os: Os::Other });
+        assert_eq!(parse(r#"{"t":"hello"}"#), ClientMsg::Hello { token: "".into(), hidden: false, os: Os::Other, page: 0 });
+        assert_eq!(parse(r#"{"t":"hello","token":"a","hidden":true,"os":"ios"}"#), ClientMsg::Hello { token: "a".into(), hidden: true, os: Os::Ios, page: 0 });
+        assert_eq!(parse(r#"{"t":"hello","os":"nokia"}"#), ClientMsg::Hello { token: "".into(), hidden: false, os: Os::Other, page: 0 });
         assert_eq!(parse(r#"{"t":"nav","dir":"left"}"#), ClientMsg::Nav { dir: NavDir::Left });
         assert_eq!(parse(r#"{"t":"key","id":3}"#), ClientMsg::Key { id: 3 });
         assert_eq!(parse(r#"{"t":"motion","s":[[1.5,0,0,0,1,0.1,0.2,0.3,1,2,3]]}"#), ClientMsg::Motion { s: vec![[1.5, 0.0, 0.0, 0.0, 1.0, 0.1, 0.2, 0.3, 1.0, 2.0, 3.0]] });

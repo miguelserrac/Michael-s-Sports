@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 
 use bevy::prelude::*;
 
-use super::arena::{Stuff, from_side, guard_of, label, real_cut, swordsman};
+use super::arena::{Stuff, from_side, guard_of, real_cut, swordsman};
 use super::course::{self, Course, NAMES, SEA};
 use super::onslaught::*;
 use super::rules::{mirror, way};
@@ -24,7 +24,6 @@ use crate::play::{Actor, Cameras, Court, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::widgets::heart;
-use crate::ui::world::WorldLabel;
 
 /// Un rival en escena. Se reutiliza: `id` es de quién hace ahora.
 #[derive(Component)]
@@ -85,8 +84,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let mut kids = vec![];
     course::build(&mut kit, &c, lobby.daytime, &mut kids);
     let at = Transform::from_translation(c.at(0.0, 0.0)).with_rotation(Quat::from_rotation_y(c.yaw(0.0)));
-    let e = swordsman(&mut kit, &session, &progress, 0, human, at, &mut kids);
-    label(&mut kit, &session, 0, WorldLabel::over(e, 2.12));
+    swordsman(&mut kit, &session, &progress, 0, human, at, &mut kids);
     (1..=4).for_each(|k| scene::marks(&mut kit, k, &mut kids));
     // Los primeros esperan ya vestidos; los demás se van sumando.
     let mut cast = 0;

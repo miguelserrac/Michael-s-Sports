@@ -1,5 +1,7 @@
 //! Móviles como mandos: servidor web local, protocolo y sincronización con el juego.
 
+#[cfg(test)]
+pub mod dummy;
 mod menu;
 mod outbox;
 pub mod protocol;
@@ -9,6 +11,8 @@ mod sync;
 
 use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use bevy::prelude::*;
 use crossbeam_channel::Receiver;
@@ -16,7 +20,7 @@ use crossbeam_channel::Receiver;
 pub use server::NetEvent;
 pub use tls::home as private_dir;
 pub use protocol::{Button, Haptic, Os, Pad, PadKey, PhoneView};
-pub use sync::{AvatarChanged, Buzz, Emote, PhoneViews, SendViews, host};
+pub use sync::{AvatarChanged, Buzz, PhoneViews, SendViews, host};
 
 pub const DEFAULT_PORT: u16 = 7878;
 /// Puerto cifrado: los navegadores solo dan los sensores del móvil a páginas HTTPS.
@@ -36,6 +40,14 @@ impl std::fmt::Display for Link {
         let by = if self.stream { "POST + SSE" } else { "WebSocket" };
         write!(f, "{by} ({})", if self.secure { "HTTPS" } else { "HTTP" })
     }
+}
+
+/// Direcciones del PC en la red local: primero las de los adaptadores de verdad, que son `real`, y
+/// detrás las de los virtuales. Vacío: no hay red.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lan {
+    pub ips: Vec<IpAddr>,
+    pub real: usize,
 }
 
 /// Direcciones por las que se puede entrar desde la red local.
@@ -60,6 +72,13 @@ impl NetInfo {
         }
     }
 
+    /// El PC ha cambiado de red. La elegida a mano se conserva mientras exista.
+    fn moved(&mut self, ips: Vec<IpAddr>) {
+        let chosen = self.ips.get(self.selected).filter(|_| self.selected > 0);
+        self.selected = chosen.and_then(|ip| ips.iter().position(|o| o == ip)).unwrap_or(0);
+        self.ips = ips;
+    }
+
     /// ¿El QR que se ve es el de los sensores?
     pub fn secure(&self) -> bool {
         self.secure && self.secure_port.is_some()
@@ -75,27 +94,75 @@ pub struct NetworkPlugin(pub Option<PathBuf>);
 impl Plugin for NetworkPlugin {
     fn build(&self, app: &mut App) {
         let (tx, rx) = crossbeam_channel::unbounded();
-        let ips = lan_ips();
-        let (port, secure_port) = match server::start(DEFAULT_PORT, SECURE_PORT, &ips, self.0.as_deref(), tx) {
+        let lan = lan();
+        let ports = (DEFAULT_PORT, SECURE_PORT);
+        // `PORT=27878`: para reabrir el juego en el mismo sitio aunque el de siempre esté ocupado.
+        #[cfg(test)]
+        let ports = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).map_or(ports, |p: u16| (p, p + 1));
+        let (port, secure_port, lock) = match server::start(ports.0, ports.1, &lan, self.0.as_deref(), tx) {
             Ok(p) => {
                 info!("Servidor de mandos en los puertos {} (HTTP) y {:?} (HTTPS)", p.http, p.https);
-                (Some(p.http), p.https)
+                (Some(p.http), p.https, p.lock)
             }
             Err(e) => {
                 error!("No se pudo iniciar el servidor de mandos: {e}");
-                (None, None)
+                (None, None, None)
             }
         };
-        let info = NetInfo { ips, selected: 0, port, secure_port, secure: true };
+        let info = NetInfo { ips: lan.ips.clone(), selected: 0, port, secure_port, secure: true };
         info!("Conexión para móviles: {:?} (todas: {:?})", info.url(), info.ips);
         app.insert_resource(info).insert_resource(Inbox(rx));
+        if port.is_some() {
+            app.insert_resource(watch(lan, lock, self.0.clone())).add_systems(PreUpdate, follow);
+        }
         sync::plugin(app);
+    }
+}
+
+/// Cada cuánto se mira si el PC ha cambiado de red.
+const LOOK: Duration = Duration::from_secs(3);
+
+/// Lo que cuenta el hilo que vigila la red. Al soltarlo, el hilo acaba.
+#[derive(Resource)]
+struct Roaming(Receiver<Vec<IpAddr>>, #[allow(dead_code)] Arc<()>);
+
+/// El juego puede arrancar antes que la Wi-Fi, y el PC cambiar de red a media tarde: el QR y el
+/// certificado van detrás.
+fn watch(mut last: Lan, lock: Option<tls::Lock>, keep: Option<PathBuf>) -> Roaming {
+    let (tx, rx) = crossbeam_channel::unbounded();
+    let alive = Arc::new(());
+    let weak = Arc::downgrade(&alive);
+    let look = move || {
+        while weak.strong_count() > 0 {
+            std::thread::sleep(LOOK);
+            let now = lan();
+            // Sin red un momento no se borra nada: lo normal es que vuelva la misma.
+            if now.ips.is_empty() || now == last {
+                continue;
+            }
+            if let Some(l) = &lock {
+                l.renew(&now, keep.as_deref());
+            }
+            let _ = tx.send(now.ips.clone());
+            last = now;
+        }
+    };
+    if let Err(e) = std::thread::Builder::new().name("red".into()).spawn(look) {
+        warn!("No se vigilan los cambios de red: {e}");
+    }
+    Roaming(rx, alive)
+}
+
+fn follow(news: Res<Roaming>, mut net: ResMut<NetInfo>) {
+    if let Some(ips) = news.0.try_iter().last() {
+        net.moved(ips);
+        info!("El PC ha cambiado de red. Conexión para móviles: {:?} (todas: {:?})", net.url(), net.ips);
     }
 }
 
 /// IPv4 de la red local, primero la de la ruta por defecto y al final las de
 /// adaptadores virtuales (VirtualBox, WSL, VPN…), que rara vez sirven.
-fn lan_ips() -> Vec<IpAddr> {
+fn lan() -> Lan {
     let main = local_ip_address::local_ip().ok();
     let mut ips: Vec<(u8, IpAddr)> = local_ip_address::list_afinet_netifas()
         .unwrap_or_default()
@@ -106,13 +173,14 @@ fn lan_ips() -> Vec<IpAddr> {
         })
         .map(|(name, ip)| (rank_interface(&name, Some(ip) == main), ip))
         .collect();
-    ips.sort_by_key(|(r, _)| *r);
-    let mut ips: Vec<IpAddr> = ips.into_iter().map(|(_, ip)| ip).collect();
-    ips.dedup();
     if ips.is_empty() {
-        ips.push(main.unwrap_or(IpAddr::from([127, 0, 0, 1])));
+        ips.extend(main.filter(|ip| !ip.is_loopback()).map(|ip| (0, ip)));
     }
-    ips
+    ips.sort();
+    ips.dedup_by_key(|(_, ip)| *ip);
+    // Si solo las hay virtuales, son las que valen.
+    let real = ips.iter().filter(|(r, _)| *r < 2).count();
+    Lan { real: if real > 0 { real } else { ips.len() }, ips: ips.into_iter().map(|(_, ip)| ip).collect() }
 }
 
 fn rank_interface(name: &str, is_default: bool) -> u8 {
@@ -157,6 +225,24 @@ mod tests {
     #[test]
     fn real_adapters_go_before_virtual_ones() {
         assert!(rank_interface("Wi-Fi", false) < rank_interface("vEthernet (WSL)", true));
-        assert!(!lan_ips().is_empty());
+        let l = lan();
+        assert!(l.real <= l.ips.len() && l.ips.iter().all(|ip| !ip.is_loopback()));
+    }
+
+    #[test]
+    fn the_address_follows_the_network() {
+        let ip = |n: u8| IpAddr::from([192, 168, 1, n]);
+        let mut n = NetInfo { port: Some(7878), ..default() };
+        assert_eq!(n.url(), None, "arrancó antes que la Wi-Fi");
+        n.moved(vec![ip(20)]);
+        assert_eq!(n.url().unwrap(), "http://192.168.1.20:7878");
+        n.moved(vec![ip(9), ip(20), ip(30)]);
+        assert_eq!(n.selected, 0, "sin elegir, la mejor");
+        n.selected = 2;
+        n.moved(vec![ip(30), ip(9)]);
+        assert_eq!(n.url().unwrap(), "http://192.168.1.30:7878", "la elegida se conserva");
+        n.selected = 1;
+        n.moved(vec![ip(30)]);
+        assert_eq!(n.selected, 0);
     }
 }

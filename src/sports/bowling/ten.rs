@@ -66,7 +66,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
         }
     }
     let (frame, up) = b.sheets[me].next();
-    let tip = if up == 10 { "Balancea y suelta" } else { "Tira los que quedan" };
+    let tip = if up == 10 { h.court.say(me, "Balancea y suelta", "Desliza hacia arriba") } else { "Tira los que quedan" };
     match stage.run(&mut h, tip) {
         Some(Event::Thrown(l)) => facts(&mut h, l.speed, l.spin),
         Some(Event::Done(r)) => score(&mut h, &mut stage, &mut b, me, r),

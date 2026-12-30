@@ -432,9 +432,9 @@ fn pads(f: &Fight, court: &mut Court) {
                     Move::Wind { .. } => ("¡Ojo!", "Esquiva o cúbrete."),
                     Move::Open(_) => ("¡Ahora!", "Está al descubierto."),
                     _ if foe.cover => ("Se cubre", "Golpea abajo, al cuerpo."),
-                    _ => ("¡Golpea!", "Inclínate para esquivar."),
+                    _ => ("¡Golpea!", court.say(i, "Inclínate para esquivar.", "Cúbrete y desliza para esquivar.")),
                 };
-                court.pad(i, title, text, true, pad("Inclinado, golpeas al cuerpo.", m.stamina));
+                court.pad(i, title, text, true, pad(court.say(i, "Inclinado, golpeas al cuerpo.", "Mientras esquivas, golpeas al cuerpo."), m.stamina));
             }
             Stage::Greet(_) | Stage::Rise(_) => court.pad(i, "En guardia", "Ya casi.", false, pad("Mantén para cubrirte.", m.stamina)),
             Stage::Rest(_) => court.watch(i, "Descanso", "Recuperas aire y algo de vida."),
@@ -495,7 +495,7 @@ fn film(f: &mut Fight, cams: &mut Cameras) {
 fn finish(f: &Fight, court: &mut Court) {
     let b = &f.b;
     let Some((w, how)) = b.result else { return };
-    if how != How::Points && b.round == 1 { court.stat(w, "first_round", 1.0) }
+    if how != How::Points { court.stat(w, "knockout", 1.0) }
     if b.men[w].downs == 0 { court.stat(w, "no_down", 1.0) }
     let order: Vec<Option<f32>> = (0..2).map(|i| Some(f32::from(i == w))).collect();
     let detail = |i: usize| {
@@ -503,9 +503,9 @@ fn finish(f: &Fight, court: &mut Court) {
         let end = match how {
             How::Points => format!("{} a {} puntos", m.points, b.men[1 - i].points),
             _ if i == w => "Fuera de combate".into(),
-            _ => format!("Aguantó hasta el asalto {}", b.round),
+            _ => format!("Cae en el asalto {}", b.round),
         };
-        format!("{end} · {} golpes, {} contras", m.clean, m.counters)
+        format!("{end} · {} golpes", m.clean)
     };
     let mut reports = rank(&order, false, detail);
     reports.iter_mut().zip(&b.men).for_each(|(r, m)| r.mark = Some(f32::from(m.rounds)));

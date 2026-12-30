@@ -52,7 +52,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Dos seguidas del mismo lado te hacen girar.",
                 },
             ],
-            mark: Mark { name: "Tiempo", unit: "s", digits: 1, lower: true },
+            mark: Mark { unit: "s", digits: 1, lower: true },
             solo: [115.0, 92.0, 79.0],
             badges: [
                 Badge { title: "Como el agua", text: "Baja de 80 segundos.", test: Test::Mark(80.0) },

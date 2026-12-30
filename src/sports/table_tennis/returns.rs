@@ -84,7 +84,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         let skill = if game.champion == Some(i) { 1.0 } else { level.pick(0.35, 0.62, 0.86) };
         let lane = Lane::new(human[i], skill, level.pick(0.0, 0.5, 1.0), seed, rand::random());
         let at = Transform::from_xyz(x + lane.body.at.x, 0.0, lane.body.at.y).with_rotation(facing(Vec2::NEG_Y));
-        kids.push(seat(&mut kit, &session, &progress, i, human[i], at, &[(None, true)]));
+        kids.push(seat(&mut kit, &session, &progress, i, human[i], at));
         sides.push(Side { lane, x, focus: Vec3::new(x, 1.0, 0.0), marks: [(Vec3::ZERO, -99.0); MARKS], next_mark: 0, kind: 0, shot_at: -9.0, aim: Vec3::Z, joy: None });
     }
     kit.adopt(root, &kids);
@@ -256,7 +256,7 @@ fn pad(i: usize, side: &Side, court: &mut Court) {
     let pad = || Pad::new(Gesture::Paddle);
     match l.phase {
         Phase::Over => court.watch(i, "¡Hecho!", format!("{} puntos. Mira cómo acaba.", l.points)),
-        Phase::Coming if l.countdown().is_some() => court.pad(i, "¡Tu bola!", "Golpea al cerrarse el aro.", true, pad().hint(advice(&l.shot))),
+        Phase::Coming if l.countdown().is_some() => court.pad(i, "¡Tu bola!", "Golpea al cerrarse el aro.", true, pad().hint(advice(court, i, &l.shot))),
         _ => court.pad(i, "Atento", "Ya viene otra bola.", true, pad().hint("Pronto cruza; tarde, al otro lado.")),
     }
 }

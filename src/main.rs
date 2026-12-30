@@ -9,7 +9,6 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity, clippy::needless_range_loop)]
 
 // Mientras se construyen los deportes hay piezas del marco que aún no usa nadie.
-#![allow(dead_code, unused_imports)]
 
 mod audio;
 mod avatar;
@@ -114,7 +113,7 @@ fn build(app: &mut App, data: Option<PathBuf>) {
             pulse::plugin,
             sky::plugin,
             audio::plugin,
-            music::MusicPlugin(data),
+            music::MusicPlugin(data.and_then(|_| storage::beside())),
         ))
         .add_systems(Update, fullscreen);
 }

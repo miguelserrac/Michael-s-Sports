@@ -184,16 +184,16 @@ pub enum Piece {
     Backpack,
     Canopy,
     Plane,
-    Balloon,
     Phone,
 }
 
 impl Piece {
-    pub const ALL: [Piece; 39] = {
+    #[cfg(test)]
+    pub const ALL: [Piece; 38] = {
         use Piece::*;
         [
             BowlingBall, Pin, Racket, TennisBall, Paddle, TableBall, Bow, Arrow, Quiver, Sword, Driver, Iron, Wedge, Putter, GolfBall, Flag, Disc, Basketball, Bat, Mitt, Baseball, BattingHelmet,
-            BoxingGlove, Headguard, Oar, Canoe, Wakeboard, LifeVest, TowHandle, Scooter, Bike, BikeHelmet, WaterHelmet, JumpHelmet, Backpack, Canopy, Plane, Balloon, Phone,
+            BoxingGlove, Headguard, Oar, Canoe, Wakeboard, LifeVest, TowHandle, Scooter, Bike, BikeHelmet, WaterHelmet, JumpHelmet, Backpack, Canopy, Plane, Phone,
         ]
     };
 
@@ -244,7 +244,7 @@ impl Piece {
     fn shines(self, skin: Skin) -> bool {
         use Piece::*;
         match self {
-            TennisBall | TableBall | Basketball | Baseball | Balloon | Phone | GolfBall => false,
+            TennisBall | TableBall | Basketball | Baseball | Phone | GolfBall => false,
             Driver | Iron | Wedge | Putter | Bow | Arrow | Bike | Scooter | Plane | Backpack | Flag | Oar | TowHandle | LifeVest | JumpHelmet => true,
             _ => skin != Skin::Standard,
         }
@@ -377,22 +377,6 @@ pub fn give(commands: &mut Commands, avatar: Entity, hand: usize, e: Entity, pie
     });
 }
 
-/// Suelta una pieza: se queda en la escena donde estaba y los dedos se abren.
-pub fn free(commands: &mut Commands, e: Entity) {
-    commands.queue(move |world: &mut World| {
-        let Some(held) = world.get::<Held>(e).copied() else { return };
-        let at = {
-            let mut s = SystemState::<TransformHelper>::new(world);
-            s.get(world).compute_global_transform(e).map(|g| g.compute_transform())
-        };
-        let Ok(at) = at else { return };
-        world.entity_mut(e).remove::<(ChildOf, Held)>().insert(Transform { scale: Vec3::ONE, ..at });
-        if let (Some(hand), Some(mut a)) = (held.hand, world.get_mut::<AvatarAnim>(held.by)) {
-            a.clench[hand] = 0.0;
-        }
-    });
-}
-
 /// Quita (y borra) lo que lleve en las manos.
 pub fn drop_all(commands: &mut Commands, avatar: Entity) {
     commands.queue(move |world: &mut World| {
@@ -447,7 +431,7 @@ pub fn wear(kit: &mut Kit, avatar: Entity, piece: Piece, look: Look) -> Entity {
 pub fn suit_up(kit: &mut Kit, avatar: Entity, sport: Sport, look: Look) {
     use Piece::*;
     let pieces: &[Piece] = match sport {
-        Sport::Boxing => &[BoxingGlove, Headguard],
+        Sport::Boxing => &[BoxingGlove],
         Sport::Archery => &[Quiver],
         Sport::Canoe => &[LifeVest, WaterHelmet],
         Sport::Wakeboard | Sport::WaterScooter => &[LifeVest],
@@ -515,19 +499,19 @@ mod tests {
         use crate::avatar::spec::HAIR_NAMES;
         for piece in [Piece::BattingHelmet, Piece::BikeHelmet, Piece::WaterHelmet, Piece::Headguard] {
             let m = model(piece, 0, &Look::of(Color::WHITE, PRO));
-            // La chapa, en casillas de dirección: el punto más hundido de cada una. Lo que queda por
-            // debajo de la mandíbula son las tiras.
+            // La chapa, en casillas de dirección: el punto más hundido de cada una y su borde
+            // (lo que sale por debajo no atraviesa nada). Más abajo de la mandíbula son las tiras.
             let cell = |p: Vec3| { let d = p.normalize(); ((d.x.atan2(d.z) * 12.0).round() as i32, (d.y.asin() * 12.0).round() as i32) };
-            let mut shell: std::collections::HashMap<(i32, i32), f32> = default();
+            let mut shell: std::collections::HashMap<(i32, i32), (f32, f32)> = default();
             for p in m.coat.points().iter().filter(|p| p.y > -0.12) {
-                let r = shell.entry(cell(*p)).or_insert(9.0);
-                *r = r.min(p.length());
+                let r = shell.entry(cell(*p)).or_insert((9.0, 9.0));
+                *r = (r.0.min(p.length()), r.1.min(p.y));
             }
             assert!(shell.len() > 100, "{piece:?}: {}", shell.len());
             for hair in 0..HAIR_NAMES.len() {
                 let s = crate::avatar::AvatarSpec { hair: hair as u8, ..default() };
                 let g = build::helmeted(&s, worn::rim(piece));
-                let out = g.points().iter().filter(|p| p.y > -0.12 && shell.get(&cell(**p)).is_some_and(|r| p.length() > r + 0.022)).count();
+                let out = g.points().iter().filter(|p| p.y > -0.12 && shell.get(&cell(**p)).is_some_and(|r| p.length() > r.0 + 0.022 && p.y > r.1)).count();
                 assert!(out * 200 < g.points().len(), "{piece:?}, {}: asoman {out} de {}", HAIR_NAMES[hair], g.points().len());
             }
         }

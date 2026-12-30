@@ -114,17 +114,6 @@ impl Look {
         reach: 190.0,
         graded: true,
     };
-    /// Plató con focos.
-    pub const STAGE: Look = Look {
-        sun: hex(0xfff1e2),
-        lux: 6_800.0,
-        ambient: hex(0xcfc4ff),
-        brightness: 760.0,
-        haze: hex(0x34206b),
-        fog: (45.0, 150.0),
-        graded: true,
-        ..Look::MENU
-    };
 
     fn lerp(&self, o: &Look, k: f32) -> Look {
         let f = |a: f32, b: f32| a + (b - a) * k;
@@ -268,12 +257,6 @@ fn drift(time: Res<Time>, mut q: Query<(&Drift, &mut Transform)>) {
             t.translation.x = -d.limit * d.speed.signum();
         }
     }
-}
-
-/// Telón liso de dos colores tras una escena cerrada, como la gala.
-pub fn spawn_around(kit: &mut Kit, root: Entity, low: Color, high: Color, gain: f32) {
-    let e = kit.gradient_backdrop(Vec2::new(150.0, 70.0), &[(0.0, low), (0.42, low), (0.8, high), (1.0, high)], gain, Transform::from_xyz(0.0, 9.0, -45.0));
-    kit.adopt(root, &[e]);
 }
 
 /// El cielo de la isla y las nubes con cuerpo, que cruzan despacio por encima del volcán.

@@ -121,7 +121,7 @@ Las trazas van en `tests/traces/*.json` y se vuelven tests solas (`motion/trials
 - La letra del juego no tiene flechas, corazones, estrellas ni círculos: con palabras o dibujados.
 - Un avatar mide 1,8 y mira hacia +Z en reposo; para que mire a la pista, gíralo.
 - El servidor no toca el mundo de Bevy: manda `NetEvent` por un canal y `sync` los aplica.
-- `clippy` avisa del código sin usar solo cuando se quite el `allow(dead_code)` de `main.rs`: al terminar los deportes hay que quitarlo.
+- `clippy` avisa del código sin usar: se borra. Lo que solo usan las pruebas lleva `#[cfg(test)]`.
 
 ## Estilo visual
 

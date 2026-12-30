@@ -477,8 +477,8 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
             court.buzz(i, Haptic::Turn);
             sfx(&mut kit.commands, Sfx::Tick);
         }
-        let hint = if r.warned { "Se acaba el tiempo" } else { "Inclina para curvarlo" };
-        court.pad(i, "¡Te toca!", "Gesto plano y suelta", true, Pad::new(Gesture::Disc).grip("Coger el disco").hint(hint));
+        let hint = if r.warned { "Se acaba el tiempo" } else { court.say(i, "Inclina para curvarlo", "Curva el trazo y girará") };
+        court.pad(i, "¡Te toca!", court.say(i, "Gesto plano y suelta", "Desliza hacia arriba"), true, Pad::new(Gesture::Disc).grip("Coger el disco").hint(hint));
         if r.t - r.seen.0 > if r.stage.sway.0 > 0.0 { 0.12 } else { 0.5 } || (r.angle - r.seen.1).abs() > 0.01 && r.t - r.seen.0 > 0.08 {
             r.read(court.level());
         }

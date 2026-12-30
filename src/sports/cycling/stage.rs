@@ -21,7 +21,7 @@ use crate::play::race::clock;
 use crate::play::replay::{Recorded, Replay};
 use crate::play::rush::{self, Rush};
 use crate::play::views::{Cameras, Only, slot};
-use crate::play::{Actor, Court, Match, Report, crowd, decimal, fx};
+use crate::play::{Court, Match, Report, crowd, decimal, fx};
 use crate::progress::Progress;
 use crate::sky::Mood;
 use crate::state::*;

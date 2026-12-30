@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use super::flight::{BASE, MOUND, Path, R, RISE, bearing, fence};
+use super::flight::{BASE, MOUND, Path, R, RISE};
 use super::rules::Moves;
 
 /// Puestos: lanza, recibe, los tres de las bases y los dos de fuera.
@@ -395,12 +395,6 @@ pub fn resolve(path: Path, bases: [bool; 3], outs: u8, legs: f32, noise: &mut dy
     play.end = last.max(if when > 0.0 { x.t1 } else { p.t + 0.4 }) + 0.7;
     play.throws.push(x);
     play
-}
-
-/// ¿Va hacia la valla? Entonces los de fuera se dan la vuelta y miran cómo se va.
-pub fn deep(path: &Path) -> bool {
-    let land = path.landing();
-    land.xz().length() > fence(bearing(land)) - 4.0
 }
 
 #[cfg(test)]

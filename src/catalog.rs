@@ -111,6 +111,7 @@ impl ActivityId {
 
 /// Un deporte entero.
 pub struct SportDef {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub sport: Sport,
     /// Nombre corto para los archivos guardados: no se cambia nunca.
     pub slug: &'static str,
@@ -209,8 +210,6 @@ pub struct Step {
 
 /// Cómo se mide la mejor marca.
 pub struct Mark {
-    /// «Puntuación», «Tiempo»…
-    pub name: &'static str,
     pub unit: &'static str,
     pub digits: usize,
     /// Menos es mejor.

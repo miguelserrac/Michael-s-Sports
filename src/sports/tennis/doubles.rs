@@ -18,7 +18,7 @@ use crate::catalog::Sport;
 use crate::gear;
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::motion::{Act, Gesture, Side, Source};
+use crate::motion::{Act, Gesture, Side};
 use crate::network::{Haptic, Pad};
 use crate::play::hud::{self, Corner, Piece};
 use crate::play::replay::{Recorded, Replay};
@@ -80,7 +80,6 @@ pub struct Stuff<'w, 's> {
     props: Query<'w, 's, (&'static Prop, &'static mut Transform), Without<AvatarAnim>>,
     hands: Query<'w, 's, (&'static InHand, &'static mut Visibility)>,
     streaks: Query<'w, 's, (&'static Streak, &'static mut gear::Trail)>,
-    digits: Query<'w, 's, (&'static Digit, &'static mut Mesh3d)>,
 }
 
 /// Cámara de siempre: detrás de los suyos y algo alta. `narrow`: media pantalla.
@@ -693,6 +692,7 @@ pub const STATS: [&str; 4] = ["hits", "aces", "love_games", "clean_sheet"];
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::motion::Source;
     use crate::catalog::{ActivityId, Test};
 
     /// Cada insignia mira un dato que el partido apunta de verdad.

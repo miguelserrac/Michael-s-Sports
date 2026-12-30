@@ -58,7 +58,7 @@ pub(super) fn rim(piece: Piece) -> crate::avatar::build::Rim {
         Piece::BattingHelmet => [0.095, 0.010, -0.045, 0.150],
         Piece::BikeHelmet => [0.120, 0.025, -0.035, 0.0],
         Piece::Headguard => [0.105, -0.160, -0.160, 0.0],
-        _ => [0.050, -0.090, -0.050, 0.0],
+        _ => [0.040, -0.105, -0.065, 0.0],
     }
 }
 

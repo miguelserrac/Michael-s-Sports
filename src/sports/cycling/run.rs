@@ -169,7 +169,6 @@ impl Run {
             room: self.course.room(r.done),
             good: self.course.good_side(r.done + 8.0),
             stamina: r.legs.stamina,
-            blown: r.legs.blown,
             draft: r.draft,
             slope: self.course.shape(r.done).1,
             left: self.race.left(i),

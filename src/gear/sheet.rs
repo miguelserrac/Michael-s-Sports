@@ -33,7 +33,7 @@ pub fn dressed(kit: &mut Kit, e: Entity, i: usize, anim: Anim, action: Option<Ac
         (_, Some(Action::BatSwing)) => { hold(kit, RIGHT, Bat); wear(kit, e, BattingHelmet, l); }
         (_, Some(Action::Pitch)) => { hold(kit, LEFT, Mitt); if i <= 4 { hold(kit, RIGHT, Baseball) } }
         (_, Some(Action::Throw | Action::Scoop | Action::Catch)) => hold(kit, LEFT, Mitt),
-        (_, Some(Action::Jab(_) | Action::Hook(_) | Action::Uppercut(_) | Action::Dodge(_) | Action::Duck | Action::Hurt(_) | Action::Knockdown | Action::GetUp)) | (Anim::BoxGuard, _) => suit_up(kit, e, Sport::Boxing, l),
+        (_, Some(Action::Jab(_) | Action::Hook(_) | Action::Uppercut(_) | Action::Dodge(_) | Action::Hurt(_) | Action::Knockdown | Action::GetUp)) | (Anim::BoxGuard, _) => suit_up(kit, e, Sport::Boxing, l),
         (_, Some(Action::Paddle(_))) | (Anim::Canoe, _) => { hold(kit, RIGHT, Oar); suit_up(kit, e, Sport::Canoe, l); ride(kit, e, Canoe, l); }
         (_, Some(Action::BoardJump | Action::Trick(_) | Action::Wipeout)) | (Anim::Board, _) => { hold(kit, RIGHT, TowHandle); wear(kit, e, Wakeboard, l); wear(kit, e, LifeVest, l); }
         (Anim::WaterScooter, _) => { wear(kit, e, LifeVest, l); ride(kit, e, Scooter, l); }
@@ -98,17 +98,32 @@ fn pose(p: Piece) -> (f32, Quat) {
         Canoe => (0.36, y(-0.95) * Quat::from_rotation_x(0.2)),
         Plane => (0.27, y(-0.65)),
         Canopy => (0.17, y(0.4)),
-        Balloon => (1.1, y(0.0)),
     }
 }
 
 pub fn sheets(s: &mut Studio) {
     use Piece::*;
+    // Cada peinado con cada casco, por delante y por detrás: nada debe atravesar la chapa.
+    for (n, turn) in [(0, -0.6), (1, PI + 0.6)] {
+        s.stage(&format!("gear-hair-{n}"), Vec3::new(0.0, 3.6, 18.0), Vec3::new(0.0, 2.05, 0.0), 0.245, move |kit| {
+            let mut v = vec![];
+            for (j, p) in [BattingHelmet, BikeHelmet, WaterHelmet, Headguard].into_iter().enumerate() {
+                for hair in 0..17u8 {
+                    let spec = crate::avatar::AvatarSpec { hair, ..default() };
+                    let at = Vec3::new((f32::from(hair) - 8.0) * 0.49, 1.95 - j as f32 * 1.0, j as f32 * 0.4);
+                    let e = kit.avatar(&spec, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)));
+                    wear(kit, e, p, look(j * 3));
+                    v.push(e);
+                }
+            }
+            v
+        });
+    }
     for (name, row) in [
         ("balls", &[BowlingBall, Basketball, TennisBall, Baseball, GolfBall, TableBall][..]),
         ("sticks", &[Racket, Paddle, Sword, Bat, Pin, Disc]),
         ("golf", &[Driver, Iron, Wedge, Putter, Flag, Phone]),
-        ("shoot", &[Bow, Arrow, Quiver, Oar, TowHandle, Balloon]),
+        ("shoot", &[Bow, Arrow, Quiver, Oar, TowHandle]),
         ("worn", &[BattingHelmet, Headguard, BikeHelmet, WaterHelmet, JumpHelmet, LifeVest]),
         ("gloves", &[BoxingGlove, Mitt, Backpack, Wakeboard, Canoe, Canopy]),
         ("rides", &[Bike, Scooter, Plane]),

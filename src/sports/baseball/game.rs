@@ -20,7 +20,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::crowd::{Gaze, Mood};
 use crate::play::hud::{Corner, Diamond, Piece as Plate};
 use crate::play::intro::Skip;
-use crate::play::{Actor, Cameras, Court, Match, fx, gauss, rank, sides};
+use crate::play::{Cameras, Court, Match, fx, gauss, rank, sides};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::world::WorldLabel;

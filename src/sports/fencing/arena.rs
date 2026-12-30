@@ -24,9 +24,7 @@ use crate::play::{Actor, Cameras, Court, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
-use crate::ui::world::{WorldLabel, tag};
 
-pub const GOLD: Color = hex(0xffb800);
 const RUST: Color = hex(0xe0704a);
 
 #[derive(Resource)]
@@ -90,11 +88,6 @@ pub fn swordsman(kit: &mut Kit, session: &Session, progress: &Progress, i: usize
     scene::marks(kit, i, kids);
     kids.extend([e, trail]);
     e
-}
-
-pub fn label(kit: &mut Kit, session: &Session, i: usize, l: WorldLabel) {
-    let t = tag(&mut kit.commands, l, session.name(i), 20.0, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
-    kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
 }
 
 /// La guardia de una persona: la línea de su hoja mientras aprieta.
@@ -312,7 +305,7 @@ fn pads(a: &Arena, court: &mut Court) {
                 };
                 court.pad(i, title, text, true, pad("Mantén el botón para bloquear."));
             }
-            Stage::Salute(_) => court.pad(i, "En guardia", "Prepárate.", false, pad("La espada copia el móvil.")),
+            Stage::Salute(_) => court.pad(i, "En guardia", "Prepárate.", false, pad(court.say(i, "La espada copia el móvil.", "La espada sigue a tu dedo."))),
             _ if a.fallen.is_some_and(|f| f.0 == i) => court.watch(i, "¡Al agua!", "Está fresquita."),
             _ => court.watch(i, "¡Bien!", "Asalto para ti."),
         }
@@ -394,9 +387,9 @@ fn marks(a: &Arena, stuff: &mut Stuff, level: Difficulty) {
         let Some((dir, at)) = shown else { t.scale = Vec3::splat(1e-3); continue };
         let left = (at - now).max(0.0);
         let beat = 1.0 + 0.10 * (now * 22.0).sin() * (1.0 - left).clamp(0.0, 1.0);
-        t.translation = Vec3::new(0.0, DAIS + 1.30, m.at - end(s.0) * 0.72);
+        t.translation = Vec3::new(0.0, DAIS + 2.12, m.at - end(s.0) * 0.30);
         t.rotation = scene::aimed(way(dir), if s.0 == 0 { 0.0 } else { PI });
-        let size = 0.44 * beat * (1.0 - (-(1.4 - left).max(0.05) * 9.0).exp());
+        let size = 0.34 * beat * (1.0 - (-(1.4 - left).max(0.05) * 9.0).exp());
         t.scale = Vec3::splat(size.max(1e-3));
     }
     for (s, mut t) in &mut stuff.bars {

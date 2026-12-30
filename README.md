@@ -52,21 +52,21 @@ Usa funda y, si tienes, correa. Deja sitio a tu alrededor. En los lanzamientos *
 
 ## Música
 
-El juego no trae canciones. Si quieres, en Opciones → Música y sonido elige una carpeta tuya con archivos `.mp3`, `.ogg`, `.flac` o `.wav`. Los que empiecen por un número suenan en un momento concreto:
+El juego no trae canciones. Si quieres, en Opciones → Música y sonido elige una carpeta tuya con archivos `.mp3`, `.ogg`, `.flac` o `.wav`. Los que empiecen por un número de **tres cifras** suenan en un momento concreto:
 
 | Número | Suena en |
 | --- | --- |
-| 1 | Portada |
-| 2 | Sala y avatares |
-| 3 | Menú de deportes |
-| 4 | Entrenamiento |
-| 5 | Perfiles y récords |
-| 6 | Tutoriales |
-| 7 y 8 | Victoria y derrota |
-| 10 | Cualquier deporte |
-| 11 a 25 | Cada deporte, en el orden del menú |
+| 001 | Portada |
+| 002 | Sala y avatares |
+| 003 | Menú de deportes |
+| 004 | Entrenamiento |
+| 005 | Perfiles y récords |
+| 006 | Tutoriales |
+| 007 y 008 | Victoria y derrota |
+| 010 | Cualquier deporte |
+| 011 a 025 | Cada deporte, en el orden del menú |
 
-Por ejemplo, `11 mi cancion.mp3` suena en los bolos.
+Por ejemplo, `011 mi cancion.mp3` suena en los bolos.
 
 ## Sin móviles
 
