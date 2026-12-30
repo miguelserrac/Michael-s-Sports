@@ -915,6 +915,9 @@ fn meet(p: &mut Pose, d: &Doing, base: &Pose, ctx: &Ctx, to: Vec3, solve: &dyn F
         let next = moved + gap * share;
         let next = next.xz().clamp_length_max(0.36).extend(next.y.clamp(low, high)).xzy();
         p.root += next - moved;
+        // Lo que no dan las piernas se salta. Va aquí porque con los pies en el aire el cuerpo queda más alto.
+        let hop = (next.y - 0.05).max(0.0) - (moved.y - 0.05).max(0.0);
+        p.feet.iter_mut().for_each(|f| f.y += hop);
         let left = p.shoulders().rotation.inverse() * (gap - (next - moved));
         moved = next;
         if far > 0.05 {
@@ -928,9 +931,6 @@ fn meet(p: &mut Pose, d: &Doing, base: &Pose, ctx: &Ctx, to: Vec3, solve: &dyn F
             p.hands[i] += left;
         }
     }
-    // Lo que no dan las piernas se salta.
-    let hop = (moved.y - 0.05).max(0.0);
-    p.feet.iter_mut().for_each(|f| f.y += hop);
 }
 
 /// Lo más que se desvía un golpe para llegar a la bola, en metros de avatar.
