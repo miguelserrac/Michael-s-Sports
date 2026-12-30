@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn contest_badges_can_be_won() {
         let card = |miss: usize| Card { shots: (0..rules::BALLS).map(|k| k % 25 >= miss).collect() };
-        let [hot, thirty, streak, total, lucky] = DEF.specs[0].badges;
+        let [hot, thirty, streak, total, lucky] = &SPORT.activities[0].badges;
         assert_eq!((hot.test, thirty.test), (Test::Mark(22.0), Test::Mark(30.0)));
         // Con un carro entero fallado aún hay sitio para veintidós puntos; sin fallos, treinta.
         assert!(card(5).points() >= 22 && card(0).points() == 30);

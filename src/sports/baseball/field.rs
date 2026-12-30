@@ -14,7 +14,8 @@ pub const FIELDERS: usize = 7;
 const D: f32 = BASE * std::f32::consts::FRAC_1_SQRT_2;
 pub const HOMES: [Vec3; FIELDERS] = [
     Vec3::new(0.0, RISE, -MOUND + 0.2),
-    Vec3::new(0.0, 0.0, 1.55),
+    // Corrido a un lado: desde el sofá se ve la zona entre su hombro y quien batea.
+    Vec3::new(0.58, 0.0, 1.55),
     Vec3::new(D - 0.6, 0.0, -D - 4.2),
     Vec3::new(-3.2, 0.0, -2.0 * D + 0.4),
     Vec3::new(-D + 0.6, 0.0, -D - 4.2),

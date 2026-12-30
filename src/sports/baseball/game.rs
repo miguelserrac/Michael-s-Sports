@@ -197,7 +197,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         let points = if human[i] { progress.skill(&session.players[i].spec.id, Sport::Baseball) } else { 0.0 };
         dress(&mut kit, e, Who::Star(i), teams[i], Some(Look::of(PLAYER_COLORS[i], points)));
         scene::ring(&mut kit, e, i);
-        fx::name_over(&mut kit, e, i, &session, 2.25);
+        fx::name_over(&mut kit, e, i, &session, 2.05);
     }
     for (team, _) in TEAMS.iter().enumerate() {
         for k in 0..MATES {
@@ -207,7 +207,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     }
     kit.adopt(root, &kids);
     cams.join();
-    cams.main.fly(vec![(Vec3::new(-30.0, 9.0, -52.0), Vec3::new(0.0, 2.0, -10.0), 0.80), (Vec3::new(-19.0, 5.0, -20.0), Vec3::new(0.0, 1.4, -8.0), 0.76), (Vec3::new(0.75, 2.6, 5.9), Vec3::new(-0.05, 1.15, -6.0), 0.62)], 7.0);
+    cams.main.fly(vec![(Vec3::new(-30.0, 9.0, -52.0), Vec3::new(0.0, 2.0, -10.0), 0.80), (Vec3::new(-19.0, 5.0, -20.0), Vec3::new(0.0, 1.4, -8.0), 0.76), (Vec3::new(-0.42, 2.75, 6.1), Vec3::new(0.05, 0.75, -6.0), 0.60)], 7.0);
     gaze.0 = Some(Vec3::new(0.0, 1.0, -MOUND));
     mood.0 = 0.0;
     let lineup = [lineup(0, &teams, &human), lineup(1, &teams, &human)];
@@ -261,6 +261,12 @@ impl Ballpark {
 
 #[cfg(test)]
 impl Ballpark {
+    /// Quién le está dando a la bola y dónde, mientras el bate va a por ella.
+    pub fn contact(&self) -> Option<(Who, Vec3)> {
+        let (h, c) = (self.hit?, self.cut?);
+        (c.shown && (self.step == Step::Flight || self.step == Step::Live && self.t < 0.05)).then_some((Who::Star(self.batter), h.from))
+    }
+
     /// Cómo va el partido, para las pruebas con personas de mentira, y si es momento de batear.
     pub fn glance(&self) -> (&'static str, bool) {
         use field::Kind as K;
@@ -964,7 +970,7 @@ fn props(p: &Ballpark, s: &mut Stuff, level: Difficulty, t: f32) {
                 tr.translation = p.ball;
                 // De lejos se dibuja mayor: desde el sofá hay que verla.
                 let far = if p.step == Step::Live { (p.ball.xz().length() / 45.0).clamp(0.0, 1.0) } else { 0.12 };
-                tr.scale = Vec3::splat(1.9 + 4.6 * far);
+                tr.scale = Vec3::splat(2.5 + 4.2 * far);
                 tr.rotate_x(-0.35);
             }
             Prop::Shadow => {
@@ -1033,7 +1039,7 @@ fn hud(p: &mut Ballpark, court: &mut Court) {
 
 /// Detrás del plato: quien batea a la izquierda, y enfrente quien lanza.
 fn at_bat(narrow: bool) -> (Vec3, Vec3, f32) {
-    if narrow { (Vec3::new(0.35, 2.55, 6.0), Vec3::new(-0.10, 1.20, -6.0), 0.74) } else { (Vec3::new(0.75, 2.6, 5.9), Vec3::new(-0.05, 1.15, -6.0), 0.62) }
+    if narrow { (Vec3::new(-0.42, 2.75, 6.1), Vec3::new(-0.10, 0.80, -6.0), 0.72) } else { (Vec3::new(-0.42, 2.75, 6.1), Vec3::new(0.05, 0.75, -6.0), 0.60) }
 }
 
 /// Detrás de quien lanza: la zona, al fondo, y quien batea.

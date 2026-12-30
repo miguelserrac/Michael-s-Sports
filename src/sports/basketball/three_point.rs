@@ -21,6 +21,7 @@ use crate::play::intro::Skip;
 use crate::play::{Actor, Court, fx, gauss, places, rank};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
+use crate::ui::world::WorldLabel;
 
 /// Segundos sin hacer nada antes del aviso y antes de que tire solo.
 const WARN: f32 = 9.0;
@@ -73,13 +74,15 @@ fn bench(k: usize) -> Transform {
     Transform::from_translation(at).with_rotation(facing(Vec3::new(-at.x * 0.6, 0.0, 9.0)))
 }
 
-/// Cámara detrás de quien tira, corrida hacia el centro para que en las esquinas quepan los dos, y
-/// con aire por arriba para ver el balón en lo más alto.
+/// Cámara por detrás de quien tira y corrida hacia el centro: aro grande, tirador de cintura para
+/// arriba por encima de las tarjetas, y aire para ver el balón en lo más alto. De frente, a medio
+/// lado y en la esquina: metros por detrás, altura, cuánto mira hacia el aro, a qué altura y ángulo.
 fn behind(a: f32) -> (Vec3, Vec3, f32) {
-    let q = a.abs() / angle(0);
-    let eye = on_arc(a * 0.5 + 0.05, RANGE + 4.4 - 0.6 * ease(q * 2.0 - 1.0)).with_y(2.25 + 0.2 * q);
-    let look = on_arc(a, RANGE).lerp(HOOP, 0.55 - 0.15 * q).with_y(1.6 + 0.6 * q);
-    (eye, look, 0.96 - 0.16 * q)
+    const SHOTS: [[f32; 5]; 3] = [[4.5, 1.95, 0.30, 1.90, 0.81], [6.4, 2.10, 0.35, 2.20, 0.59], [5.4, 2.60, 0.40, 2.20, 0.58]];
+    let q = (a.abs() / angle(1)).min(2.0);
+    let (k, t) = if q < 1.0 { (0, q) } else { (1, ((q - 1.0) / (angle(0) / angle(1) - 1.0)).min(1.0)) };
+    let v: [f32; 5] = std::array::from_fn(|j| SHOTS[k][j] + (SHOTS[k + 1][j] - SHOTS[k][j]) * ease(t));
+    (on_arc(a * 0.3 + 0.08, RANGE + v[0]).with_y(v[1]), on_arc(a, RANGE).lerp(HOOP, v[2]).with_y(v[3]), v[4])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -248,6 +251,8 @@ pub struct Stuff<'w, 's> {
     balls: Query<'w, 's, (&'static Loose, &'static mut Transform), Without<Actor>>,
     nets: Query<'w, 's, (&'static Net, &'static mut Transform), (Without<Actor>, Without<Loose>)>,
     digits: Query<'w, 's, (&'static Digit, &'static mut Mesh3d)>,
+    who: Query<'w, 's, (Entity, &'static Actor)>,
+    names: Query<'w, 's, (Entity, &'static WorldLabel)>,
 }
 
 pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, mut rig: ResMut<CameraRig>) {
@@ -270,7 +275,6 @@ pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, mut rig: Re
     scene::board(&mut kit, [scene::CORAL, scene::GOLD], &mut kids);
     for i in 0..session.len() {
         let e = fx::player(&mut kit, &session, i, bench(i), Anim::Idle);
-        fx::name_over(&mut kit, e, i, &session, 2.05);
         kids.push(e);
     }
     kit.adopt(root, &kids);
@@ -378,6 +382,15 @@ fn next_shooter(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff
             t.rotation = facing(spot(0) - t.translation);
             anim.play(Anim::Idle);
         }
+    }
+    // Solo se lee el nombre de quien tira: los del banquillo se pisarían.
+    for (e, l) in &s.names {
+        if l.follow.is_some_and(|f| s.who.contains(f)) {
+            kit.commands.entity(e).despawn();
+        }
+    }
+    if let Some(e) = s.who.iter().find(|w| w.1.0 == i).map(|w| w.0) {
+        fx::name_over(kit, e, i, &court.session, 2.05);
     }
     let (eye, look, fov) = behind(angle(0));
     if c.queue > 1 {
@@ -615,7 +628,7 @@ fn fly(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, dt: f32
                     c.flick();
                     c.shown += 1;
                     sfx_with(&mut kit.commands, Sfx::Swish, 0.9, 1.0 + 0.06 * c.shown as f32);
-                    fx::burst(kit, HOOP - Vec3::Y * 0.3, scene::GOLD, 7, 0.07, 1.8);
+                    fx::burst(kit, HOOP - Vec3::Y * 0.3, scene::GOLD, 9, 0.035, 1.8);
                 }
                 Touch::Score if air => {
                     c.flick();
@@ -687,7 +700,8 @@ fn count(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, i: us
     }
     s.mood.cheer(0.16 + 0.05 * hot as f32);
     if hot >= 5 && hot.is_multiple_of(5) {
-        fx::shout(&mut kit.commands, &format!("¡{hot} seguidos!"), scene::CORAL, 1.1);
+        // Sobre el tablero: en el centro taparía el siguiente tiro.
+        fx::pop_text(kit, HOOP + Vec3::Y * 2.3, &format!("¡{hot} seguidos!"), 58.0, scene::CORAL, 1.4);
         sfx_with(&mut kit.commands, Sfx::Cheer, 0.8, 1.0);
         s.rig.shake += 0.05;
     }
@@ -973,7 +987,7 @@ fn board(kit: &mut Kit, court: &mut Court, c: &Contest, s: &mut Stuff) {
     };
     court.hud.clock = left.to_string();
     court.hud.subtitle = format!("Carro {} de {CARTS}", c.cart() + 1);
-    court.hud.pin("carros", 0, None, Corner::Bottom, Plate::Racks { shots: c.cards[i].shots.clone(), carts: CARTS, each: EACH });
+    court.hud.pin("carros", 0, None, Corner::TopLeft, Plate::Racks { shots: c.cards[i].shots.clone(), carts: CARTS, each: EACH });
     let hot = c.cards[i].hot();
     if hot >= 3 {
         court.hud.pin("racha", 0, None, Corner::TopLeft, Plate::Combo { n: hot as u32, text: "¡Seguidos!".into() });
@@ -1034,10 +1048,10 @@ mod tests {
             let view = Transform::from_translation(eye).looking_at(look, Vec3::Y);
             assert!(eye.x.abs() < 8.9, "se mete en la grada: {eye}");
             let top = ((spot(k) + HOOP) / 2.0).with_y(4.7);
-            for p in [HOOP + Vec3::Y * 0.9, spot(k) + Vec3::Y * 0.3, spot(k) + Vec3::Y * 2.0, top] {
+            for p in [HOOP + Vec3::Y * 0.9, spot(k) + Vec3::Y * 0.75, spot(k) + Vec3::Y * 2.2, top] {
                 let q = view.rotation.inverse() * (p - eye);
                 let (x, y) = (q.x / -q.z / (fov / 2.0).tan() / (16.0 / 9.0), q.y / -q.z / (fov / 2.0).tan());
-                assert!(q.z < 0.0 && x.abs() < 0.80 && y.abs() < 0.84, "carro {k}: {p} cae en {x:.2}, {y:.2}");
+                assert!(q.z < 0.0 && x.abs() < 0.76 && (-0.66..0.90).contains(&y), "carro {k}: {p} cae en {x:.2}, {y:.2}");
             }
         }
     }

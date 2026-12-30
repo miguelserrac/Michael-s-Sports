@@ -111,10 +111,10 @@ fn hoop() -> Geo {
     g.tex(Tex::Metal).cylinder(Vec3::new(POST.x, 0.0, POST.y), 0.42, 0.10, 0.03, NAVY);
     g.capsule(Vec3::new(POST.x, 0.05, POST.y), Vec3::new(POST.x, 3.0, POST.y), 0.11, 0.10, NAVY);
     for y in [3.0f32, 3.7] {
-        g.tube(&[Vec3::new(0.0, 2.95, POST.y), Vec3::new(0.0, y - 0.05, POST.y + 0.55), Vec3::new(0.0, y, back)], 0.055, NAVY);
+        g.tube(&[Vec3::new(0.0, 2.95, POST.y), Vec3::new(0.0, y - 0.05, POST.y + 0.55), Vec3::new(0.0, y, back - 0.045)], 0.055, NAVY);
     }
     for s in [-1.0f32, 1.0] {
-        g.tube(&[Vec3::new(0.0, 3.2, POST.y + 0.9), Vec3::new(s * 0.6, 3.72, back)], 0.03, NAVY);
+        g.tube(&[Vec3::new(0.0, 3.2, POST.y + 0.9), Vec3::new(s * 0.6, 3.72, back - 0.02)], 0.03, NAVY);
     }
     // Funda acolchada, a rayas.
     for k in 0..4 {
