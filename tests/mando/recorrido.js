@@ -8,7 +8,7 @@ const { juego, navegador, TELEFONO, RAIZ, defectos } = require("./comun");
 const CAPTURAS = process.argv[2], SOLO = (process.env.SOLO || "").split(",").filter(Boolean), JUGAR = +(process.env.JUGAR || 12);
 // La última es la de una letra de sistema muy grande: menos sitio para lo mismo.
 const TALLAS = [[360, 640], [390, 664], [390, 844], [844, 390], [300, 533]];
-const TODAS = [...new Set(fs.readdirSync(path.join(RAIZ, "src/sports"), { recursive: true }).filter(f => f.endsWith(".rs")).flatMap(f => [...fs.readFileSync(path.join(RAIZ, "src/sports", f), "utf8").matchAll(/^\s*slug: "([^"]+)"/gm)].map(m => m[1])))];
+const TODAS = fs.readdirSync(path.join(RAIZ, "src/sports"), { recursive: true }).filter(f => f.endsWith(".rs")).flatMap(f => [...fs.readFileSync(path.join(RAIZ, "src/sports", f), "utf8").matchAll(/id: ActivityId::\w+,\s*slug: "([^"]+)"/g)].map(m => m[1]));
 
 (async () => {
   const j = await juego({ SERVE: "3000" }), n = await navegador();
