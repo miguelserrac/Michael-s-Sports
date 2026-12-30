@@ -258,14 +258,14 @@ fn climb(p: &mut Ui, y: f32, g: &Gain, game: &Match, session: &Session, progress
         for (k, (icon, color, text, sound)) in all.into_iter().take(shown).enumerate() {
             let wait = WAIT + LINE + 0.35 * k as f32;
             let icon = photos.icon(icon);
-            p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(16.0)), ..at(12.0 + (w + 8.0) * k as f32, 199.0, w, 60.0) }, vertical(Color::WHITE, mix(color, Color::WHITE, 0.72)), BorderColor::all(color), Spring::enter(wait, vec2(0.0, -260.0)))).with_children(|p| {
-                medallion(p, 3.0, 5.0, 46.0, icon, color);
-                p.spawn(Node { align_items: AlignItems::Center, overflow: Overflow::clip(), ..at(54.0, 0.0, w - 58.0, 56.0) }).with_children(|p| {
+            p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(16.0)), ..at(12.0 + (w + 8.0) * k as f32, 195.0, w, 66.0) }, vertical(Color::WHITE, mix(color, Color::WHITE, 0.72)), BorderColor::all(color), Spring::enter(wait, vec2(0.0, -260.0)))).with_children(|p| {
+                medallion(p, 3.0, 8.0, 46.0, icon, color);
+                p.spawn(Node { align_items: AlignItems::Center, overflow: Overflow::clip(), ..at(54.0, 0.0, w - 58.0, 62.0) }).with_children(|p| {
                     if slots < 3 {
                         let (t, size) = fit(&text, w - 66.0, 23.0);
                         label(p, t, size, INK);
                     } else {
-                        p.spawn((Text::new(text), bold(20.0), TextColor(INK), bevy::text::LineHeight::RelativeToFont(1.05), Node { max_width: px(w - 58.0), ..default() }));
+                        p.spawn((Text::new(text), bold(20.0), TextColor(INK), bevy::text::LineHeight::RelativeToFont(0.95), Node { max_width: px(w - 58.0), ..default() }));
                     }
                 });
             });

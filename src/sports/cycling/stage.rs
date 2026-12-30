@@ -416,6 +416,7 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
         let hop = &mut st.racers[i].hop;
         *hop += (f32::from(tail) - *hop) * (1.0 - (-3.0 * dt).exp());
         let eye = eye + Vec3::Y * 1.95 * *hop;
+        let look = look - Vec3::Y * 1.3 * *hop;
         let rig = cams.rig(i);
         rig.speed = CHASE;
         rig.aim(eye, look, fov);
