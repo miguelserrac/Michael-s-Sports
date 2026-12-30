@@ -166,11 +166,12 @@ impl Range {
         match &self.place {
             Place::Links(f) if self.drill == Drill::Putting => {
                 // Alrededor del hoyo, siempre dentro del green.
-                let (c, r) = (f.hole.green.0.xz(), f.hole.green.1 - 0.6);
                 let start = self.spin + k as f32 * 2.4;
-                let at = |a: f32| f.cup.xz() + Vec2::from_angle(a) * PUTTS[k];
-                let a = (0..48).map(|j| start + j as f32 * TAU / 48.0).find(|a| at(*a).distance(c) < r).unwrap_or((c - f.cup.xz()).to_angle());
-                self.from = f.ground(at(a).extend(0.0).xzy());
+                let at = |a: f32, far: f32| f.cup.xz() + Vec2::from_angle(a) * far;
+                let inside = |a: &f32, far: f32| (0..8).all(|j| f.lie(at(*a, far) + Vec2::from_angle(j as f32 * TAU / 8.0) * 0.5) == Lie::Green);
+                // Si en ese green no cabe un putt tan largo, el más largo que quepa.
+                let (a, far) = (0..12).map(|i| PUTTS[k] * (1.0 - 0.06 * i as f32)).find_map(|far| (0..48).map(|j| start + j as f32 * TAU / 48.0).find(|a| inside(a, far)).map(|a| (a, far))).unwrap_or((start, 1.0));
+                self.from = f.ground(at(a, far).extend(0.0).xzy());
             }
             Place::Links(f) => {
                 let axis = &f.hole.fairway;
@@ -847,7 +848,7 @@ fn show(p: &Practice, court: &mut Court) {
     (hud.clock, hud.subtitle) = (format!("Bola {}", (r.ball + 1).min(r.total())), format!("de {}", r.total()));
     let on = matches!(p.step, Step::Aim | Step::Strike(_));
     let text = match r.drill {
-        Drill::Putting => format!("{} m", crate::play::decimal(PUTTS[r.ball.min(PUTTS.len() - 1)], 1)),
+        Drill::Putting => format!("{} m", crate::play::decimal(far, 1)),
         _ => format!("{far:.0} m"),
     };
     if on {

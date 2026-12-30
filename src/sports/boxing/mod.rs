@@ -1,6 +1,8 @@
 //! Boxeo.
 
 pub mod bout;
+mod drills;
+pub mod gym;
 pub mod ring;
 pub mod scene;
 #[cfg(test)]
@@ -14,6 +16,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::training::Drill;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Boxing,
@@ -74,6 +77,9 @@ pub static SPORT: SportDef = SportDef {
 
 fn plugin(app: &mut App) {
     crate::play::install(app, ActivityId::Boxing, ring::setup, ring::play);
+    for d in [Drill::HeavyBag, Drill::Dodging, Drill::Mitts] {
+        crate::play::install_drill(app, d, drills::setup, drills::play);
+    }
 }
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.

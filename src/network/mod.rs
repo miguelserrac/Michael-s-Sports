@@ -1,5 +1,7 @@
 //! Móviles como mandos: servidor web local, protocolo y sincronización con el juego.
 
+#[cfg(test)]
+pub mod dummy;
 mod menu;
 mod outbox;
 pub mod protocol;
