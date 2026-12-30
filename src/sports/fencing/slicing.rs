@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 
 use bevy::prelude::*;
 
-use super::arena::{Stuff, label, swordsman};
+use super::arena::{Stuff, swordsman};
 use super::cuts::*;
 use super::rules;
 use super::scene::{self, Bar, DAIS, Slash};
@@ -20,7 +20,6 @@ use crate::play::movers::Debris;
 use crate::play::{Cameras, Court, decimal, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
-use crate::ui::world::WorldLabel;
 
 /// Tamaño de lo que se corta: que se lea desde el sofá.
 const BIG: f32 = 1.35;
@@ -76,8 +75,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let (mesh, toy) = (scene::whole_mesh(&mut kit, Thing::Melon, 3), kit.mats.toy.clone());
     kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy), Transform::from_scale(Vec3::splat(1e-3)), Block)).id());
     for (i, human) in human.into_iter().enumerate() {
-        let e = swordsman(&mut kit, &session, &progress, i, human, stance(i), &mut kids);
-        label(&mut kit, &session, i, WorldLabel::over(e, 1.98));
+        swordsman(&mut kit, &session, &progress, i, human, stance(i), &mut kids);
     }
     kit.adopt(root, &kids);
     cams.split(&[]);
@@ -118,7 +116,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stall: ResMut<Stall>, mut cams: 
         let top = middle(s.t.thing) + Vec3::Y * scene::cut_height(s.t.thing, s.t.layers() as usize - 1) * BIG;
         t.translation = top + Vec3::Z * 0.50 + v * 0.05 * (age * 9.0).sin();
         t.rotation = scene::aimed(rules::way(s.t.dir), 0.0);
-        t.scale = Vec3::splat(0.40 * (1.0 + 0.5 * (-age * 14.0).exp()));
+        t.scale = Vec3::splat(0.30 * (1.0 + 0.5 * (-age * 14.0).exp()));
     }
     actors(s, &court, &mut stuff);
     pads(s, &mut court);

@@ -515,19 +515,19 @@ mod tests {
         use crate::avatar::spec::HAIR_NAMES;
         for piece in [Piece::BattingHelmet, Piece::BikeHelmet, Piece::WaterHelmet, Piece::Headguard] {
             let m = model(piece, 0, &Look::of(Color::WHITE, PRO));
-            // La chapa, en casillas de dirección: el punto más hundido de cada una. Lo que queda por
-            // debajo de la mandíbula son las tiras.
+            // La chapa, en casillas de dirección: el punto más hundido de cada una y su borde
+            // (lo que sale por debajo no atraviesa nada). Más abajo de la mandíbula son las tiras.
             let cell = |p: Vec3| { let d = p.normalize(); ((d.x.atan2(d.z) * 12.0).round() as i32, (d.y.asin() * 12.0).round() as i32) };
-            let mut shell: std::collections::HashMap<(i32, i32), f32> = default();
+            let mut shell: std::collections::HashMap<(i32, i32), (f32, f32)> = default();
             for p in m.coat.points().iter().filter(|p| p.y > -0.12) {
-                let r = shell.entry(cell(*p)).or_insert(9.0);
-                *r = r.min(p.length());
+                let r = shell.entry(cell(*p)).or_insert((9.0, 9.0));
+                *r = (r.0.min(p.length()), r.1.min(p.y));
             }
             assert!(shell.len() > 100, "{piece:?}: {}", shell.len());
             for hair in 0..HAIR_NAMES.len() {
                 let s = crate::avatar::AvatarSpec { hair: hair as u8, ..default() };
                 let g = build::helmeted(&s, worn::rim(piece));
-                let out = g.points().iter().filter(|p| p.y > -0.12 && shell.get(&cell(**p)).is_some_and(|r| p.length() > r + 0.022)).count();
+                let out = g.points().iter().filter(|p| p.y > -0.12 && shell.get(&cell(**p)).is_some_and(|r| p.length() > r.0 + 0.022 && p.y > r.1)).count();
                 assert!(out * 200 < g.points().len(), "{piece:?}, {}: asoman {out} de {}", HAIR_NAMES[hair], g.points().len());
             }
         }

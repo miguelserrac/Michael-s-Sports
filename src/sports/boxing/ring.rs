@@ -495,7 +495,7 @@ fn film(f: &mut Fight, cams: &mut Cameras) {
 fn finish(f: &Fight, court: &mut Court) {
     let b = &f.b;
     let Some((w, how)) = b.result else { return };
-    if how != How::Points && b.round == 1 { court.stat(w, "first_round", 1.0) }
+    if how != How::Points { court.stat(w, "knockout", 1.0) }
     if b.men[w].downs == 0 { court.stat(w, "no_down", 1.0) }
     let order: Vec<Option<f32>> = (0..2).map(|i| Some(f32::from(i == w))).collect();
     let detail = |i: usize| {
