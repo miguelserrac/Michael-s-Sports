@@ -96,8 +96,8 @@ pub fn flow(
         let order = ranking(&game.reports);
         scene.iter().for_each(|e| kit.commands.entity(e).despawn());
         let root = super::fx::scene_root(&mut kit);
-        // La gala es una escena cerrada: la isla se aparta y vuelve en la próxima.
-        kit.commands.queue(crate::island::hide);
+        // Los premios se dan en la bahía; la revancha y los menús ya colocan la isla en su sitio.
+        kit.commands.queue(|world: &mut World| crate::island::settle_at(world, crate::island::gala()));
         let winners = game.reports.iter().filter(|r| r.place == 1).count();
         podium::spawn(&mut kit, root, &session, &order, winners, &mut rig);
         let e = canvas(&mut kit.commands, 12, |p| {
