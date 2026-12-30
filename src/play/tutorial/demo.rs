@@ -311,7 +311,15 @@ pub const BIG: Vec3 = Vec3::new(1.22, 1.30, 0.55);
 const ZOOM: f32 = 5.4;
 
 /// Encuadre: ojo, mira y ángulo.
-pub const VIEW: (Vec3, Vec3, f32) = (Vec3::new(0.35, 2.05, 7.4), Vec3::new(0.35, 1.13, 0.0), 0.335);
+pub const VIEW: (Vec3, Vec3, f32) = (Vec3::new(0.22, 1.95, 7.4), Vec3::new(0.22, 0.90, 0.0), 0.335);
+
+/// La avioneta va sobre el móvil o, si se juega con el dedo, a su lado para no taparlo.
+fn plane_spot(how: How) -> Transform {
+    match how {
+        How::Sensors => Transform::from_translation(BIG + Vec3::new(-0.10, 0.42, 0.0)).with_scale(Vec3::splat(0.23)),
+        How::Touch => Transform::from_xyz(0.36, 1.72, 0.35).with_scale(Vec3::splat(0.16)),
+    }
+}
 
 fn throws(g: Gesture) -> Option<Piece> {
     match g {
@@ -413,7 +421,7 @@ pub fn stage(kit: &mut Kit, g: Gesture, how: How, spec: &AvatarSpec, color: Colo
         }
         e
     });
-    let toy = (g == Gesture::FlyPlane).then(|| gear::spawn(kit, Piece::Plane, look, Transform::from_translation(BIG + Vec3::new(-0.10, 0.42, 0.0)).with_scale(Vec3::splat(0.23))));
+    let toy = (g == Gesture::FlyPlane).then(|| gear::spawn(kit, Piece::Plane, look, plane_spot(how)));
     kids.extend(toy);
 
     let big = gear::spawn(kit, Piece::Phone, look, Transform::from_translation(BIG).with_scale(Vec3::splat(ZOOM)));
@@ -529,6 +537,10 @@ pub fn perform(
         if let Some(mut r) = d.canopy.and_then(|e| rides.get_mut(e).ok()) {
             r.open = ramp(7.2, 8.0, t);
         }
+        // El paracaídas, a media escala: el de verdad no cabe.
+        if let Some(mut m) = d.canopy.and_then(|e| places.get_mut(e).ok()) {
+            m.scale = Vec3::splat(0.42);
+        }
         if let Some(mut v) = d.canopy.and_then(|e| seen.get_mut(e).ok()) {
             v.set_if_neq(if t > 7.2 { Visibility::Inherited } else { Visibility::Hidden });
         }
@@ -537,10 +549,11 @@ pub fn perform(
         let front = Quat::from_rotation_y(-FRAC_PI_2 - 0.22);
         let want = match (d.how, hold) {
             (How::Touch, _) => front,
-            (_, Hold::Hand) => d.small.and_then(|e| Some((globals.get(e).ok()?, globals.get(d.avatar).ok()?))).map_or(front, |(g, _)| g.rotation()),
+            (_, Hold::Hand) => d.small.and_then(|e| Some((globals.get(e).ok()?, globals.get(d.avatar).ok()?))).map_or(front, |(g, _)| Quat::from_rotation_x(0.28) * g.rotation()),
             // Hacia el público, para que se vea bien el giro.
             (_, Hold::Wheel) => Quat::from_rotation_z(-0.75 * f.lean.x) * laid(Vec3::new(-0.18, 0.12, 1.0), Vec3::X),
-            (_, Hold::Flat) => Quat::from_rotation_y(d.yaw) * tilt(hold, f.lean),
+            // Un poco vencido hacia el público: de canto no se vería la pantalla.
+            (_, Hold::Flat) => Quat::from_rotation_x(0.55) * Quat::from_rotation_y(d.yaw) * tilt(hold, f.lean),
         };
         if let Ok(mut m) = places.get_mut(d.big) {
             m.rotation = m.rotation.slerp(want, ease);
@@ -553,7 +566,7 @@ pub fn perform(
         {
             let q = Quat::from_rotation_y(d.yaw) * Quat::from_rotation_z(0.60 * f.lean.x) * Quat::from_rotation_x(0.45 * f.lean.y);
             m.rotation = m.rotation.slerp(q, ease);
-            m.translation.y = BIG.y + 0.42 + 0.03 * (t * 2.0).sin();
+            m.translation.y = plane_spot(d.how).translation.y + 0.03 * (t * 2.0).sin();
         }
         if let Some(mut r) = d.toy.and_then(|e| rides.get_mut(e).ok()) {
             (r.power, r.steer, r.pitch) = (if f.grip { 5.0 } else { 2.2 }, f.lean.x, f.lean.y);

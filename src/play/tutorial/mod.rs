@@ -216,21 +216,21 @@ fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, class
 /// Los tres pasos, con el que se está viendo resaltado, y el aviso de seguridad.
 fn steps(p: &mut Ui, photos: &mut Photos, spec: &Spec, way: Source, now: usize) {
     let warn = spec.gesture.releases() || spec.gesture.strikes();
-    window(p, 706.0, 34.0, 534.0, if warn { 504.0 } else { 400.0 }, |p| {
+    window(p, 706.0, 74.0, 534.0, if warn { 464.0 } else { 374.0 }, |p| {
         topbar(p, photos, 534.0, Icon::Sport(spec.id.sport()), spec.title);
         for (k, s) in spec.lesson.iter().enumerate() {
-            let (y, lit) = (84.0 + 100.0 * k as f32, k == now);
+            let (y, lit) = (78.0 + 92.0 * k as f32, k == now);
             let back = if lit { hex(0xffe3d8) } else { alpha(Color::WHITE, 0.0) };
-            p.spawn((Node { border: UiRect::all(px(3.0)), border_radius: BorderRadius::all(px(20.0)), ..at(12.0, y, 504.0, 92.0) }, BackgroundColor(back), BorderColor::all(if lit { CORAL } else { back })));
+            p.spawn((Node { border: UiRect::all(px(3.0)), border_radius: BorderRadius::all(px(20.0)), ..at(12.0, y, 504.0, 86.0) }, BackgroundColor(back), BorderColor::all(if lit { CORAL } else { back })));
             let c = if lit { CORAL } else { hex(0x8fa3c4) };
-            p.spawn((Node { border_radius: BorderRadius::MAX, ..centered(at(26.0, y + 18.0, 56.0, 56.0)) }, jelly(c))).with_children(|p| stroked(p, &(k + 1).to_string(), Stroke::light(32.0, darken(c, 0.4))));
-            p.spawn(Node { align_items: AlignItems::Center, ..at(96.0, y, 410.0, 92.0) }).with_children(|p| paragraph(p, say(s, way), 24.0, INK, 406.0));
+            p.spawn((Node { border_radius: BorderRadius::MAX, ..centered(at(26.0, y + 15.0, 56.0, 56.0)) }, jelly(c))).with_children(|p| stroked(p, &(k + 1).to_string(), Stroke::light(32.0, darken(c, 0.4))));
+            p.spawn(Node { align_items: AlignItems::Center, ..at(96.0, y, 410.0, 86.0) }).with_children(|p| paragraph(p, say(s, way), 24.0, INK, 406.0));
         }
         if warn {
-            p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(20.0)), ..at(12.0, 392.0, 504.0, 92.0) }, BackgroundColor(hex(0xfff0c2)), BorderColor::all(hex(0xf2b632))));
-            medallion(p, 26.0, 410.0, 56.0, photos.icon(Icon::Shield), hex(0xe39a1c));
+            p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(20.0)), ..at(12.0, 358.0, 504.0, 88.0) }, BackgroundColor(hex(0xfff0c2)), BorderColor::all(hex(0xf2b632))));
+            medallion(p, 26.0, 374.0, 56.0, photos.icon(Icon::Shield), hex(0xe39a1c));
             let strap = if spec.gesture.needs_strap() { "Correa o funda puesta y sitio libre alrededor. " } else { "" };
-            p.spawn(Node { align_items: AlignItems::Center, ..at(96.0, 392.0, 410.0, 92.0) }).with_children(|p| paragraph(p, format!("{strap}Suelta el botón, nunca el móvil."), 22.0, INK, 406.0));
+            p.spawn(Node { align_items: AlignItems::Center, ..at(96.0, 358.0, 410.0, 88.0) }).with_children(|p| paragraph(p, format!("{strap}Suelta el botón, nunca el móvil."), 22.0, INK, 406.0));
         }
     });
 }

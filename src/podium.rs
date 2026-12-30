@@ -280,8 +280,8 @@ pub fn spawn(kit: &mut Kit, root: Entity, session: &Session, order: &[usize], wi
         kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_xyz(x, y, -2.6 - 0.35 * j), Alive::Bob { y, phase: j * 1.3 + side }, NotShadowCaster)).id());
     }
     // A la gala viene todo el mundo.
-    for (x, yaw) in [(-11.6f32, 1.05f32), (11.6, -1.05)] {
-        kids.push(crowd::stand_for(kit, xyz(x, -1.0, 1.6).with_rotation(Quat::from_rotation_y(yaw)), 9.0, 5, Some(PRO)));
+    for (x, z, yaw, w) in [(-11.6f32, 1.6f32, 1.05f32, 9.0f32), (11.6, 1.6, -1.05, 9.0), (-7.0, -5.0, 0.5, 5.6), (8.2, -5.0, -0.5, 5.6)] {
+        kids.push(crowd::stand_for(kit, xyz(x, -1.0, z).with_rotation(Quat::from_rotation_y(yaw)), w, 5, Some(PRO)));
     }
     let host = kit.root(Transform::IDENTITY);
     kit.commands.entity(host).insert(Party { t: 0.0, beat: 0 });

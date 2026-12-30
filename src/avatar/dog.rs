@@ -230,18 +230,25 @@ fn bump(x: f32, c: f32, w: f32) -> f32 {
     (-((x - c) / w).powi(2)).exp()
 }
 
+/// Pieza tumbada a lo largo de Z: se construye de pie para que el pelo corra a lo largo.
+fn combed(make: impl Fn(&mut Geo, Quat)) -> Geo {
+    let (lay, mut fur, mut g) = (Quat::from_rotation_x(PI / 2.0), Geo::new(), Geo::new());
+    make(fur.tex(Tex::Hair), lay.inverse());
+    g.append(&fur, Transform::from_rotation(lay));
+    g
+}
+
 fn body() -> Geo {
-    let mut g = Geo::new();
     // Del rabo al pecho; el cuello sale hacia arriba.
-    g.tex(Tex::Hair).surface(30, 40, true, |u, v| {
+    let mut g = combed(|g, up| { g.surface(30, 40, true, |u, v| {
         let z = -0.375 + 0.76 * v;
         let (s, c) = (u * TAU).sin_cos();
         let end = (1.0 - (2.0 * v - 1.0).abs().powf(5.0)).max(0.0).sqrt();
         let w = (0.128 + 0.026 * bump(z, 0.20, 0.16) + 0.014 * bump(z, -0.26, 0.12) - 0.012 * bump(z, -0.06, 0.12)) * end;
         let h = (0.135 + 0.040 * bump(z, 0.20, 0.17) + 0.010 * bump(z, -0.26, 0.12) - 0.012 * bump(z, -0.06, 0.12)) * end;
-        Vec3::new(c * w, s * h - 0.018 * bump(z, 0.20, 0.17), z)
-    }, |_, _| COAT);
-    g.tube_tapered(&[Vec3::new(0.0, 0.01, 0.22), Vec3::new(0.0, 0.085, 0.285), NECK + Vec3::new(0.0, 0.02, 0.01)], |k| 0.122 - 0.026 * k, COAT);
+        up * Vec3::new(c * w, s * h - 0.018 * bump(z, 0.20, 0.17), z)
+    }, |_, _| COAT); });
+    g.tex(Tex::Hair).tube_tapered(&[Vec3::new(0.0, 0.01, 0.22), Vec3::new(0.0, 0.085, 0.285), NECK + Vec3::new(0.0, 0.02, 0.01)], |k| 0.122 - 0.026 * k, COAT);
     g.crisp(|p| if p.y < -0.055 - 0.06 * (p.z * 9.0).sin().abs() * 0.4 + 0.16 * bump(p.z, 0.40, 0.10) { BELLY } else if (p - Vec3::new(0.07, 0.12, -0.12)).length() < 0.105 { DARK } else { COAT });
     // Pañuelo con su pico y su nudo.
     let q = Quat::from_rotation_x(0.72);
@@ -249,7 +256,7 @@ fn body() -> Geo {
     g.surface(12, 8, false, |u, v| {
         let half = 0.105 * (1.0 - v) + 0.004;
         let x = (u - 0.5) * 2.0 * half;
-        Vec3::new(x, 0.040 - 0.150 * v, 0.383 + 0.030 * (1.0 - v) * (1.0 - (x / 0.11).powi(2)) - 0.055 * v * v + 0.018 * v)
+        Vec3::new(x, 0.040 - 0.150 * v, 0.376 + 0.014 * (v * PI).sin() - 0.022 * v * v - 3.2 * x * x)
     }, |p, _| if (p.x * 34.0).sin() * (p.y * 34.0).sin() > 0.55 { hex(0xfff3d6) } else { SCARF });
     g
 }
@@ -299,11 +306,10 @@ fn ear(c: Color) -> Geo {
 }
 
 fn tail(n: usize) -> Geo {
-    let mut g = Geo::new();
-    if n == 0 {
-        g.tex(Tex::Hair).tube_tapered(&[Vec3::ZERO, Vec3::new(0.0, 0.0, -0.09), Vec3::new(0.0, 0.008, -0.17)], |k| 0.032 + 0.007 * (k * PI).sin(), COAT);
-    } else {
-        g.tex(Tex::Hair).tube_tapered(&[Vec3::ZERO, Vec3::new(0.0, 0.018, -0.07), Vec3::new(0.0, 0.060, -0.14)], |k| 0.034 + 0.008 * (k * PI).sin() - 0.022 * k, COAT);
+    let path = [[Vec3::ZERO, Vec3::new(0.0, 0.0, -0.09), Vec3::new(0.0, 0.008, -0.17)], [Vec3::ZERO, Vec3::new(0.0, 0.018, -0.07), Vec3::new(0.0, 0.060, -0.14)]][n];
+    let thin = 0.024 * n as f32;
+    let mut g = combed(|g, up| { g.tube_tapered(&path.map(|p| up * p), |k| 0.033 + 0.008 * (k * PI).sin() - thin * k, COAT); });
+    if n == 1 {
         g.crisp(|p| if p.z < -0.075 { BELLY } else { COAT });
     }
     g
@@ -333,7 +339,7 @@ pub fn spawn(kit: &mut Kit, at: Transform) -> Entity {
     };
     let o = Transform::IDENTITY;
     let trunk = put("kiko: cuerpo", 0, &body, Transform::from_xyz(0.0, BACK, 0.0));
-    let skull = put("kiko: cabeza", 0, &head, Transform::from_translation(NECK));
+    let skull = put("kiko: cabeza", 0, &head, Transform::from_translation(NECK).with_scale(Vec3::splat(1.16)));
     let chin = put("kiko: quijada", 0, &jaw, Transform::from_xyz(0.0, -0.022, 0.125));
     let ears = [1.0f32, -1.0].map(|s| put("kiko: oreja", usize::from(s > 0.0), &|| ear(if s > 0.0 { DARK } else { darken(COAT, 0.12) }), Transform::from_xyz(s * 0.094, 0.122, 0.030)));
     let tails = [0, 1].map(|n| put("kiko: rabo", n, &|| tail(n), Transform::from_translation(if n == 0 { TAIL } else { Vec3::new(0.0, 0.008, -0.165) })));
@@ -424,7 +430,7 @@ fn dress(d: &Dog, parts: &mut Query<&mut Transform, Without<Dog>>) {
 
 #[cfg(test)]
 pub fn sheets(s: &mut crate::shots::Studio) {
-    s.stage("dog-tricks", Vec3::new(1.2, 1.3, 6.2), Vec3::new(0.0, 0.45, 0.0), 0.40, |kit| {
+    s.stage("dog-tricks", Vec3::new(0.0, 1.5, 6.6), Vec3::new(0.0, 0.42, 0.0), 0.42, |kit| {
         let mut v = vec![];
         for (i, t) in [Trick::Stand, Trick::Sit, Trick::Bow, Trick::Lie].into_iter().enumerate() {
             let at = Transform::from_xyz(i as f32 * 1.25 - 1.9, 0.0, 0.0).with_rotation(Quat::from_rotation_y(0.75));

@@ -1238,36 +1238,4 @@ mod tests {
             assert!(front >= leg - 0.341 && back <= leg.max(0.0) + 1e-5 && back <= (leg + 0.341).max(leg * 0.99), "{leg}: {front} {back}");
         }
     }
-
-    #[test]
-    #[ignore]
-    fn report() {
-        for anim in STANCES {
-            let mut p = Puppet::new(anim);
-            let mut worst = (0.0f32, 0.0f32, 0usize);
-            for k in 0..900 {
-                let s = p.tick();
-                for i in 0..2 { if s.strain[i] > worst.0 { worst = (s.strain[i], k as f32 * DT, i); } }
-            }
-            if worst.0 > 0.02 || p.fast > 4.0 { println!("{anim:?}: fast {:.1} ({}) strain {:.2} hand {} t {:.2}", p.fast, p.which, worst.0, worst.2, worst.1); }
-        }
-        for action in Action::ALL.into_iter().chain((0..8).map(Action::Cut)).chain([Action::Volley(Side::Left), Action::Trick(0), Action::Trick(1), Action::Trick(2), Action::Bow]) {
-            let mut p = Puppet::new(action.home());
-            p.run(0.2);
-            p.a.act(action);
-            let (mut worst, mut quick) = ([(0.0f32, 0.0f32); 2], (0.0f32, 0.0f32));
-            let mut last = 0.0;
-            let mut limb = 0;
-            for _ in 0..420 {
-                let k = p.a.acting().map_or(1.0, |a| a.1);
-                p.fast = 0.0;
-                let s = p.tick();
-                if p.fast > quick.0 { quick = (p.fast, k); limb = p.which; }
-                for i in 0..2 { if s.strain[i] > worst[i].0 { worst[i] = (s.strain[i], k); } }
-                last = k;
-            }
-            let _ = last;
-            println!("{action:?}: fast {:.1} ({limb}) at {:.2} | L {:.2} at {:.2} | R {:.2} at {:.2}", quick.0, quick.1, worst[0].0, worst[0].1, worst[1].0, worst[1].1);
-        }
-    }
 }
