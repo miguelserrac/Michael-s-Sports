@@ -81,7 +81,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::suit_up(&mut kit, avatar, Sport::WaterScooter, look);
         kit.adopt(ski, &[avatar]);
         kit.commands.entity(ski).insert(Recorded);
-        fx::name_rivals(&mut kit, ski, i, &session, 2.35, &people);
+        fx::name_for_others(&mut kit, ski, i, &session, 2.35, &people, 32.0);
         let wake = wake::spawn(&mut kit, Shape { wide: 0.5, spread: 1.05, life: 5.2, ..default() });
         kids.push(ski);
         crafts.push(Craft { ski, avatar, wake, heading: at.dir(), swim: None, roll: 0.0, pitch: 0.0, tilted: false, drip: 0.0 });
@@ -166,6 +166,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         cams.main.cut = true;
         let win = st.run.race.order()[0];
         celebrate(&mut kit, st, &mut riders, win);
+        fx::crown(&mut kit, st.crafts[win].ski, win, &court.session, 2.35, &people);
         ["seguido", "mapa", "vuelta", "puesto", "turbo", "racha"].iter().for_each(|k| court.hud.drop(k));
         w.crowd.cheer(1.0);
         w.gaze.wave();

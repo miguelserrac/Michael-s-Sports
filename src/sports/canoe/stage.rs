@@ -81,7 +81,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::hold(&mut kit, avatar, gear::RIGHT, Gear::Oar, look);
         kit.adopt(boat, &[avatar]);
         kit.commands.entity(boat).insert(Recorded);
-        fx::name_rivals(&mut kit, boat, i, &session, 1.75, &people);
+        fx::name_for_others(&mut kit, boat, i, &session, 1.75, &people, 32.0);
         let wake = wake::spawn(&mut kit, Shape { wide: 0.26, spread: 0.50, life: 3.4, core: 0.45, arms: 0.7, gap: 0.7 });
         kids.push(boat);
         crafts.push(Craft { boat, avatar, wake, heading: at.dir(), roll: Vec2::ZERO, dip: None, drip: 0.0, quacks: 0 });
@@ -163,6 +163,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         cams.main.cut = true;
         let win = st.run.race.order()[0];
         celebrate(&mut kit, st, &mut riders, win);
+        fx::crown(&mut kit, st.crafts[win].boat, win, &court.session, 1.75, &people);
         ["seguido", "mapa", "vuelta", "puesto", "ritmo"].iter().for_each(|k| court.hud.drop(k));
         w.crowd.cheer(1.0);
         w.gaze.wave();

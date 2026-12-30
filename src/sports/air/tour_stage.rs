@@ -30,6 +30,8 @@ const TEAL: Color = hex(0x18b6b0);
 const GOLD: Color = hex(0xffc93c);
 /// Segundos que frena cada toque del botón.
 const BRAKE: f32 = 1.6;
+/// Rincones que salen a la vez en el mapa.
+const MARKS: usize = 7;
 
 /// Globo que señala un rincón sin descubrir.
 #[derive(Component)]
@@ -46,8 +48,8 @@ pub struct Stage {
     map: Map,
     split: Vec<usize>,
     brake: Vec<f32>,
-    /// Lo último que se ha contado a cada uno, y hasta cuándo.
-    told: Vec<(String, f32)>,
+    /// Lo último que ha encontrado cada uno, su frase y hasta cuándo se enseña.
+    told: Vec<(String, String, f32)>,
     /// El más cercano sin ver, que se mira de vez en cuando.
     near: Vec<Option<(usize, f32)>>,
     look: f32,
@@ -105,7 +107,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     let mut kids = vec![];
     let mut crafts = vec![];
     for i in 0..n {
-        let c = craft::spawn(&mut kit, &session, &game, &progress, i, &tour.flyers[i].plane, views);
+        let c = craft::spawn(&mut kit, &session, &game, &progress, i, &tour.flyers[i].plane, &people);
         kids.extend(c.parts());
         crafts.push(c);
     }
@@ -181,7 +183,8 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         st.end = Some(0.0);
         cams.join();
         cams.main.cut = true;
-        ["mapa", "tiempo", "cuaderno", "cerca"].iter().for_each(|k| court.hud.drop(k));
+        fx::crown(&mut kit, st.crafts[star(st)].plane, star(st), &court.session, 2.6, &people);
+        ["mapa", "tiempo", "cuaderno", "cerca", "hallazgo"].iter().for_each(|k| court.hud.drop(k));
         sfx(&mut kit.commands, Sfx::Cheer);
         w.crowd.cheer(1.0);
         let i = star(st);
@@ -246,8 +249,8 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             } else {
                 sfx_with(&mut kit.commands, Sfx::Good, 0.7, 1.0);
             }
-            fx::pop_on(kit, st.crafts[i].plane, 3.7, s.name, 40.0, if new { GOLD } else { TEAL }, 2.6);
-            st.told[i] = (if new { s.line.to_string() } else { format!("{}: ya lo tenías en el cuaderno.", s.name) }, clock + 5.0);
+            fx::pop_on(kit, st.crafts[i].plane, 3.7, if new { "¡Nuevo!" } else { "¡Otra vez aquí!" }, 34.0, if new { GOLD } else { TEAL }, 1.6);
+            st.told[i] = (s.name.into(), if new { s.line.into() } else { "Ya lo tenías en el cuaderno.".into() }, clock + 5.5);
             st.look = 0.0;
             court.buzz(i, Haptic::Good);
         }
@@ -261,7 +264,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             sfx(&mut kit.commands, Sfx::Quake);
             cams.rig(i).shake += 0.5;
             fx::boom(kit, SIGHTS[0].at() + Vec3::Y * 2.0, 5.0);
-            st.told[i] = ("Has despertado al volcán. Solo un poquito.".into(), clock + 6.0);
+            st.told[i] = ("¡El volcán!".into(), "Lo has despertado. Solo un poquito.".into(), clock + 6.0);
             court.best(i, "crater", 1.0);
             court.buzz(i, Haptic::Hit);
         }
@@ -342,8 +345,8 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     let watch = |court: &mut Court, i: usize| {
         let f = &t.flyers[i];
         let title = if st.end.is_some() { "¡A casa!".to_string() } else { f.last.filter(|l| t.clock - l.1 < 5.0).map_or("Explora la isla".into(), |l| SIGHTS[l.0].name.to_string()) };
-        let text = st.told[i].0.clone();
-        let text = if t.clock < st.told[i].1 { text } else { format!("Llevas {} de {}.", f.total(), SIGHTS.len()) };
+        let text = st.told[i].1.clone();
+        let text = if t.clock < st.told[i].2 { text } else { format!("Llevas {} de {}.", f.total(), SIGHTS.len()) };
         if st.end.is_some() {
             court.watch(i, title, text);
         } else {
@@ -373,15 +376,23 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         let f = &t.flyers[i];
         let near = st.near[i];
         let dots = (0..n).filter(|j| *j != i).chain([i]).map(|j| (j, t.flyers[j].plane.pos.xz()));
-        let marks = (0..SIGHTS.len()).filter(|k| t.open(*k) && !f.seen[*k]).map(|k| (SIGHTS[k].at().xz(), near.is_some_and(|n| n.0 == k)));
+        // Solo los que faltan y están cerca: con los ochenta, el mapa no se entiende.
+        let mut lost: Vec<usize> = (0..SIGHTS.len()).filter(|k| t.open(*k) && !f.seen[*k]).collect();
+        lost.sort_by(|a, b| SIGHTS[*a].at().distance(f.plane.pos).total_cmp(&SIGHTS[*b].at().distance(f.plane.pos)));
+        lost.truncate(MARKS);
+        lost.sort_by_key(|k| (near.is_some_and(|n| n.0 == *k), *k));
+        let marks = lost.into_iter().map(|k| (SIGHTS[k].at().xz(), near.is_some_and(|n| n.0 == k)));
         court.hud.pin("mapa", i, own, Corner::TopRight, Piece::Map(st.map.dots(dots).marks(marks)));
         court.hud.pin("cuaderno", i, own, Corner::TopLeft, Piece::Fact("Cuaderno".into(), format!("{} de {}", f.total(), SIGHTS.len())));
         court.hud.pin("tiempo", i, own, Corner::TopLeft, Piece::Fact("Tiempo".into(), format!("{}:{:02}", left / 60, left % 60)));
-        let told = t.clock < st.told[i].1;
-        let line = if told {
-            // Media pantalla no da para el chascarrillo: ese sale en el móvil.
-            if own.is_some() { f.last.map_or(String::new(), |l| SIGHTS[l.0].name.into()) } else { st.told[i].0.clone() }
-        } else if t.clock < 9.0 {
+        let (name, story, until) = &st.told[i];
+        if t.clock < *until {
+            court.hud.pin("hallazgo", i, own, Corner::Top, Piece::Banner(name.clone(), story.clone()));
+            court.hud.drop_one("cerca", i);
+            continue;
+        }
+        court.hud.drop_one("hallazgo", i);
+        let line = if t.clock < 9.0 {
             if own.is_some() { "Sigue la flecha".into() } else { "Sigue la flecha y pasa cerca de los globos con interrogante.".into() }
         } else {
             match near {
