@@ -149,6 +149,8 @@ pub const RELEASE: f32 = 0.35;
 const HAND: f32 = 1.62;
 /// Segundos para sacar: el tope, tras el que se saca solo y suave, y lo que se avisa antes.
 pub const LIMIT: f32 = 20.0;
+/// Lo bien que juega el campeón: quien se maneja le gana alguna de cada tres o cuatro.
+const CHAMPION: f32 = 0.94;
 pub const WARN: f32 = 8.0;
 /// Con cuánta antelación arranca el brazo de una CPU.
 const WINDUP: f32 = 0.42;
@@ -176,7 +178,7 @@ pub fn cast(teams: &[usize; 4], human: &[bool; 4], champion: Option<usize>, prow
         let friend = (0..4).any(|k| k != i && human[k] && teams[k] == teams[i]);
         let foe = (0..4).any(|k| human[k] && teams[k] != teams[i]);
         match (friend, foe) {
-            _ if champion == Some(i) => 1.0,
+            _ if champion == Some(i) => CHAMPION,
             (true, false) => mix(0.52, 0.66, prowess),
             (false, true) => (0.32 + (prowess - 0.35) * 1.9).clamp(0.0, 0.92),
             _ => prowess,
@@ -381,7 +383,7 @@ impl Rally {
 
     /// Una persona ha dado un golpe con su mando.
     pub fn swing(&mut self, i: usize, s: &Swing, source: Source) {
-        let made = self.clock - s.ago.clamp(0.0, 0.3);
+        let made = self.clock - s.ago.clamp(0.0, 0.4);
         self.bodies[i].asleep = false;
         if self.clock < self.bodies[i].rest {
             return;

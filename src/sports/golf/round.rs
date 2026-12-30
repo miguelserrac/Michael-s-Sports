@@ -28,10 +28,9 @@ use crate::state::*;
 use crate::ui::scenery::CameraRig;
 use crate::ui::world::WorldLabel;
 
-/// Segundos para tirar, cuándo se avisa y lo que se espera a quien ya ha dejado pasar un turno.
+/// Segundos para tirar y cuándo se avisa.
 const LIMIT: f32 = 22.0;
 const WARN: f32 = 13.0;
-const ABSENT: f32 = 6.0;
 /// Metros por segundo al andar.
 const PACE: f32 = 3.2;
 
@@ -110,7 +109,6 @@ pub struct Round {
     gripped: f32,
     practice: f32,
     warned: bool,
-    absent: Vec<bool>,
     hurry: bool,
     since: usize,
     replayed: bool,
@@ -317,7 +315,6 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
         gripped: 0.0,
         practice: 0.0,
         warned: false,
-        absent: vec![false; n],
         hurry: false,
         since: 9,
         replayed: false,
@@ -625,7 +622,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         }
     } else {
         let c = *court.control(i);
-        let limit = if r.absent[i] { ABSENT } else { LIMIT };
+        let (warn, limit) = court.limits(i, WARN, LIMIT);
         if c.source == Source::Keys && !c.grip {
             r.angle += c.lean.x * dt * if r.craft.putts(r.tool) { 0.22 } else { 0.34 };
         }
@@ -635,7 +632,6 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         if c.grip {
             r.gripped = r.t;
         }
-        r.absent[i] &= !busy;
         r.power = c.draw;
         for act in moves.iter().filter(|m| m.0 == i).map(|m| m.1) {
             let tools = r.craft.tools().len();
@@ -647,19 +643,16 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
                     equip(kit, r, i);
                     w.tended.out = r.craft.putts(r.tool);
                     sfx_with(&mut kit.commands, Sfx::Tick, 0.5, 1.2);
-                    r.absent[i] = false;
                 }
                 Act::Key(k) => {
                     let step = if r.craft.putts(r.tool) { 0.02 } else { 0.045 };
                     r.angle += step * if k as usize == tools { -1.0 } else { 1.0 };
-                    r.absent[i] = false;
                 }
                 Act::Swing(g) | Act::Throw(g) if fire.is_none() => {
                     // Con sensores, sin el botón pulsado es un golpe de práctica.
                     if c.source == Source::Sensors && r.t - r.gripped > 0.45 {
                         r.practice = 2.6;
-                        r.absent[i] = false;
-                        for (a, _, mut anim) in actors.iter_mut() {
+                            for (a, _, mut anim) in actors.iter_mut() {
                             if a.0 == i {
                                 anim.strike(r.craft.poses(r.tool).1, 0.15);
                             }
@@ -680,9 +673,8 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
             // Se acabó el tiempo: sale floja.
             let g = Swing { power: r.need * 0.82, side: 0.0, lift: 0.0, spin: 0.0, ago: 0.0 };
             fire = Some((r.craft.shoot(r.tool, r.dir(), g, Source::Keys, r.need, 0.0), 0.24));
-            r.absent[i] = true;
         }
-        if r.t > limit - (LIMIT - WARN) && !r.warned && !busy {
+        if r.t > warn && !r.warned && !busy {
             r.warned = true;
             court.buzz(i, Haptic::Turn);
             sfx(&mut kit.commands, Sfx::Tick);

@@ -142,7 +142,7 @@ impl Lane {
             return;
         }
         let Some(d) = self.due.filter(|d| d.armed.is_none()) else { return };
-        let late = self.clock - s.ago.clamp(0.0, 0.3) - self.body.ideal(d.when);
+        let late = self.clock - s.ago.clamp(0.0, 0.4) - self.body.ideal(d.when);
         let t = self.window();
         let Some(u) = timing(late, &t) else {
             let clock = self.clock;

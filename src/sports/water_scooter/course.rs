@@ -35,6 +35,8 @@ pub struct Course {
     pub rocks: Vec<(Vec3, f32)>,
     /// Todos contra todos, a vueltas.
     pub race: bool,
+    /// La punta de la CPU en fácil, medio, difícil y campeona. Sale de `skis_balance`.
+    pub pace: [f32; 4],
 }
 
 /// De la isla a la sede.
@@ -122,7 +124,7 @@ pub fn course(option: usize) -> Course {
         }
     }
     let ramps = ramps.iter().map(|(s, side)| { let p = track.at(*s); Ramp { at: p.beside(*side).with_y(0.0), dir: p.dir } }).collect();
-    Course { track, buoys, ramps, rollers, bubbles, rocks: rocks(), race }
+    Course { track, buoys, ramps, rollers, bubbles, rocks: rocks(), race, pace: [[0.525, 0.62, 0.73, 0.92], [0.50, 0.69, 0.86, 0.92], [0.61, 0.785, 0.88, 0.96]][option.min(2)] }
 }
 
 /// Los rincones de la bahía que asoman del agua, y las plataformas del público.

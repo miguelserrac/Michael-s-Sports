@@ -9,8 +9,9 @@ use super::rules::*;
 use crate::motion::Swing;
 use crate::sports::tennis::ai::{Luck, mix};
 
-/// Lo bien que corta el campeón.
-pub const CHAMPION: f32 = 0.94;
+/// Lo bien que corta la CPU en cada nivel, y el campeón.
+pub const SKILLS: [f32; 3] = [0.45, 0.62, 0.80];
+pub const CHAMPION: f32 = 0.85;
 pub const GOAL: u8 = 8;
 pub const WINS: u8 = 2;
 /// Lo que deja parado un fallo.
@@ -442,8 +443,8 @@ pub mod tests {
             won
         };
         let (child, good) = (Hand { react: 0.88, sd: 0.22, slip: 0.12 }, Hand { react: 0.58, sd: 0.11, slip: 0.04 });
-        let (easy, medium, hard, champion) = (run(0.35, 0.0, child), run(0.62, 0.5, good), run(0.86, 1.0, good), run(CHAMPION, 1.0, good));
+        let (easy, medium, hard, champion) = (run(SKILLS[0], 0.0, child), run(SKILLS[1], 0.5, good), run(SKILLS[2], 1.0, good), run(CHAMPION, 1.0, good));
         assert!(easy > 0.60 && (0.45..0.98).contains(&medium), "{easy} {medium}");
-        assert!(hard <= medium && champion <= hard + 0.05 && (0.04..0.50).contains(&champion), "{hard} {champion}");
+        assert!(hard <= medium && champion <= hard + 0.05 && (0.15..0.50).contains(&champion), "{hard} {champion}");
     }
 }

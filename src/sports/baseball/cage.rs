@@ -52,6 +52,12 @@ pub struct Cage {
     luck: Luck,
 }
 
+/// Lo que sube la bola en los jonrones: un golpe plano, el que le sale a casi todo el mundo,
+/// también puede irse del campo. A quien ya golpea hacia arriba no le cambia nada.
+fn loft(lift: f32) -> f32 {
+    lift + 0.30 * (1.0 - lift / 0.45).clamp(0.0, 1.0)
+}
+
 /// Centro de una ventana, de izquierda a derecha y de arriba abajo.
 pub fn pane(k: usize) -> Vec2 {
     ZONE + Vec2::new((k % 3) as f32 - 1.0, 1.0 - (k / 3) as f32) * GAP
@@ -112,6 +118,7 @@ impl Cage {
 
     /// El bate contra la bola; `late`, en segundos respecto al momento justo.
     pub fn bat(&mut self, g: &Swing, late: f32) -> Option<Hit> {
+        let g = &Swing { lift: if self.drill == Drill::HomeRuns { loft(g.lift) } else { g.lift }, ..*g };
         let luck = &mut self.luck;
         contact(&self.pitch, g, late, MARGIN, &mut |sd| sd * luck.gauss())
     }
@@ -263,6 +270,26 @@ mod tests {
             }).count();
             assert!(good >= 14, "hueco {lane}: {good} de 20");
         }
+    }
+
+    /// Con fuerza pero sin levantar el bate, algún jonrón cae; hacia arriba, más.
+    #[test]
+    fn a_flat_swing_can_leave_the_park() {
+        let homers = |lift: f32| {
+            let mut v: Vec<u32> = (0..41).map(|s| {
+                let mut c = Cage::new(Drill::HomeRuns, s * 17 + 1);
+                while !c.over() {
+                    let path = c.bat(&Swing::new(0.88).lift(lift), if c.ball.is_multiple_of(2) { 0.03 } else { -0.03 }).map(|h| flight(h, h.from));
+                    c.judge(path.as_ref());
+                    c.next();
+                }
+                c.mark
+            }).collect();
+            v.sort();
+            v[20]
+        };
+        let (flat, up) = (homers(0.0), homers(0.6));
+        assert!((1..=4).contains(&flat) && up > flat, "{flat} {up}");
     }
 
     #[test]

@@ -5,15 +5,46 @@ use bevy::prelude::*;
 
 use super::hud::Hud;
 use super::{CENTER_LIMIT, Match, Phase, Report, must_center};
-use crate::motion::{Act, Control, Controls, Listening, Move, Trackers};
-use crate::network::{Buzz, Haptic, Pad, PhoneView, PhoneViews};
+use crate::motion::{Act, Control, Controls, Listening, Move, Source, Trackers};
+use crate::network::{Buzz, Emote, Haptic, Pad, PhoneView, PhoneViews};
 use crate::state::*;
 
-/// Lo que recuerda el marco del turno en marcha.
-#[derive(Resource, Default)]
+/// Turnos seguidos sin hacer nada a partir de los cuales se da a alguien por ido.
+const GONE: u8 = 2;
+/// Aviso y tope de los turnos de quien se ha ido, en segundos.
+const AWAY: (f32, f32) = (1.0, 5.0);
+
+/// Lo que recuerda el marco del turno en marcha y de quién se ha ido.
+#[derive(Resource, Debug, Default)]
 pub struct Turns {
     /// Segundos desde que empezó el turno.
     pub t: f32,
+    /// Turnos seguidos que cada uno ha dejado pasar, y si ha tocado algo en este.
+    idle: [u8; MAX_PLAYERS],
+    touched: [bool; MAX_PLAYERS],
+    /// El turno en marcha ya se ha contado con `lapse`.
+    counted: bool,
+    /// A quién se espera poco en este fotograma, porque se ha ido.
+    rushed: Option<usize>,
+}
+
+impl Turns {
+    /// Ha dado señales de vida: vuelve a tener todo su tiempo.
+    fn touch(&mut self, i: usize) {
+        (self.idle[i], self.touched[i]) = (0, true);
+    }
+
+    /// Acaba un turno suyo.
+    fn close(&mut self, i: usize) {
+        if !std::mem::take(&mut self.touched[i]) {
+            self.idle[i] = self.idle[i].saturating_add(1);
+        }
+    }
+
+    /// ¿Lleva dos turnos o más sin hacer nada?
+    pub fn away(&self, i: usize) -> bool {
+        self.idle[i] >= GONE
+    }
 }
 
 #[derive(SystemParam)]
@@ -88,6 +119,11 @@ impl Court<'_, '_> {
 
     /// Da el turno a un jugador. A partir de aquí hay que llamar a `ready` hasta que diga que sí.
     pub fn begin_turn(&mut self, i: usize) {
+        if let Some(last) = self.game.turn.filter(|_| !self.turns.counted) {
+            self.lapse(last);
+        }
+        self.turns.counted = false;
+        self.turns.touched[i] = false;
         self.game.turn = Some(i);
         self.game.centered[i] = false;
         self.game.waiting = 0.0;
@@ -111,7 +147,8 @@ impl Court<'_, '_> {
             return true;
         }
         self.game.waiting += self.time.delta_secs();
-        if must_center(i, &self.game, &self.session, &self.seats, &self.trackers) && self.game.waiting < CENTER_LIMIT {
+        let limit = if self.turns.away(i) { 0.0 } else { CENTER_LIMIT };
+        if must_center(i, &self.game, &self.session, &self.seats, &self.trackers) && self.game.waiting < limit {
             self.views.0[i] = Some(PhoneView::Center { title: "¡Te toca!".into(), text: "Apunta a la tele y toca el botón.".into() });
             return false;
         }
@@ -123,6 +160,26 @@ impl Court<'_, '_> {
     pub fn turn_time(&mut self) -> f32 {
         self.turns.t += self.dt();
         self.turns.t
+    }
+
+    /// Ha acabado un turno de `i`. Lo cuenta solo `begin_turn`; hace falta donde no se usa, o
+    /// cuando se tira varias veces por turno.
+    pub fn lapse(&mut self, i: usize) {
+        self.turns.counted = true;
+        if !self.bot(i) {
+            self.turns.close(i);
+        }
+    }
+
+    /// Aviso y tope del turno de una persona, en segundos: los del deporte o, si lleva dos turnos
+    /// sin hacer nada, unos muy cortos hasta que toque algo. Se pide en cada fotograma que se la
+    /// espera, y el marco avisa en la tele y en su móvil.
+    pub fn limits(&mut self, i: usize, warn: f32, limit: f32) -> (f32, f32) {
+        if !self.turns.away(i) {
+            return (warn, limit);
+        }
+        self.turns.rushed = Some(i);
+        (warn.min(AWAY.0), limit.min(AWAY.1))
     }
 
     // ------------------------------------------------------------ Móviles
@@ -174,6 +231,50 @@ pub fn centering(mut game: ResMut<Match>, mut trackers: ResMut<Trackers>, mut ev
     }
 }
 
+/// Apunta quién da señales de vida: un gesto, una tecla, el botón o una reacción. Mover el móvil
+/// sin más no cuenta: puede ir en un bolsillo.
+pub fn notice(mut turns: ResMut<Turns>, controls: Res<Controls>, mut moves: MessageReader<Move>, mut centered: MessageReader<Centered>, mut emotes: MessageReader<Emote>) {
+    let seats = moves.read().map(|m| m.seat).chain(centered.read().map(|c| c.0)).chain(emotes.read().map(|e| e.0));
+    let held = controls.0.iter().enumerate().filter(|(_, c)| c.grip || c.source != Source::Sensors && (c.draw > 0.1 || c.lean != Vec2::ZERO)).map(|(i, _)| i);
+    for i in seats.chain(held).filter(|i| *i < MAX_PLAYERS) {
+        turns.touch(i);
+    }
+}
+
+/// Avisa en la tele y en su móvil de que a alguien se le espera poco.
+pub fn warn_away(mut turns: ResMut<Turns>, session: Res<Session>, mut hud: ResMut<Hud>, mut views: ResMut<PhoneViews>) {
+    let who = turns.rushed.take();
+    let text = who.map_or(String::new(), |i| format!("¿{} sigue ahí? Sus turnos irán deprisa hasta que haga un gesto", session.name(i)));
+    if hud.away != text {
+        hud.away = text;
+    }
+    if let Some(PhoneView::Pad { pad, enabled: true, .. }) = who.and_then(|i| views.0[i].as_mut()) {
+        pad.hint = "¿Sigues ahí? Se tirará solo.".into();
+    }
+}
+
 /// Un jugador ha tocado «Centrar mando».
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Centered(pub usize);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_idle_turns_make_someone_away_and_a_touch_brings_them_back() {
+        let mut t = Turns::default();
+        t.close(0);
+        assert!(!t.away(0), "un despiste lo tiene cualquiera");
+        t.close(0);
+        assert!(t.away(0) && !t.away(1));
+        t.touch(0);
+        assert!(!t.away(0), "en cuanto toca algo, sin esperar a otro turno");
+        // El turno en el que ha tocado algo no cuenta; los siguientes, sí.
+        t.close(0);
+        t.close(0);
+        assert!(!t.away(0));
+        t.close(0);
+        assert!(t.away(0));
+    }
+}

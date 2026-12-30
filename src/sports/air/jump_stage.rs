@@ -650,6 +650,7 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     }
     let lead = [star(st)];
     let views = if people.is_empty() { &lead[..] } else { people };
+    court.hud.follow(&PIECES, views);
     let many = views.len();
     // Si la cámara cambia de paracaidista, lo del anterior se va con él.
     if people.is_empty() {

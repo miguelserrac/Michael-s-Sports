@@ -6,7 +6,7 @@ use super::ai::{Pilot, Rand};
 use super::course::{Course, GATE, course};
 use super::physics::{Canoe, STEP, Stroke};
 use crate::motion::Side;
-use crate::play::race::{Pass, Race, bump, draft};
+use crate::play::race::{self, Pass, Race, bump, draft};
 
 /// Segundos que cuesta saltarse una puerta, y golpe a partir del que cuenta una roca.
 pub const FINE: f32 = 2.0;
@@ -14,6 +14,12 @@ const HARD: f32 = 0.5;
 /// Lo que se espera al resto desde que llega el primero, y tope de la partida.
 const GRACE: f32 = 25.0;
 const LIMIT: f32 = 210.0;
+/// Lo que se ayuda a una persona en cada nivel.
+pub const HELP: [f32; 3] = [1.0, 0.5, 0.35];
+/// Lo que rinde cada palada de la CPU en el descenso y en la carrera: fácil, medio, difícil y
+/// campeona. Salen de `canoes_balance`.
+const RAPIDS: [f32; 4] = [0.57, 0.76, 0.70, 0.97];
+const LAPS: [f32; 4] = [0.51, 0.71, 0.67, 0.765];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
@@ -132,7 +138,7 @@ impl Run {
             if rules[i].bot && !ended {
                 let skill = rules[i].skill;
                 if let Some(s) = r.pilot.stroke(&self.course, &r.boat, done, skill, STEP, &mut self.rand) {
-                    let s = r.boat.stroke(s, 0.55 + 0.4 * skill, (0.465 + 0.475 * skill) * if self.course.race { 0.93 } else { 1.0 } * leash);
+                    let s = r.boat.stroke(s, 0.55 + 0.4 * skill, race::rung(skill, if self.course.race { LAPS } else { RAPIDS }) * leash);
                     r.strokes += 1;
                     r.perfect += s.perfect as u32;
                     out.push((i, Event::Stroke(s)));
@@ -343,11 +349,28 @@ mod tests {
         assert!(run.race.runners[0].done > 60.0, "{}", run.race.runners[0].done);
     }
 
+    /// Una criatura gana en fácil las más de las veces; quien empieza, a veces en difícil, y quien
+    /// domina la pala puede con la campeona sin que sea un paseo.
+    #[test]
+    fn every_level_has_someone_who_wins() {
+        let wins = |option: usize, (loose, gap, late): (f32, f32, f32), help: f32, skills: [f32; 3]| {
+            (1..=12).filter(|seed| game(option, Some((&mut Person { loose, gap, late, wait: 0.0 }, help)), &skills, *seed).0.race.place(0) == 1).count()
+        };
+        let (kid, adult, ace) = ((0.30, 0.95, 0.60), (0.14, 0.72, 0.28), (0.05, BEAT, 0.15));
+        for option in 0..2 {
+            let easy = wins(option, kid, HELP[0], [0.35; 3]);
+            let medium = wins(option, adult, HELP[1], [0.62; 3]);
+            let hard = wins(option, adult, HELP[2], [0.86; 3]);
+            let queen = wins(option, ace, HELP[2], [1.0, 0.86, 0.86]);
+            assert!(easy >= 7 && medium >= 6 && (1..=8).contains(&hard) && queen >= 3, "{option}: de 12, {easy} {medium} {hard} {queen}");
+        }
+    }
+
     #[test]
     #[ignore = "simulación larga"]
     fn canoes_balance() {
         for option in 0..2 {
-            for (name, help, skills) in [("fácil", 1.0, [0.35; 3]), ("medio", 0.5, [0.62; 3]), ("difícil", 0.2, [0.86; 3]), ("campeona", 0.2, [1.0, 0.86, 0.86])] {
+            for (name, help, skills) in [("fácil", HELP[0], [0.35; 3]), ("medio", HELP[1], [0.62; 3]), ("difícil", HELP[2], [0.86; 3]), ("campeona", HELP[2], [1.0, 0.86, 0.86])] {
                 let mut line = String::new();
                 for (who, loose, gap, late) in [("cría", 0.30, 0.95, 0.60), ("adulto", 0.14, 0.72, 0.28), ("as", 0.05, BEAT, 0.15)] {
                     let (mut won, mut time, mut hits, mut missed, mut perfect) = (0, 0.0, 0, 0, 0);

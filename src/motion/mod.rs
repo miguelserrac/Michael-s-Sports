@@ -87,6 +87,11 @@ impl Gesture {
         matches!(self, Gesture::Racket | Gesture::Paddle | Gesture::Golf | Gesture::Bat | Gesture::Punch | Gesture::Blade)
     }
 
+    /// Todo está en el momento: con una tecla, el golpe sale al pulsarla y no al soltarla.
+    pub fn snaps(self) -> bool {
+        matches!(self, Gesture::Racket | Gesture::Paddle | Gesture::Bat)
+    }
+
     /// Un lado y luego el otro.
     pub fn alternates(self) -> bool {
         matches!(self, Gesture::Canoe | Gesture::Pedal)
