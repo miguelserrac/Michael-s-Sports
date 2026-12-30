@@ -25,7 +25,7 @@ const BLOCK: f32 = 10.0;
 /// Versiones de lejos: a cuántos metros de su borde entran y lo gruesas que son.
 const STEPS: [(f32, f32); 4] = [(14.0, 0.05), (38.0, 0.11), (95.0, 0.24), (300.0, 0.75)];
 /// Grosor de la malla que da la sombra de cerca: menos que lo que mide un punto de sombra.
-const GLOOM: f32 = 0.03;
+const GLOOM: f32 = 0.04;
 /// Radios de distancia a los que algo suelto ya no pasa de unos pocos puntos.
 const SPECK: f32 = 550.0;
 
@@ -98,8 +98,8 @@ struct Blend {
 
 /// Junta los vértices que caen en la misma casilla de `cell` metros y miran hacia el mismo lado, y
 /// tira los triángulos que se quedan en nada. Lo largo y fino (cables, barandillas) desaparecería,
-/// así que se queda como estaba.
-fn coarse(m: &Raw, cell: f32) -> Mesh {
+/// así que se queda como estaba. En una sombra (`gloom`) da igual hacia dónde miren.
+fn coarse(m: &Raw, cell: f32, gloom: bool) -> Mesh {
     let place = |i: u32| (Vec3::from(m.pos[i as usize]) / cell).floor().as_ivec3();
     let mut ids: HashMap<(IVec3, IVec3, i32), u32> = default();
     let mut sums: Vec<Blend> = vec![];
@@ -111,7 +111,7 @@ fn coarse(m: &Raw, cell: f32) -> Mesh {
     };
     let of: Vec<u32> = (0..m.pos.len() as u32)
         .map(|i| {
-            let key = (place(i), (Vec3::from(m.nor[i as usize]) * 1.4).round().as_ivec3(), m.grain[i as usize][1].round() as i32);
+            let key = if gloom { (place(i), IVec3::ZERO, 0) } else { (place(i), (Vec3::from(m.nor[i as usize]) * 1.4).round().as_ivec3(), m.grain[i as usize][1].round() as i32) };
             let k = add(&mut sums, ids.get(&key).copied(), i);
             ids.insert(key, k);
             k
@@ -171,7 +171,7 @@ fn versions(m: &Raw, scale: f32) -> Vec<(f32, Mesh)> {
     let mut out = vec![];
     if faces < HEAVY { return out }
     for (from, cell) in STEPS.into_iter().filter(|s| (r * 0.004..r * 0.5).contains(&s.1)) {
-        let far = coarse(m, cell / scale);
+        let far = coarse(m, cell / scale, false);
         let n = far.indices().map_or(0, |i| i.len() / 3);
         if n * 3 < faces * 2 {
             faces = n;
@@ -321,7 +321,7 @@ pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, mut meshes: ResMu
     let made = share(new.len(), |k| {
         let ((id, player), scale) = new[k];
         let m = meshes.get(id).and_then(raw)?;
-        let gloom = Some(coarse(&m, GLOOM / scale)).filter(|g| g.indices().is_some_and(|i| i.len() * 2 < m.idx.len()));
+        let gloom = Some(coarse(&m, GLOOM / scale, true)).filter(|g| g.indices().is_some_and(|i| i.len() * 2 < m.idx.len()));
         Some((gloom, if player { vec![] } else { versions(&m, scale) }))
     });
     for ((key, _), made) in new.into_iter().zip(made) {
@@ -367,7 +367,7 @@ mod tests {
         let m = g.build();
         let full = raw(&m).unwrap();
         for (_, cell) in STEPS.into_iter().skip(2) {
-            let far = coarse(&full, cell);
+            let far = coarse(&full, cell, false);
             let far = raw(&far).unwrap();
             assert!(far.idx.len() * 2 < full.idx.len(), "{} de {}", far.idx.len(), full.idx.len());
             assert!((reach(&far) - reach(&full)).abs() < cell, "{} y {}", reach(&far), reach(&full));
@@ -386,7 +386,7 @@ mod tests {
         for spec in crate::avatar::spec::presets().iter().take(4) {
             let m = crate::avatar::body::sew(spec).build();
             let full = raw(&m).unwrap();
-            let gloom = coarse(&full, GLOOM);
+            let gloom = coarse(&full, GLOOM, true);
             let g = raw(&gloom).unwrap();
             assert!(g.idx.len() * 2 < full.idx.len(), "{} de {}", g.idx.len() / 3, full.idx.len() / 3);
             assert!((reach(&g) - reach(&full)).abs() < GLOOM);
