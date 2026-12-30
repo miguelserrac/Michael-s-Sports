@@ -77,6 +77,12 @@ impl Course {
         self.curve.length() - LEAD_IN
     }
 
+    /// ¿Pasa este metro por encima de otro del mismo camino?
+    fn over_itself(&self, s: f32) -> bool {
+        let p = self.at(s, 0.0);
+        (0..(s - 10.0).max(0.0) as i32).any(|k| self.at(k as f32, 0.0).xz().distance(p.xz()) < 6.0)
+    }
+
     /// ¿Hay pretil en este metro de este lado? Roto a trozos, y nunca donde acaba.
     fn rail(&self, m: usize, right: bool) -> bool {
         match self.kind {
@@ -139,6 +145,12 @@ fn deck(kit: &mut Kit, c: &Course, kids: &mut Vec<Entity>) {
             if pier >= from {
                 let p = c.at(pier, 0.0);
                 let q = Quat::from_rotation_y(c.yaw(pier));
+                if c.over_itself(pier) {
+                    // Aquí la rampa pasa por encima de sí misma: una ménsula, y nada que baje hasta el agua.
+                    g.tex(Tex::Masonry).stone(Vec3::new(p.x, p.y - 2.3, p.z), q, Vec3::new(2.3, 0.45, 0.75), 0.12, WARM);
+                    pier += SPAN;
+                    continue;
+                }
                 g.tex(Tex::Masonry).stone(Vec3::new(p.x, (p.y - 1.9 + SEA - 7.0) / 2.0, p.z), q, Vec3::new(2.3, (p.y - 1.9 - SEA + 7.0) / 2.0, 0.75), 0.12, WARM).stone(Vec3::new(p.x, SEA + 0.10, p.z), q, Vec3::new(2.65, 0.35, 1.10), 0.12, STONE);
             }
             pier += SPAN;
@@ -363,6 +375,13 @@ pub fn coconut() -> Geo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// La torre da más de una vuelta: el tramo de arriba no planta pilares en el de abajo.
+    #[test]
+    fn only_the_tower_goes_over_itself() {
+        let over = |k| { let c = Course::new(k); (0..c.end() as i32).filter(|s| c.over_itself(*s as f32)).count() };
+        assert!(over(0) == 0 && over(1) > 5 && over(2) == 0, "{} {} {}", over(0), over(1), over(2));
+    }
 
     /// Cabe el recorrido entero, el suelo no hace escalones y se sale del agua.
     #[test]

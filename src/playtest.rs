@@ -368,12 +368,14 @@ fn still_menus_are_not_redrawn() {
     }
 }
 
-/// Lo que hay en el mundo: entidades, luces, mallas, materiales e imágenes.
+/// Lo que hay en el mundo: entidades, luces, mallas, materiales e imágenes, sin contar lo que se guarda
+/// a propósito para la próxima vez: cuánto se estrena en cada partida depende del azar.
 fn census(g: &mut Playtest) -> [usize; 5] {
     let w = g.app.world_mut();
     let lamps = w.query::<&PointLight>().iter(w).count();
     let all = w.query::<Entity>().iter(w).count();
-    [all, lamps, w.resource::<Assets<Mesh>>().len(), w.resource::<Assets<StandardMaterial>>().len(), w.resource::<Assets<Image>>().len()]
+    let [meshes, materials, images] = crate::kit::kept(w);
+    [all, lamps, w.resource::<Assets<Mesh>>().len() - meshes, w.resource::<Assets<StandardMaterial>>().len() - materials, w.resource::<Assets<Image>>().len() - images]
 }
 
 /// Ni la revancha ni volver al menú dejan nada de la partida anterior.
@@ -400,9 +402,8 @@ fn nothing_piles_up() {
             g.until(20.0, "juego", |g| g.phase() == Phase::Play);
             g.fool(5.0);
         }
-        // Las primeras veces se llenan las cachés (caras, trozos…), que tienen tope: lo que se
-        // escapara de una partida entera sería mucho más.
-        let grows = |v: &[[usize; 5]]| { let (a, b) = (v[v.len() - 2], v[v.len() - 1]); (0..5).any(|k| b[k] > a[k] + [12, 0, 12, 12, 12][k]) };
+        // Las caras tienen su propia caché, también con tope: de ahí el margen de las imágenes.
+        let grows = |v: &[[usize; 5]]| { let (a, b) = (v[v.len() - 2], v[v.len() - 1]); (0..5).any(|k| b[k] > a[k] + [12, 0, 3, 3, 12][k]) };
         if grows(&seen) || grows(&home) {
             bad.push(format!("{}: {seen:?} · {home:?}", id.spec().slug));
         }
@@ -520,12 +521,28 @@ idles!(idle_1 0, idle_2 1, idle_3 2, idle_4 3);
 fn idle(part: usize) {
     for id in ActivityId::ALL.into_iter().filter(|a| a.spec().ready && wanted(a.spec().slug)).skip(part).step_by(4) {
         let mut g = Playtest::new().coarse(FPS);
-        let people = id.spec().humans.min(2);
+        let people = id.spec().humans;
         g.play(id, 0, people, people.max(id.spec().players.0));
         sit(&mut g, people);
         let from = g.seconds;
-        g.until(2400.0, id.spec().slug, |g| g.phase() == Phase::Results);
-        println!("{:>16}: {:.0} s", id.spec().slug, g.seconds - from);
+        g.until(900.0 + 500.0 * people as f32, id.spec().slug, |g| g.phase() == Phase::Results);
+        println!("{:>16}: {:.0} s con {people}", id.spec().slug, g.seconds - from);
+    }
+}
+
+/// Lo mismo en los retos: quien se va a por agua no deja la tele parada.
+#[test]
+#[ignore = "todos los retos con quien juega quieto: tarda"]
+fn idle_drills() {
+    let mut g = Playtest::new().coarse(FPS);
+    for d in Drill::ALL.into_iter().filter(|d| d.info().ready && wanted(d.info().slug)) {
+        g.act(UiAction::PickDrill(d));
+        sit(&mut g, 1);
+        g.act(UiAction::Begin);
+        let from = g.seconds;
+        g.until(600.0, d.info().slug, |g| g.phase() == Phase::Results);
+        println!("{:>16}: {:.0} s", d.info().slug, g.seconds - from);
+        g.act(UiAction::ExitToMenu);
     }
 }
 

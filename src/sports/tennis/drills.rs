@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 use bevy::prelude::*;
 
 use super::crowd::Gaze;
-use super::doubles::{action, behind, facing, hoop};
+use super::doubles::{action, behind, facing, hoop, retreat};
 use super::machine::{END, Ev, LIVES, MOUTH, Machine, times};
 use super::physics::RADIUS;
 use super::scene::{self, MARKS, Prop, Streak};
@@ -197,7 +197,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut gym: ResMut<Gym>, mut rig: ResMu
             court.complete(gym.m.mark as f32, detail(gym));
         }
     } else {
-        let shot = behind(END, gym.focus, false);
+        let shot = retreat(behind(END, gym.focus, false), END, gym.m.me.y);
         rig.speed = 4.0;
         rig.aim(shot.0, shot.1, shot.2);
         if gym.m.over() {

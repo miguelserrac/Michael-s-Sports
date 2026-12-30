@@ -94,6 +94,12 @@ pub fn behind(end: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     }
 }
 
+/// Quien se echa atrás más allá del fondo se lleva la cámara consigo: si no, se sale por abajo.
+pub fn retreat((eye, look, fov): (Vec3, Vec3, f32), end: f32, z: f32) -> (Vec3, Vec3, f32) {
+    let back = Vec3::Z * end * (z * end - 12.4).clamp(0.0, 4.0);
+    (eye + back, look + back, fov)
+}
+
 pub fn facing(yaw: f32) -> Quat {
     Quat::from_rotation_y(yaw)
 }
@@ -651,12 +657,13 @@ fn film(duel: &mut Duel, cams: &mut Cameras, dt: f32) {
             // Entre la bola y su gente: así nadie pierde de vista a su tenista.
             let own = r.bodies[i].at;
             let look = Vec3::new(own.x * 0.55 + duel.focus.x * 0.45, duel.focus.y, 0.0);
-            fresh(cams.rig(i), behind(r.end(i), look, true));
+            fresh(cams.rig(i), retreat(behind(r.end(i), look, true), r.end(i), own.y));
         }
         return;
     }
     duel.view = (0..4).find(|i| r.bodies[*i].human).map_or(r.ends[0], |i| r.end(i));
-    let shot = behind(duel.view, duel.focus, false);
+    let last = (0..4).map(|i| r.bodies[i].at.y * duel.view).fold(0.0, f32::max);
+    let shot = retreat(behind(duel.view, duel.focus, false), duel.view, last * duel.view);
     fresh(&mut cams.main, shot);
 }
 

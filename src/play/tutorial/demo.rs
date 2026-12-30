@@ -309,8 +309,8 @@ pub struct Demo {
 }
 
 /// Dónde está el móvil enorme y cuánto se agranda.
-pub const BIG: Vec3 = Vec3::new(1.22, 1.30, 0.55);
-const ZOOM: f32 = 5.4;
+pub const BIG: Vec3 = Vec3::new(1.12, 1.28, 0.55);
+const ZOOM: f32 = 4.9;
 
 /// Encuadre: ojo, mira y ángulo.
 pub const VIEW: (Vec3, Vec3, f32) = (Vec3::new(0.22, 1.95, 7.4), Vec3::new(0.22, 0.90, 0.0), 0.335);
