@@ -54,7 +54,7 @@ use crate::surface::Surface;
 use crate::textures::{self, Tex};
 
 pub use hand::{ARROW, Bow, DISC_R, radius};
-pub use rides::{Ride, WHEEL, fit_bike};
+pub use rides::{Ride, WHEEL, fit_bike, night_lights};
 #[cfg(test)]
 pub use sheet::{dressed, sheets};
 pub use strand::{Trail, cord, trail, trail_like};

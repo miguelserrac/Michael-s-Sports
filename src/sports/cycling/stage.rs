@@ -23,7 +23,6 @@ use crate::play::rush::{self, Rush};
 use crate::play::views::{Cameras, Only, slot};
 use crate::play::{Court, Match, Report, crowd, decimal, fx};
 use crate::progress::Progress;
-use crate::sky::Mood;
 use crate::state::*;
 
 /// Lo que dura el final antes de la tabla.
@@ -32,8 +31,6 @@ const FINALE: f32 = 4.4;
 const LINGER: f32 = 1.3;
 /// Más lejos que esto de quien mira, no se dibuja a nadie.
 const FAR: f32 = 130.0;
-/// Luz de la luna y del cielo en las etapas de noche.
-const MOON: (f32, f32) = (6_200.0, 1_450.0);
 const CHASE: f32 = 9.0;
 /// Metros hasta los que se rotula a los demás: más lejos, los nombres se amontonan en el horizonte.
 const NAMED: f32 = 34.0;
@@ -158,7 +155,6 @@ pub struct Around<'w> {
     gaze: ResMut<'w, crowd::Gaze>,
     loops: ResMut<'w, Loops>,
     replay: ResMut<'w, Replay>,
-    mood: ResMut<'w, Mood>,
     time: Res<'w, Time>,
 }
 
@@ -207,10 +203,6 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
             w.gaze.wave();
             replay(st, &mut cams, &mut w, &people);
         }
-    }
-    // De noche, luna bien llena: se tiene que ver la carretera y a los demás.
-    if w.mood.want.night > 0.9 && w.mood.want.brightness < MOON.1 {
-        (w.mood.want.lux, w.mood.want.brightness) = MOON;
     }
     draw(st, &court, &cams, &mut w, &mut q, dt);
     bottles(st, &mut q, w.time.elapsed_secs_wrapped());

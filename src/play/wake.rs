@@ -304,7 +304,7 @@ fn dew(kit: &mut Kit, name: &'static str) -> Handle<StandardMaterial> {
 fn tint(mood: Res<Mood>, spray: Res<Spray>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let now = &mood.now;
     let day = WHITE.mix(&Color::from(now.haze.to_linear() * 1.6), 0.25);
-    let c = day.mix(&Color::linear_rgb(0.10, 0.19, 0.36), now.night).with_alpha(CLEAR);
+    let c = day.mix(&Color::linear_rgb(0.34, 0.52, 0.86), now.night).with_alpha(CLEAR);
     if materials.get(&spray.paint).is_some_and(|m| m.base_color != c) {
         materials.get_mut(&spray.paint).unwrap().base_color = c;
     }

@@ -113,6 +113,10 @@ impl Studio {
     pub fn snap(&mut self, name: &str) {
         let path = self.folder.join(format!("{name}.png"));
         std::fs::remove_file(&path).ok();
+        for _ in 0..200 {
+            if !crate::booth::developing(self.app.world()) { break }
+            self.frames(1, false);
+        }
         self.frames(3, true);
         self.app.world_mut().spawn(Screenshot::image(self.target.clone())).observe(save_to_disk(path.clone()));
         for _ in 0..200 {

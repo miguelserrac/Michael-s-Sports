@@ -80,7 +80,7 @@ fn bench(k: usize) -> Transform {
 /// carro: hacia qué lado se pone (del ángulo del carro), metros por detrás, altura, cuánto mira
 /// hacia el aro, a qué altura, y ángulo. Entre dos carros, de uno a otro.
 fn behind(a: f32) -> (Vec3, Vec3, f32) {
-    const SHOTS: [[f32; 6]; CARTS] = [[0.45, 4.4, 2.4, 0.30, 2.1, 0.68], [0.50, 5.4, 2.1, 0.32, 2.0, 0.70], [0.55, 4.4, 2.0, 0.40, 1.8, 0.86], [0.60, 5.4, 1.8, 0.30, 2.0, 0.64], [0.60, 4.4, 2.4, 0.30, 2.1, 0.68]];
+    const SHOTS: [[f32; 6]; CARTS] = [[0.45, 4.4, 2.4, 0.30, 2.1, 0.68], [0.50, 5.4, 2.1, 0.32, 2.0, 0.70], [0.55, 4.4, 2.0, 0.40, 1.8, 0.86], [0.60, 5.4, 1.8, 0.30, 2.0, 0.64], [0.67, 4.4, 2.0, 0.20, 2.0, 0.68]];
     let k = (0..CARTS - 2).find(|k| a >= angle(k + 1)).unwrap_or(CARTS - 2);
     let t = ease(((angle(k) - a) / (angle(k) - angle(k + 1))).clamp(0.0, 1.0));
     let v: [f32; 6] = std::array::from_fn(|j| SHOTS[k][j] + (SHOTS[k + 1][j] - SHOTS[k][j]) * t);
@@ -163,6 +163,8 @@ pub struct Contest {
     net: (f32, f32),
     reel: Vec<usize>,
     shown: usize,
+    /// Cuánto ha salido el segundo carro, de 0 a 1.
+    second: f32,
     joys: Vec<Option<Anim>>,
 }
 
@@ -241,6 +243,10 @@ impl Contest {
 #[derive(Component)]
 pub struct Loose(usize);
 
+/// El segundo carro: desde el primero queda justo delante de la cámara, así que sale al correr hacia él.
+#[derive(Component)]
+pub struct Second;
+
 type Cast<'w, 's> = Query<'w, 's, (&'static Actor, &'static mut Transform, &'static mut AvatarAnim)>;
 
 #[derive(SystemParam)]
@@ -251,6 +257,7 @@ pub struct Stuff<'w, 's> {
     loops: ResMut<'w, Loops>,
     actors: Cast<'w, 's>,
     balls: Query<'w, 's, (&'static Loose, &'static mut Transform), Without<Actor>>,
+    second: Query<'w, 's, &'static mut Transform, (With<Second>, Without<Actor>, Without<Loose>, Without<Net>)>,
     nets: Query<'w, 's, (&'static Net, &'static mut Transform), (Without<Actor>, Without<Loose>)>,
     digits: Query<'w, 's, (&'static Digit, &'static mut Mesh3d)>,
     who: Query<'w, 's, (Entity, &'static Actor)>,
@@ -263,7 +270,9 @@ pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, mut rig: Re
     let cart = kit.cached("carro de balones", scene::cart);
     let toy = kit.mats.toy.clone();
     for c in 0..CARTS {
-        kids.push(kit.commands.spawn((Mesh3d(cart.clone()), MeshMaterial3d(toy.clone()), cart_at(c))).id());
+        let e = kit.commands.spawn((Mesh3d(cart.clone()), MeshMaterial3d(toy.clone()), cart_at(c))).id();
+        if c == 1 { kit.commands.entity(e).insert(Second); }
+        kids.push(e);
     }
     let balls: Vec<Entity> = (0..BALLS).map(|k| {
         let look = if rules::is_money(k) { Look::of(scene::GOLD, crate::progress::skill::PRO) } else { Look::plain(scene::CORAL) };
@@ -309,6 +318,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, mut rig: Re
         net: (0.0, 0.0),
         reel: vec![],
         shown: 0,
+        second: 1.0,
         joys: vec![None; n],
     });
 }
@@ -910,13 +920,17 @@ fn stride(t: &mut Transform, goal: Transform, speed: f32, dt: f32) {
 fn props(c: &mut Contest, s: &mut Stuff, dt: f32) {
     let i = c.queue.saturating_sub(1);
     let hold = s.actors.iter().find(|a| a.0.0 == i).map(|a| a.1.transform_point(in_hands(a.2)));
+    let away = matches!(c.step, Step::Enter | Step::Play) && c.cart() == 0;
+    c.second = (c.second + if away { -dt } else { dt } / 0.35).clamp(0.0, 1.0);
+    let grown = pop(c.second).max(1e-3);
+    s.second.iter_mut().for_each(|mut t| t.scale = Vec3::splat(grown));
     for (l, mut t) in &mut s.balls {
         let x = &mut c.shells[l.0];
         let mut size = 1.0;
         let (at, turn) = match x.place {
             Place::Shelf(age) => {
                 x.place = Place::Shelf(age + dt);
-                size = pop(((age + 0.1) / 0.35).clamp(0.0, 1.0));
+                size = pop(((age + 0.1) / 0.35).clamp(0.0, 1.0)) * if l.0 / EACH == 1 { grown } else { 1.0 };
                 (shelf(l.0), Quat::from_rotation_y(l.0 as f32 * 1.7) * Quat::from_rotation_x(l.0 as f32))
             }
             Place::Hand => {

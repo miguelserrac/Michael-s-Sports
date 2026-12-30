@@ -322,18 +322,35 @@ fn options(p: &mut Ui, d: &mut Data) {
     });
     window(p, 588.0, 114.0, 640.0, 498.0, |p| {
         line(p, [0.0, 12.0, 634.0, 38.0], "Sensibilidad de los gestos", 28.0, darken(LAGOON, 0.35), JustifyContent::Center);
-        for (k, i) in people_here(&d.seats).into_iter().enumerate() {
-            let y = 60.0 + 53.0 * k as f32;
+        // Con pocos, cada uno en dos alturas y a lo grande; así el panel no se queda a medias.
+        let here = people_here(&d.seats);
+        let big = here.len() <= 4;
+        let slot = if big { 428.0 / here.len().max(1) as f32 } else { 53.0 };
+        for (k, i) in here.into_iter().enumerate() {
+            let y = 60.0 + slot * k as f32;
             let spec = d.seats.0[i].spec.clone();
+            let c = PLAYER_COLORS[i];
             let v = d.settings.sensitivity(&spec.id);
             let face = d.photos.portrait(&spec);
-            p.spawn(at(20.0, y, 46.0, 46.0)).with_children(|p| portrait(p, 46.0, PLAYER_COLORS[i], face));
-            line(p, [78.0, y, 176.0, 48.0], &spec.name, 23.0, darken(PLAYER_COLORS[i], 0.3), JustifyContent::Start);
-            btn("−", PLAYER_COLORS[i], UiAction::Sensitivity(i, -1), at(262.0, y, 58.0, 47.0)).size(30.0).round().enabled(v > crate::music::SENSITIVITY.0).spawn(p);
             let (lo, hi) = crate::music::SENSITIVITY;
-            meter(p, [332.0, y + 12.0, 138.0, 24.0], (v - lo) / (hi - lo), PLAYER_COLORS[i]);
-            btn("+", PLAYER_COLORS[i], UiAction::Sensitivity(i, 1), at(482.0, y, 58.0, 47.0)).size(30.0).round().enabled(v < hi).spawn(p);
-            line(p, [546.0, y, 80.0, 48.0], &format!("{} %", (v * 100.0).round()), 21.0, INK, JustifyContent::Center);
+            let (less, more) = (UiAction::Sensitivity(i, -1), UiAction::Sensitivity(i, 1));
+            let percent = format!("{} %", (v * 100.0).round());
+            if big {
+                let y = y + (slot - 100.0) * 0.5;
+                p.spawn(at(26.0, y + 2.0, 96.0, 96.0)).with_children(|p| portrait(p, 96.0, c, face));
+                line(p, [144.0, y, 330.0, 42.0], &spec.name, 28.0, darken(c, 0.3), JustifyContent::Start);
+                line(p, [484.0, y, 124.0, 42.0], &percent, 26.0, INK, JustifyContent::End);
+                btn("−", c, less, at(144.0, y + 46.0, 72.0, 54.0)).size(34.0).round().enabled(v > lo).spawn(p);
+                meter(p, [230.0, y + 60.0, 292.0, 26.0], (v - lo) / (hi - lo), c);
+                btn("+", c, more, at(536.0, y + 46.0, 72.0, 54.0)).size(34.0).round().enabled(v < hi).spawn(p);
+                continue;
+            }
+            p.spawn(at(20.0, y, 46.0, 46.0)).with_children(|p| portrait(p, 46.0, c, face));
+            line(p, [78.0, y, 176.0, 48.0], &spec.name, 23.0, darken(c, 0.3), JustifyContent::Start);
+            btn("−", c, less, at(262.0, y, 58.0, 47.0)).size(30.0).round().enabled(v > lo).spawn(p);
+            meter(p, [332.0, y + 12.0, 138.0, 24.0], (v - lo) / (hi - lo), c);
+            btn("+", c, more, at(482.0, y, 58.0, 47.0)).size(30.0).round().enabled(v < hi).spawn(p);
+            line(p, [546.0, y, 80.0, 48.0], &percent, 21.0, INK, JustifyContent::Center);
         }
     });
     back(p);

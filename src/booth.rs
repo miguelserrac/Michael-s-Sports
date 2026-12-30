@@ -86,8 +86,9 @@ impl Photos<'_> {
         let image = self.assets.add(target(size));
         self.shots.ready.insert(key.clone(), image.clone());
         let job = Job { key, spec: spec.cloned(), image: image.clone() };
-        // Los retratos se ven en cuanto se piden: pasan delante de las miniaturas.
-        if job.spec.is_some() { self.shots.queue.push_front(job) } else { self.shots.queue.push_back(job) }
+        // Los retratos se ven en cuanto se piden: pasan delante de las miniaturas, por orden.
+        let at = if job.spec.is_some() { self.shots.queue.iter().take_while(|j| j.spec.is_some()).count() } else { self.shots.queue.len() };
+        self.shots.queue.insert(at, job);
         image
     }
 }
@@ -108,7 +109,7 @@ impl Plugin for BoothPlugin {
                     photos.activity(id);
                 }
             })
-            .add_systems(Update, process);
+            .add_systems(Update, (ahead, process).chain());
         let compiling = app.world().resource::<Compiling>().clone();
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(compiling).add_systems(Render, |cache: Res<PipelineCache>, c: Res<Compiling>| {
@@ -122,6 +123,21 @@ impl Plugin for BoothPlugin {
 #[cfg(test)]
 pub fn skip_cards(world: &mut World) {
     world.resource_mut::<Shots>().queue.retain(|j| matches!(j.key, Key::Portrait(..)));
+}
+
+/// Queda algún retrato por revelar: las capturas lo esperan.
+#[cfg(test)]
+pub fn developing(world: &World) -> bool {
+    let shots = world.resource::<Shots>();
+    !shots.active.is_empty() || shots.queue.iter().any(|j| j.spec.is_some())
+}
+
+/// Las caras de los ocho asientos se encargan en cuanto se sabe quién juega: pedidas en el
+/// tutorial, las de la CPU llegaban con la pantalla ya puesta.
+fn ahead(seats: Res<crate::state::Seats>, mut photos: Photos) {
+    if seats.is_changed() {
+        seats.0.iter().for_each(|s| { photos.portrait(&s.spec); });
+    }
 }
 
 /// Fotogramas que se deja encendida cada cámara: margen para subir mallas a la GPU.

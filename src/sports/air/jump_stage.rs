@@ -38,8 +38,6 @@ const LINGER: f32 = 5.0;
 const POSE: f32 = 1.5;
 /// Dibujos de la onda de la ropa.
 const WAVE: usize = 8;
-/// Luz de la luna y del cielo en los saltos de noche.
-const MOON: (f32, f32) = (5_600.0, 1_350.0);
 const PIECES: [&str; 5] = ["mapa", "altura", "viento", "aviso", "diana"];
 const GOLD: Color = hex(0xffc93c);
 const CORAL: Color = hex(0xff7a5c);
@@ -341,10 +339,6 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         sfx(&mut kit.commands, Sfx::Cheer);
         w.crowd.cheer(1.0);
         w.gaze.wave();
-    }
-    // De noche, con luna llena: hay que ver a los demás y el suelo.
-    if w.mood.want.night > 0.9 && w.mood.want.brightness < MOON.1 {
-        (w.mood.want.lux, w.mood.want.brightness) = MOON;
     }
     draw(st, &court, &mut w, &mut q, dt);
     // Desde tan arriba, el aire tiene que estar más limpio para que se vea la isla.
