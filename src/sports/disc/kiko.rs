@@ -656,6 +656,9 @@ fn run(kit: &mut Kit, r: &mut Round, hound: &mut Hound, dt: f32) {
             });
         }
         Step::Fly => {
+            if r.t <= dt * 0.5 {
+                r.from = t.translation;
+            }
             let (when, c) = (r.chase.when, r.chase.at);
             let flat = (c - r.from).with_y(0.0);
             let way = flat.normalize_or(Vec3::NEG_Z);

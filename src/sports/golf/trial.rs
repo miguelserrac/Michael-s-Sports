@@ -126,7 +126,7 @@ fn golfers() {
         if let Some(name) = name {
             let n = taken.entry(name.into()).or_default();
             *n += 1;
-            let name = format!("{name}-{n}");
+            let name = format!("{}{name}-{n}", if id == ActivityId::DiscGolf { "d-" } else { "" });
             if wanted.contains(&name) {
                 done += 1;
                 s.snap(&name);

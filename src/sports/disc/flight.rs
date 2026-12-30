@@ -91,7 +91,8 @@ pub fn toss(turf: &impl Turf, from: Vec3, s: &Toss, wind: Vec3, basket: bool) ->
                 return out;
             }
             // En el borde de la bandeja, en el aro de arriba o demasiado fuerte: rebota.
-            if near < CHAINS.2 + 0.04 && q.y > CHAINS.0 - 0.22 && q.y < CHAINS.1 + 0.18 {
+            let chains = q.y > CHAINS.0 && q.y < CHAINS.1 && v.length() < HOLDS;
+            if near < CHAINS.2 + 0.04 && q.y > CHAINS.0 - 0.22 && q.y < CHAINS.1 + 0.18 && !chains {
                 rattled = true;
                 out.events.push((t, Event::Pole));
                 v = Vec3::new(-v.x * 0.16, v.y * 0.3 + 0.4, -v.z * 0.16);

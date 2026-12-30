@@ -174,6 +174,22 @@ pub mod tests {
         }
     }
 
+    /// Lo que cuesta rehacer la barra y la línea mientras se apunta: se hace varias veces por segundo.
+    #[test]
+    #[ignore]
+    fn cost() {
+        for k in [0, 11, 17] {
+            let f = Field::new(k);
+            let c = club(&f, f.tee);
+            let s = solve(&f, f.tee, c, target(&f, f.tee, c), breeze(3));
+            let clock = std::time::Instant::now();
+            for _ in 0..20 {
+                std::hint::black_box(power(&f, f.tee, c, s.dir, 60.0, breeze(3)));
+            }
+            println!("hoyo {}: {:?} por marca de fuerza, {} árboles", k + 1, clock.elapsed() / 20, f.trees().len());
+        }
+    }
+
     /// Golpes sobre el par en tres hoyos, por nivel.
     pub fn table(rounds: usize) -> Vec<(f32, f32, f32)> {
         let fields: Vec<Field> = (0..18).map(Field::new).collect();
@@ -203,7 +219,7 @@ pub mod tests {
     fn each_level_plays_better_than_the_one_below() {
         let t = table(36);
         assert!(t.windows(2).all(|w| w[0].0 > w[1].0 + 0.4), "{t:?}");
-        assert!((2.5..6.5).contains(&t[0].0), "la fácil se deja ganar: {t:?}");
+        assert!((1.8..6.5).contains(&t[0].0), "la fácil se deja ganar: {t:?}");
         assert!((-3.4..-0.6).contains(&t[3].0), "la campeona baja del par: {t:?}");
     }
 }

@@ -33,7 +33,7 @@ pub static SPORT: SportDef = SportDef {
             slug: "disco-perro",
             title: "Con Kiko",
             text: "Lanza el disco hacia el globo de colores y Kiko correrá a cogerlo. Más centrado, más puntos.",
-            minutes: "4-8",
+            minutes: "3-8",
             players: (1, 8),
             humans: 8,
             pace: Pace::Turns,
@@ -57,7 +57,7 @@ pub static SPORT: SportDef = SportDef {
                 },
             ],
             mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
-            solo: [350.0, 600.0, 900.0],
+            solo: [400.0, 700.0, 1000.0],
             badges: [
                 Badge { title: "Buen chico", text: "Suma 800 puntos en una partida.", test: Test::Mark(800.0) },
                 Badge { title: "Diez de diez", text: "Kiko coge los diez discos.", test: Test::Stat("catches", 10.0) },

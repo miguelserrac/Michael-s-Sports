@@ -20,8 +20,8 @@ const LOW: f32 = 0.40;
 const JUMP: f32 = 1.95;
 const HIGH: (f32, f32) = (2.7, 3.9);
 /// Lo que corre, y lo que tarda en reaccionar.
-const RUN: f32 = 11.5;
-const WAKE: f32 = 0.22;
+const RUN: f32 = 13.2;
+const WAKE: f32 = 0.12;
 /// Donde espera, junto a quien lanza.
 pub const HOME: Vec3 = Vec3::new(1.7, 0.0, -1.1);
 pub const BALLOON: f32 = 0.42;
@@ -52,7 +52,7 @@ impl Stage {
         let r = |j: usize| dice(k * 16 + j);
         let on = k as f32 / (n - 1).max(1) as f32;
         // Se van alejando, con alguna corta de respiro.
-        let far = 13.0 + 21.0 * on.sqrt() * (0.72 + 0.28 * r(0)) - if k % 4 == 3 { 6.0 } else { 0.0 };
+        let far = 15.0 + 19.0 * on.sqrt() * (0.72 + 0.28 * r(0)) - if k % 4 == 3 { 6.0 } else { 0.0 };
         let side = (r(1) * 2.0 - 1.0) * (1.5 + 6.5 * on);
         let spot = Vec3::new(side, 0.0, -far);
         let gold = k + 1 == n;
@@ -122,7 +122,7 @@ pub fn chase(t: &Trace, target: impl Fn(f32) -> Vec3, floor: impl Fn(Vec2) -> f3
     let points: Vec<(f32, Vec3, f32)> = (0..=steps).map(|k| k as f32 * 0.02).map(|s| { let p = t.at(s); (s, p, p.y - floor(p.xz())) }).collect();
     let off = |s: f32, p: Vec3| p.xz().distance(target(s).xz());
     // Alto y justo encima del centro: a eso no se resiste.
-    let high = points.iter().filter(|(s, p, h)| (HIGH.0..HIGH.1).contains(h) && off(*s, *p) < ZONES[0].0 && reaches(*p, s - 0.25));
+    let high = points.iter().filter(|(s, p, h)| (HIGH.0..HIGH.1).contains(h) && off(*s, *p) < ZONES[0].0 && reaches(*p, s - 0.15));
     if let Some((s, p, _)) = high.min_by(|a, b| off(a.0, a.1).total_cmp(&off(b.0, b.1))) {
         return Chase { when: *s, at: *p, how: Grab::Super };
     }
@@ -172,7 +172,7 @@ impl Card {
 /// Lo que se aparta de lo que quería una CPU: grados, parte de la fuerza e inclinación.
 pub fn slack(skill: f32) -> (f32, f32, f32) {
     let k = (1.0 - skill).max(0.0);
-    (1.0 + 13.0 * k, 0.025 + 0.24 * k, 0.05 + 0.6 * k)
+    (1.7 + 12.3 * k, 0.045 + 0.22 * k, 0.08 + 0.57 * k)
 }
 
 #[cfg(test)]

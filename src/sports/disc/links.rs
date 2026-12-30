@@ -27,7 +27,7 @@ const PUTT: f32 = 24.0;
 /// Se ve más grande de lo que es.
 pub const SHOWN: f32 = 1.5;
 /// Media altura de las cadenas.
-const HEART: f32 = (CHAINS.0 + CHAINS.1) / 2.0 + 0.05;
+const HEART: f32 = 1.08;
 
 fn toss(f: &Field, p: Vec3, s: &Shot) -> Toss {
     // La subida la pone el terreno: se tira hacia lo que se ve en esa dirección.
