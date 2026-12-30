@@ -421,10 +421,10 @@ pub fn poster_cuts(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
 pub fn poster_onslaught(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     backdrop(kit, kids, hex(0xe58f6a));
     super::course::poster_set(kit, kids);
-    frozen(kit, 0, put(0.55, 0.0, 0.9, PI - 0.55, 1.0), Some((Action::Cut(6), 0.30)), None, PLAYER_COLORS[0], kids);
-    for (k, (x, z, yaw)) in [(-0.45f32, -0.75f32, 0.25f32), (-1.35, -1.5, 0.45), (0.75, -2.1, -0.1)].into_iter().enumerate() {
+    frozen(kit, 0, put(1.42, 0.0, 0.9, PI - 0.55, 1.0), Some((Action::Cut(6), 0.30)), None, PLAYER_COLORS[0], kids);
+    for (k, (x, z, yaw)) in [(-0.40f32, -0.70f32, 0.35f32), (-1.85, -1.6, 0.50), (-0.05, -2.3, 0.20)].into_iter().enumerate() {
         let e = super::course::villain(kit, [super::onslaught::Kind::Guard, super::onslaught::Kind::Brute, super::onslaught::Kind::Swift][k], put(x, 0.0, z, yaw, 1.0), k as u32);
         kids.push(e);
     }
-    (Vec3::new(1.55, 1.75, 3.1), Vec3::new(-0.15, 1.10, 0.0), 0.62, hex(0xffc9a0))
+    (Vec3::new(1.55, 1.75, 3.1), Vec3::new(0.35, 1.10, 0.0), 0.62, hex(0xffc9a0))
 }
