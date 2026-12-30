@@ -552,7 +552,7 @@ impl Stage {
                     Kind::Bumper => {
                         self.bumped |= run.world.solids[i].at.y > -0.05;
                         sfx_with(&mut h.kit.commands, Sfx::Bonk, (k.speed / 5.0).clamp(0.2, 1.0), 1.1);
-                        fx::burst(&mut h.kit, k.at + o, hex(0xffe2a8), 6, 0.05, 1.4);
+                        fx::burst(&mut h.kit, k.at + o, hex(0xffd98a), 6, 0.03, 1.4);
                     }
                     _ => {}
                 },
@@ -568,7 +568,7 @@ impl Stage {
             sfx_with(&mut h.kit.commands, Sfx::Pins(size), (0.35 + wood * 0.09).min(1.1), if many { 0.85 } else { 1.0 });
             h.rig.shake = h.rig.shake.max((wood * 0.006).min(if many { 0.09 } else { 0.05 }));
             if at != Vec3::ZERO {
-                fx::burst(&mut h.kit, at + o, hex(0xfff6e4), if many { 9 } else { 6 }, 0.05, 1.6);
+                fx::burst(&mut h.kit, at + o, hex(0xffe9b8), if many { 9 } else { 6 }, 0.028, 1.6);
                 if many { sfx_with(&mut h.kit.commands, Sfx::Quake, 0.35, 1.0) }
             }
         }
@@ -687,11 +687,11 @@ impl Stage {
         let o = self.origin();
         let many = self.lanes[self.on].pins.len() > 20;
         let stop = if many { -LANE + 5.0 } else { -LANE + 2.75 };
-        let z = (ball.z + 3.3 + vel.z * 0.05).max(stop);
         let k = ((ball.z + LANE) / LANE).clamp(0.0, 1.0);
+        let z = (ball.z + 3.3 + 1.2 * k + vel.z * 0.05).max(stop);
         let high = if many { 1.75 } else { 1.0 };
         h.rig.speed = 5.0;
-        h.rig.aim(Vec3::new(o.x + (ball.x - o.x) * 0.5 * k + 0.30 + 0.45 * k, LIFT + high + (2.45 - high) * k, z), Vec3::new(o.x + (ball.x - o.x) * 0.35 * k, LIFT + 0.22 + 0.2 * k, -LANE - 0.5), if many { 0.66 } else { 0.56 });
+        h.rig.aim(Vec3::new(o.x + (ball.x - o.x) * 0.5 * k + 0.30 + 0.45 * k, LIFT + high + (2.45 - high) * k, z), Vec3::new(o.x + (ball.x - o.x) * 0.35 * k, LIFT + 0.22, (ball.z - 6.0).max(-LANE - 0.5)), if many { 0.66 } else { 0.56 + 0.14 * k });
     }
 
     /// Vuelve a pasar la última jugada, desde el lado de los bolos.
