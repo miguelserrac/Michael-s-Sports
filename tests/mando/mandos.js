@@ -158,6 +158,12 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
   const pulsos = de("motion").flatMap(o => o.s), tiempo = pulsos.length && pulsos[pulsos.length - 1][0] - pulsos[0][0];
   exige(pulsos.length && pulsos.length <= tiempo / .4 + 2, `fuera del mando, solo un pulso (${pulsos.length} muestras en ${tiempo.toFixed(1)} s)`);
 
+  // Girar la pantalla con la bola cogida no la suelta.
+  await mando("bowl", { grip: "Coger la bola" });
+  { const [x, y] = await caja(".zona"); await dedo("touchStart", [x, y]); await p.setViewportSize({ width: 640, height: 360 }); await pausa(200);
+    exige(de("grip").length === 1 && await p.evaluate(() => agarrado), "si la pantalla gira a medio gesto, la bola sigue en la mano");
+    await dedo("touchEnd"); await pausa(60); exige(!de("grip").pop().on, "y se suelta al levantar el dedo"); await p.setViewportSize({ width: 360, height: 640 }); }
+
   // El dedo que se escurre mientras el brazo lanza no es un trazo.
   const quieto = (r = 0) => p.evaluate(r => { clearInterval(window.r0); window.r0 = setInterval(() => { dispatchEvent(new DeviceOrientationEvent("deviceorientation", { alpha: 0, beta: 0, gamma: 0 })); dispatchEvent(new DeviceMotionEvent("devicemotion", { rotationRate: { alpha: r, beta: 0, gamma: 0 }, acceleration: { x: 0, y: 0, z: 0 }, accelerationIncludingGravity: { x: 0, y: 0, z: -9.81 }, interval: 16 })) }, 16) }, r);
   await quieto(); await mando("bowl", { grip: "Coger la bola" });
