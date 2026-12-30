@@ -3,7 +3,7 @@
 //! con `Stage::invite`, llama a `Stage::run` en cada fotograma y atiende a los `Event`.
 //!
 //! ```ignore
-//! let mut stage = Stage::new(&mut kit, &session, Setup { lanes: vec![Rig { x: 0.0, world, light: false }], feel: Feel::CLASSIC, machine: true });
+//! let mut stage = Stage::new(&mut kit, &session, Setup { lanes: vec![Rig { x: 0.0, world, light: false }], feel: Feel::CLASSIC, table: true, half: lane::HALF });
 //! stage.invite(&mut hall.court, 0, 0);
 //! match stage.run(&mut hall, "Tira al bolsillo") {
 //!     Some(Event::Thrown(launch)) => …,            // velocidad y efecto
@@ -217,6 +217,8 @@ pub struct Stage {
     crash: f32,
     last: Option<Outcome>,
     spots: Vec<Vec3>,
+    /// A qué lado queda el retorno de bolas.
+    rack: f32,
     five: Option<(usize, usize)>,
     t: f32,
 }
@@ -238,9 +240,13 @@ impl Stage {
         for r in setup.lanes {
             lanes.push(Run::lay(kit, root, r, setup.table, setup.half));
         }
-        let big = lanes[0].world.size.0 / super::physics::BALL;
+        // Con una sola pista en medio, el retorno va a la derecha.
+        let rack = if lanes.len() == 1 { 1.68 } else { 0.0 };
+        if rack > 0.0 {
+            kids.push(alley::rack(kit, rack));
+        }
         let balls: Vec<Entity> = (0..n).map(|i| {
-            let e = gear::spawn(kit, Piece::BowlingBall, Look::plain(PLAYER_COLORS[i]), Transform::from_translation(alley::slot(i) + Vec3::Y * LIFT).with_scale(Vec3::splat(big)));
+            let e = gear::spawn(kit, Piece::BowlingBall, Look::plain(PLAYER_COLORS[i]), Transform::from_translation(alley::slot(i) + Vec3::new(rack, LIFT, 0.0)));
             kit.commands.entity(e).insert((Prop, Recorded, Visibility::Inherited));
             e
         }).collect();
@@ -254,7 +260,7 @@ impl Stage {
         kit.adopt(root, &kids);
         Self {
             lanes, on: 0, feel: setup.feel, root, step: Step::Idle, player: 0, shift: 0.0, held: None, balls, back: vec![Some(0.0); n], pending: None, warned: false, pulled: 0.0, plan: None, wait: 0.0,
-            thrown: throw::pocket(false), before: 0, bumped: false, spied: false, spy: None, crash: 0.0, last: None, spots, five: None, t: 0.0,
+            thrown: throw::pocket(false), before: 0, bumped: false, spied: false, spy: None, crash: 0.0, last: None, spots, rack, five: None, t: 0.0,
         }
     }
 
@@ -382,7 +388,7 @@ impl Stage {
     /// Lo que hace la persona: moverse a los lados, balancear y soltar.
     fn listen(&mut self, h: &mut Hall, tip: &str, moves: &[(usize, Act)], t: f32, dt: f32) -> Option<Swing> {
         let me = self.player;
-        let c = h.court.control(me).clone();
+        let c = *h.court.control(me);
         let mut out = None;
         for (_, act) in moves.iter().filter(|m| m.0 == me) {
             match act {
@@ -790,13 +796,14 @@ impl Stage {
                 (None, Some(s)) if s > -0.5 => {
                     // Asoma por la boca del retorno y rueda hasta su sitio.
                     let k = ((s + 0.5) / 0.9).clamp(0.0, 1.0);
-                    let to = alley::slot(i) + Vec3::Y * LIFT;
+                    let to = alley::slot(i) + Vec3::new(self.rack, LIFT, 0.0);
                     let z = 1.2 + (to.z - 1.2) * (1.0 - (1.0 - k) * (1.0 - k));
                     (Vec3::new(to.x, to.y, z), Quat::from_rotation_x(z / 0.108))
                 }
                 _ => (Vec3::new(0.0, -6.0, 0.0), Quat::IDENTITY),
             };
-            let scale = t.scale;
+            // En el retorno, hasta la gorda se queda en su hueco.
+            let scale = Vec3::splat(if live.is_some() { self.lanes[self.on].world.size.0 / super::physics::BALL } else { 1.0 });
             t.set_if_neq(Transform { translation: at, rotation: turn, scale });
         }
     }

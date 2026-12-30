@@ -76,12 +76,17 @@ fn build(kit: &mut Kit, stage: &Stage, c: Course) -> Vec<Entity> {
     let toy = kit.mats.toy.clone();
     let mut out = vec![kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy), Transform::from_xyz(0.0, LIFT, 0.0))).id()];
     if let Some((half, z)) = alley::wet(c) {
-        let e = crate::decor::water(kit, 0.0, half, 0.35);
+        let e = alley::pond(kit, half);
         kit.commands.entity(e).insert(Transform::from_xyz(0.0, LIFT - 0.14, z));
         out.push(e);
     }
     kit.adopt(stage.root(), &out);
     out
+}
+
+/// El camino largo de la última pista, por debajo del piso de arriba.
+fn tunnel(at: Vec3) -> bool {
+    Course::Floors.by_the_back(at)
 }
 
 /// Vuelo de presentación: de los bolos a la línea de tiro.
@@ -185,6 +190,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>, mut sk
     }
     let c = b.course();
     stage.relay(&mut h.kit, c.world());
+    stage.spy = (c == Course::Floors).then_some(tunnel as fn(Vec3) -> bool);
     b.scenery = build(&mut h.kit, &stage, c);
     h.court.game.turn = None;
     h.court.hud.turn = None;
@@ -228,12 +234,12 @@ fn score(h: &mut Hall, b: &mut Tricks, me: usize, c: Course, r: Outcome) {
     h.court.stat(me, "pins", r.down as f32);
     let (strike, spare) = (r.before == 10 && r.left == 0, r.before < 10 && r.left == 0);
     if strike {
-        fx::shout(&mut h.kit.commands, "¡Pleno! 20 puntos", hex(0xffb800), 1.4);
+        fx::shout(&mut h.kit.commands, "¡Pleno! 20 puntos", hex(0xffb800), 0.8);
         if c == Course::Floors {
             h.court.best(me, "last_strike", 1.0);
         }
     } else if spare {
-        fx::shout(&mut h.kit.commands, "¡Limpia! 15 puntos", hex(0x2fb5b0), 1.2);
+        fx::shout(&mut h.kit.commands, "¡Limpia! 15 puntos", hex(0x2fb5b0), 0.8);
     }
     if r.spied && r.down >= 5 {
         h.court.best(me, "back_door", 1.0);

@@ -226,6 +226,9 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
         g
     });
     let (toy, pin) = (kit.mats.toy.clone(), light_pin(kit));
+    let center = rack(kit, 0.0);
+    kit.commands.entity(center).insert(Fixture::Lanes);
+    kids.push(center);
     for k in 0..8 {
         let x = (k as f32 - 3.5) * PITCH;
         let lane = kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(toy.clone()), xyz(x, LIFT, 0.0), Visibility::Inherited)).id();
@@ -347,7 +350,6 @@ fn through(c: Color) -> Color {
 
 /// Lo de la zona de tiro: retorno de bolas, sofás, mesas, estantería y plantas.
 fn furniture(g: &mut Geo) {
-    g.append(&ball_return(), Transform::IDENTITY);
     for x in [-PITCH * 2.0, PITCH * 2.0] {
         g.append(&ball_return(), xyz(x, 0.0, 0.0));
         for k in 0..5 {
@@ -388,6 +390,13 @@ fn furniture(g: &mut Geo) {
 /// Sitio de cada bola en el retorno.
 pub fn slot(k: usize) -> Vec3 {
     v(0.0, 0.66, 1.62 + (k % 8) as f32 * 0.225)
+}
+
+/// Un retorno suelto: en la pista grande va a un lado para no taparla.
+pub fn rack(kit: &mut Kit, x: f32) -> Entity {
+    let mesh = kit.cached("retorno de bolas", ball_return);
+    let toy = kit.mats.toy.clone();
+    kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy), xyz(x, LIFT, 0.0), Visibility::Inherited)).id()
 }
 
 /// Retorno de bolas: la boca por la que salen y el carril en el que esperan.
@@ -593,7 +602,16 @@ pub fn course(c: Course) -> Geo {
     let solids = c.solids();
     let wide = solids.iter().filter(|s| s.kind == Kind::Wall).filter_map(|s| if let Shape::Box(h) = s.shape { Some(s.at.x.abs() + h.x) } else { None }).fold(1.3f32, f32::max);
     for s in solids.iter().filter(|s| s.motion == default() && s.kind != Kind::Pit) {
-        solid(&mut g, s);
+        // La física empieza un poco antes de la falta; lo que se ve, en ella.
+        let mut s = *s;
+        if let Shape::Box(h) = &mut s.shape {
+            let over = s.at.z + h.z;
+            if over > 0.0 && s.rot == Quat::IDENTITY {
+                h.z -= over / 2.0;
+                s.at.z -= over / 2.0;
+            }
+        }
+        solid(&mut g, &s);
     }
     g.tex(Tex::Plain);
     slab(&mut g, v(-wide, -0.05, 0.03), v(wide, 0.003, -0.03), hex(0x2f2a2c));
@@ -637,6 +655,15 @@ pub fn wet(c: Course) -> Option<(Vec2, f32)> {
     }
 }
 
+/// Lámina de agua turquesa, más viva que la orilla del mar.
+pub fn pond(kit: &mut Kit, half: Vec2) -> Entity {
+    let mut g = Geo::new();
+    g.tex(Tex::Water).surface(24, 48, false, |a, b| v((a * 2.0 - 1.0) * half.x, 0.0, (1.0 - 2.0 * b) * half.y), |_, _| Color::WHITE);
+    g.weigh(|_, _| Vec4::new(0.42, 0.0, 0.0, 1.0));
+    let m = kit.mats.sea.clone();
+    kit.geo(g, &m, Transform::IDENTITY)
+}
+
 /// Dibuja una pieza de la física.
 pub fn solid(g: &mut Geo, s: &Solid) {
     match (s.shape, s.kind) {
@@ -665,7 +692,7 @@ pub fn solid(g: &mut Geo, s: &Solid) {
         (Shape::Box(h), k) => {
             let (tex, c) = match k {
                 Kind::Lane | Kind::Dry => (Tex::Varnish, MAPLE),
-                Kind::Gutter => (Tex::Concrete, hex(0x5b6470)),
+                Kind::Gutter => (Tex::Concrete, hex(0x93a3b5)),
                 _ => (Tex::Wood, PEARL),
             };
             g.tex(tex).block_q(s.at, s.rot, h, c);
