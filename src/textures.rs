@@ -244,23 +244,23 @@ fn texel(t: Tex, uv: Vec2) -> (Vec3, f32) {
         }
         Tex::Grass => {
             let tone = fbm(uv, 5, 4, 11);
-            let (mut c, mut h) = (rgb(0x3f8a2c).lerp(rgb(0x6fb43a), step(0.25, 0.75, tone)) * 0.86, 0.25);
-            // Tres pasadas de briznas sueltas, cada una con su tono e inclinación.
-            for layer in 0..3 {
-                let n = 34;
+            let (mut c, mut h) = (rgb(0x438f2d).lerp(rgb(0x6cb039), step(0.25, 0.75, tone)) * 0.90, 0.25);
+            // Cuatro pasadas de briznas finas, casi todas hacia el mismo lado y acabadas en punta.
+            for layer in 0..4 {
+                let n = 40;
                 let p = uv * n as f32 + Vec2::splat(layer as f32 * 0.37);
                 let (x, y) = (p.x.floor() as i32, p.y.floor() as i32);
-                for j in -1..=1 {
+                for j in -2..=1 {
                     for i in -1..=1 {
                         let k = |s: u32| hash((x + i).rem_euclid(n), (y + j).rem_euclid(n), s + layer * 9);
                         let root = Vec2::new((x + i) as f32 + k(200), (y + j) as f32 + k(201));
-                        let lean = Vec2::from_angle((k(202) - 0.5) * 2.2 + TAU * 0.25) * (0.7 + 0.5 * k(203));
+                        let lean = Vec2::from_angle((k(202) - 0.5) * 1.3 + TAU * 0.25) * (0.8 + 0.4 * k(203));
                         let t = ((p - root).dot(lean) / lean.length_squared()).clamp(0.0, 1.0);
-                        let d = (p - root - lean * t).length() - 0.12 * (1.0 - t);
-                        let on = step(0.03, -0.03, d);
-                        let blade = rgb(0x4d9a30).lerp(rgb(0xa6d94c), 0.35 * k(204) + 0.45 * t + 0.2 * tone);
+                        let d = (p - root - lean * t).length() - 0.085 * (1.0 - 0.8 * t);
+                        let on = step(0.04, -0.03, d);
+                        let blade = rgb(0x4b972f).lerp(rgb(0x92cb47), 0.35 * k(204) + 0.40 * t + 0.2 * tone);
                         c = c.lerp(blade, on);
-                        h += (0.35 + 0.5 * t - h) * on;
+                        h += (0.35 + 0.35 * t - h) * on;
                     }
                 }
             }
@@ -622,6 +622,27 @@ fn with_mips(level0: Vec<u8>, side: usize) -> Vec<u8> {
     out
 }
 
+/// En el agua, el verde y el azul llevan lo que se inclinan los rizos en cada eje (0,5 es llano):
+/// así de lejos se calman solos y el brillo no saca cuadritos.
+fn lean(px: &mut [u8]) {
+    let ripple = |i: usize| {
+        let uv = Vec2::new((i % SIDE) as f32, (i / SIDE) as f32) / SIDE as f32;
+        let bend = Vec2::new(fbm(uv, 4, 3, 131) - 0.5, fbm(uv, 4, 3, 181) - 0.5) * 0.12;
+        0.2 * cells(uv + bend, 6, 132).0.powi(2) + 0.6 * fbm(uv + bend, 6, 3, 133)
+    };
+    let h: Vec<f32> = (0..SIDE * SIDE).map(ripple).collect();
+    let at = |x: usize, y: usize| h[y % SIDE * SIDE + x % SIDE];
+    for (i, p) in px.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % SIDE + SIDE, i / SIDE + SIDE);
+        for (c, d) in [(1, at(x + 1, y) - at(x - 1, y)), (2, at(x, y + 1) - at(x, y - 1))] {
+            p[c] = ((0.5 + d * SIDE as f32 / 2.0 / RIPPLE).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        }
+    }
+}
+
+/// Inclinación a la que se queda sin sitio el color; la conoce también `surface.wgsl`.
+const RIPPLE: f32 = 24.0;
+
 /// Lecturas por muestra en lo que se ve muy tumbado, como el suelo.
 fn stretch() -> u16 {
     #[cfg(test)]
@@ -666,6 +687,7 @@ pub fn atlas() -> Image {
                             let (c, h) = texel(t, uv);
                             px.extend(c.extend(h).to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
                         }
+                        if t == Tex::Water { lean(&mut px); }
                         with_mips(px, SIDE)
                     })
                 })

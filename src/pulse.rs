@@ -389,28 +389,35 @@ fn note(time: Res<Time<Real>>, picture: Res<Picture>, settings: Res<Settings>, s
 #[derive(Component)]
 struct Sign;
 
+/// Su letra: va dentro, para que respete los márgenes.
+#[derive(Component)]
+struct Reading;
+
 /// F3: un rótulo pequeño con los fotogramas por segundo, la calidad y la resolución.
-fn sign(keys: Res<ButtonInput<KeyCode>>, picture: Res<Picture>, settings: Res<Settings>, window: Single<&Window>, mut pulse: ResMut<Pulse>, mut text: Query<(Entity, &mut Text), With<Sign>>, mut commands: Commands) {
+fn sign(keys: Res<ButtonInput<KeyCode>>, picture: Res<Picture>, settings: Res<Settings>, window: Single<&Window>, screen: Res<State<Screen>>, mut pulse: ResMut<Pulse>, mut plate: Query<(Entity, &mut Node), With<Sign>>, mut text: Query<&mut Text, With<Reading>>, mut commands: Commands) {
     let pulse = pulse.bypass_change_detection();
     if keys.just_pressed(KeyCode::F3) {
         pulse.sign = !pulse.sign;
-        for (e, _) in &text {
+        for (e, _) in &plate {
             commands.entity(e).despawn();
         }
         if pulse.sign {
             commands.spawn((
                 Sign,
-                Text::default(),
-                font(20.0),
-                TextColor(Color::WHITE),
-                Node { position_type: PositionType::Absolute, left: px(8.0), bottom: px(6.0), padding: UiRect::axes(px(12.0), px(4.0)), border_radius: BorderRadius::MAX, ..default() },
+                Node { position_type: PositionType::Absolute, left: px(8.0), padding: UiRect::axes(px(10.0), px(1.0)), border_radius: BorderRadius::MAX, ..default() },
                 BackgroundColor(alpha(NIGHT, 0.72)),
                 GlobalZIndex(1000),
+                children![(Reading, Text::default(), font(17.0), TextColor(Color::WHITE))],
             ));
         }
         return;
     }
-    for (_, mut t) in &mut text {
+    // Entre el panel y «Volver» en los menús, y por encima de las tarjetas de la partida.
+    let bottom = px(if *screen.get() == Screen::Match { 98.0 } else { 83.0 });
+    for (_, mut node) in &mut plate {
+        if node.bottom != bottom { node.bottom = bottom; }
+    }
+    for mut t in &mut text {
         let inner = picture.inner(window.physical_size());
         let line = format!("{:.0} FPS · {}{} · {}×{}", pulse.fps, picture.quality.label(), if settings.quality == Choice::Auto { " automática" } else { "" }, inner.x, inner.y);
         if t.0 != line {

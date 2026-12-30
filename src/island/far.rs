@@ -26,7 +26,7 @@ const BLOCK: f32 = 10.0;
 /// Versiones de lejos: a cuántos metros de su borde entran y lo gruesas que son.
 const STEPS: [(f32, f32); 4] = [(14.0, 0.05), (38.0, 0.11), (95.0, 0.24), (300.0, 0.75)];
 /// Las de los jugadores y lo que llevan encima, que a ellos se los mira más.
-const PLAYER: [(f32, f32); 3] = [(9.0, 0.035), (22.0, 0.07), (50.0, 0.14)];
+const PLAYER: [(f32, f32); 3] = [(10.0, 0.03), (24.0, 0.07), (50.0, 0.14)];
 /// Con tres o cuatro vistas cada una es la mitad de alta: todo entra antes.
 const SPLIT: f32 = 0.6;
 /// Grosor de la malla que da la sombra de cerca: menos que lo que mide un punto de sombra.
@@ -103,12 +103,21 @@ struct Blend {
     first: usize,
 }
 
+/// En qué se fija quien mira: en una sombra, solo en el bulto; en alguien, también en los colores,
+/// para que las franjas de la ropa no se emborronen.
+#[derive(Clone, Copy, PartialEq)]
+enum Eye {
+    Shadow,
+    Thing,
+    Player,
+}
+
 /// Junta los vértices que caen en la misma casilla de `cell` metros y miran hacia el mismo lado, y
 /// tira los triángulos que se quedan en nada. Lo largo y fino (cables, barandillas) desaparecería,
-/// así que se queda como estaba. En una sombra (`gloom`) da igual hacia dónde miren.
-fn coarse(m: &Raw, cell: f32, gloom: bool) -> Mesh {
+/// así que se queda como estaba. En una sombra da igual hacia dónde miren.
+fn coarse(m: &Raw, cell: f32, eye: Eye) -> Mesh {
     let place = |i: u32| (Vec3::from(m.pos[i as usize]) / cell).floor().as_ivec3();
-    let mut ids: HashMap<(IVec3, IVec3, i32), u32> = default();
+    let mut ids: HashMap<(IVec3, IVec3, i32, IVec3), u32> = default();
     let mut sums: Vec<Blend> = vec![];
     let add = |sums: &mut Vec<Blend>, k: Option<u32>, i: u32| {
         let k = k.unwrap_or_else(|| { sums.push(Blend { first: i as usize, ..default() }); sums.len() as u32 - 1 });
@@ -118,7 +127,13 @@ fn coarse(m: &Raw, cell: f32, gloom: bool) -> Mesh {
     };
     let of: Vec<u32> = (0..m.pos.len() as u32)
         .map(|i| {
-            let key = if gloom { (place(i), IVec3::ZERO, 0) } else { (place(i), (Vec3::from(m.nor[i as usize]) * 1.4).round().as_ivec3(), m.grain[i as usize][1].round() as i32) };
+            let facing = || (Vec3::from(m.nor[i as usize]) * 1.4).round().as_ivec3();
+            let hue = || (Vec4::from(m.col[i as usize]).truncate().max(Vec3::ZERO).powf(0.5) * 4.0).round().as_ivec3();
+            let key = match eye {
+                Eye::Shadow => (place(i), IVec3::ZERO, 0, IVec3::ZERO),
+                Eye::Thing => (place(i), facing(), m.grain[i as usize][1].round() as i32, IVec3::ZERO),
+                Eye::Player => (place(i), facing(), m.grain[i as usize][1].round() as i32, hue()),
+            };
             let k = add(&mut sums, ids.get(&key).copied(), i);
             ids.insert(key, k);
             k
@@ -173,12 +188,13 @@ fn range(from: f32, to: f32) -> VisibilityRange {
 
 /// Versiones de lejos de una malla estirada `scale` veces, con los metros de su borde desde los que
 /// valen. Solo las que ahorran de verdad.
-fn versions(m: &Raw, scale: f32, steps: &[(f32, f32)]) -> Vec<(f32, Mesh)> {
+fn versions(m: &Raw, scale: f32, eye: Eye) -> Vec<(f32, Mesh)> {
+    let steps: &[_] = if eye == Eye::Player { &PLAYER } else { &STEPS };
     let (mut faces, r) = (m.idx.len() / 3, reach(m) * scale);
     let mut out = vec![];
     if faces < HEAVY { return out }
     for (from, cell) in steps.iter().copied().filter(|s| (r * 0.004..r * 0.5).contains(&s.1)) {
-        let far = coarse(m, cell / scale, false);
+        let far = coarse(m, cell / scale, eye);
         let n = far.indices().map_or(0, |i| i.len() / 3);
         if n * 3 < faces * 2 {
             faces = n;
@@ -191,7 +207,7 @@ fn versions(m: &Raw, scale: f32, steps: &[(f32, f32)]) -> Vec<(f32, Mesh)> {
 /// La malla de su sombra de cerca, si ahorra al menos la mitad.
 fn shadow(m: &Raw, scale: f32) -> Option<Mesh> {
     if m.idx.len() / 3 < HEAVY { return None }
-    Some(coarse(m, GLOOM / scale, true)).filter(|g| g.indices().is_some_and(|i| i.len() * 2 < m.idx.len()))
+    Some(coarse(m, GLOOM / scale, Eye::Shadow)).filter(|g| g.indices().is_some_and(|i| i.len() * 2 < m.idx.len()))
 }
 
 /// Parte una malla ancha en manzanas de `size` metros, sin romper ninguna pieza: así se descarta lo
@@ -307,7 +323,7 @@ pub(super) fn thin_out(mut commands: Commands, mats: Res<Mats>, mut meshes: ResM
     let made = share(list.len(), |k| {
         let (id, users) = &list[k];
         let big = users.iter().map(|u| u.1).fold(1e-3, f32::max);
-        meshes.get(*id).and_then(raw).filter(|_| !users.is_empty()).map(|m| (reach(&m), versions(&m, big, &STEPS), shadow(&m, big)))
+        meshes.get(*id).and_then(raw).filter(|_| !users.is_empty()).map(|m| (reach(&m), versions(&m, big, Eye::Thing), shadow(&m, big)))
     });
     for ((_, users), made) in list.iter().zip(made) {
         let Some((r, far, gloom)) = made else { continue };
@@ -377,7 +393,7 @@ pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, views: Res<Views>
     let made = share(new.len(), |k| {
         let ((id, player), scale) = new[k];
         let m = meshes.get(id).and_then(raw)?;
-        Some((reach(&m) * scale, shadow(&m, scale), versions(&m, scale, if player { &PLAYER } else { &STEPS })))
+        Some((reach(&m) * scale, shadow(&m, scale), versions(&m, scale, if player { Eye::Player } else { Eye::Thing })))
     });
     for ((key, _), made) in new.into_iter().zip(made) {
         let (r, gloom, far) = made.unwrap_or_default();
@@ -412,7 +428,7 @@ mod tests {
         let m = g.build();
         let full = raw(&m).unwrap();
         for (_, cell) in STEPS.into_iter().skip(2) {
-            let far = coarse(&full, cell, false);
+            let far = coarse(&full, cell, Eye::Thing);
             let far = raw(&far).unwrap();
             assert!(far.idx.len() * 2 < full.idx.len(), "{} de {}", far.idx.len(), full.idx.len());
             assert!((reach(&far) - reach(&full)).abs() < cell, "{} y {}", reach(&far), reach(&full));
@@ -421,7 +437,7 @@ mod tests {
             assert!(far.idx.iter().all(|i| (*i as usize) < far.pos.len()));
         }
         // Una versión de cada, cada vez más ligera y desde más lejos.
-        let all = versions(&full, 1.0, &STEPS);
+        let all = versions(&full, 1.0, Eye::Thing);
         assert!(!all.is_empty() && all.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1.count_vertices() > w[1].1.count_vertices()));
     }
 
@@ -431,14 +447,14 @@ mod tests {
         for spec in crate::avatar::spec::presets().iter().take(4) {
             let m = crate::avatar::body::sew(spec).build();
             let full = raw(&m).unwrap();
-            let gloom = coarse(&full, GLOOM, true);
+            let gloom = coarse(&full, GLOOM, Eye::Shadow);
             let g = raw(&gloom).unwrap();
             assert!(g.idx.len() * 2 < full.idx.len(), "{} de {}", g.idx.len() / 3, full.idx.len() / 3);
             assert!((reach(&g) - reach(&full)).abs() < GLOOM);
             let bends = |g: &Raw| g.pull.is_some_and(|(b, w)| b.len() == g.pos.len() && w.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-2));
             assert!(bends(&g));
             // Y de lejos, también él.
-            let far = versions(&full, 1.0, &PLAYER);
+            let far = versions(&full, 1.0, Eye::Player);
             assert!(far.len() > 1 && far.iter().all(|(_, m)| bends(&raw(m).unwrap())), "{}", far.len());
         }
     }

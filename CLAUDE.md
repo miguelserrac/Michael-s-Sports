@@ -110,13 +110,15 @@ Las trazas van en `tests/traces/*.json` y se vuelven tests solas (`motion/trials
 - `Geo::tex(Tex::…)` elige la textura de lo que se añada después. En terreno y mar, el color de vértice son pesos de mezcla.
 - Toda `Camera3d` lleva su `Tonemapping` explícito.
 - Lo elegido en Opciones es `Settings::quality` (`Choice`); lo que se dibuja, `pulse::Picture`. Con el 3D reducido o la pantalla dividida, cada vista va a su imagen y la interfaz se pinta encima a resolución completa (`play/views.rs`).
-- `island/far.rs` simplifica solo las mallas pesadas de cada `venue` cuando se ven de lejos.
+- `island/far.rs` simplifica solo las mallas pesadas cuando se ven de lejos: las de cada `venue` y las de la partida, jugadores y equipo incluidos (con tres o cuatro vistas, antes). Lo brillante (`mats.gold`) no pasa por ahí: hazlo ligero al crearlo.
 - `surface.wgsl` compila una versión por `Kind`: lo de un tipo va en su `#ifdef`, y las lecturas de textura, solo donde se vean. Para medir: `ONLY=isla-coste` (ver `shots.rs::cost`).
 - **Nada de mallas ni materiales nuevos en cada golpe**: `kit.cached`, `kit.cached_kind` o `kit.material`. Una sola luz con sombras: el sol.
 - **Sombras baratas**: lo que se repite mucho o tiene mucho detalle lleva `NotShadowCaster` y, aparte, una malla sencilla con el material `mats.shade`, que solo da sombra. `island/far.rs` se lo pone solo a los jugadores y a lo que tiene muchos polígonos. Que la sombra se vea hay que mirarlo en una captura.
 - `Kit` tiene `ResMut<Assets<Image>>`: no pidas ese recurso en el mismo sistema.
 - **Un panel abierto se retoca, no se rehace** (`ui/morph.rs`). Tocar un recurso cada fotograma sin cambiarlo redibuja toda la interfaz: compara antes de escribir.
 - Con una ventana abierta en partida `Time<Virtual>` se para: esa es la pausa. La interfaz y el sonido usan `Time<Real>`.
+- Las piezas de `Geo` llevan menos lados cuanto más finas son; para lo menudo que se repite, `stem` y `slat`.
+- En la capa `Tex::Water`, el verde y el azul son la inclinación de los rizos, no color (`textures::lean`).
 - `Geo::build` comprueba en las pruebas que no haya `NaN`. En `Geo::surface` la cara visible la da du × dv.
 - La letra del juego no tiene flechas, corazones, estrellas ni círculos: con palabras o dibujados.
 - Un avatar mide 1,8 y mira hacia +Z en reposo; para que mire a la pista, gíralo.

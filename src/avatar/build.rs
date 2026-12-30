@@ -278,8 +278,9 @@ pub fn helmeted(s: &AvatarSpec, rim: Rim) -> Geo {
         let low = rim_at(rim, p);
         p.lerp(inside, smooth(low - 0.045, low - 0.005, p.y))
     });
-    // Lo que queda bien dentro no se ve, salvo en el casco de boxeo, que va abierto por arriba.
-    if rim[2] > -0.12 {
+    // Lo que queda bien dentro no se ve, salvo en el casco de boxeo, que va abierto por arriba, y en
+    // el de batear, que se quita y se pone en mitad del partido.
+    if rim[2] > -0.12 && rim[3] == 0.0 {
         g.hollow(|p| p.y > rim_at(rim, p) + 0.045 && (p / HEAD).length() < 1.035);
     }
     g

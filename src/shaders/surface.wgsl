@@ -56,6 +56,8 @@ const HAIR: i32 = 9;
 const BASALT: i32 = 10;
 const LAVA: i32 = 11;
 const WATER: i32 = 13;
+// Lo mismo que `RIPPLE` en `textures.rs`.
+const RIPPLE: f32 = 24.0;
 const COBBLE: i32 = 20;
 const LAMP: i32 = 25;
 const BUNKER: i32 = 32;
@@ -215,6 +217,11 @@ fn flank(layer: i32, q: vec3<f32>, blend: f32, k: vec2<f32>, off: f32, dx: vec3<
 // cuesta varias y en algo tan difuso no se nota. `lod` es el de una repetición por metro.
 fn blotch(uv: vec2<f32>, lod: f32, scale: f32) -> f32 {
     return textureSampleLevel(atlas, atlas_sampler, uv, 0, max(lod + log2(scale), 0.0)).a;
+}
+
+// Deshace la curva con la que se leen los colores, para lo que en realidad son datos.
+fn srgb(c: vec2<f32>) -> vec2<f32> {
+    return 1.055 * pow(max(c, vec2(0.0031)), vec2(1.0 / 2.4)) - 0.055;
 }
 
 fn hash(p: vec3<f32>) -> f32 {
@@ -395,6 +402,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 #endif
     if layer >= 0 {
         finish = surface.finish[layer];
+        // En el agua, lo verde y lo azul es inclinación.
+        if layer == WATER { c = c.rrra; }
         // Las luces brillan con el color de su vértice; la lava, con el de su textura.
         glow = select(c.rgb * c.rgb, albedo.rgb, layer == LAMP) * finish.w;
         if layer == WINDOW || layer == DUSK {
@@ -422,7 +431,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let big = blotch(q * 0.0047, lod, 0.0047);
     let mid = blotch(q.yx * 0.021 + 0.2, lod, 0.021);
     let fine = blotch(q * 0.09, lod, 0.09);
-    let g1 = tap(GRASS, q * 0.27);
+    let g1 = tap(GRASS, q * 0.40);
     let g2 = tap(GRASS, q.yx * 0.071 + 0.37);
 
     // Pradera soleada con manchas de otro verde, calvas secas y suelo hondo bajo los árboles.
@@ -438,8 +447,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let green = smoothstep(0.70, 0.82, cut);
     let s1 = smoothstep(-0.15, 0.15, sin(dot(q, vec2(0.86, 0.51)) * 0.98));
     let s2 = smoothstep(-0.15, 0.15, sin(dot(q, vec2(-0.51, 0.86)) * 0.98));
-    let mowed = mix(vec3(0.150, 0.390, 0.070), vec3(0.255, 0.520, 0.110), s1) * (0.80 + 0.4 * g1.g);
-    let putting = mix(vec3(0.235, 0.560, 0.130), vec3(0.310, 0.640, 0.180), 0.5 * s1 + 0.5 * s2) * (0.93 + 0.14 * fine);
+    let mowed = mix(vec3(0.080, 0.270, 0.035), vec3(0.145, 0.365, 0.055), s1) * (0.80 + 0.4 * g1.g);
+    let putting = mix(vec3(0.075, 0.340, 0.045), vec3(0.110, 0.415, 0.065), 0.5 * s1 + 0.5 * s2) * (0.93 + 0.14 * fine);
     grass = vec4(mix(mix(grass.rgb, mowed, fairway), putting, green), mix(grass.a, grass.a * 0.25, fairway));
 
     // Arena: ondas en la playa, rastrillada en los búnkeres, mojada junto al agua.
@@ -519,7 +528,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     albedo = vec4(mix(albedo.rgb, vec3(0.08, 0.36, 0.42), smoothstep(0.0, -1.6, isle.y)), 1.0);
     finish = mix(surface.finish[GRASS], surface.finish[ROCK], steep);
     finish.x = mix(finish.x, 0.72, wet * beach);
-    height = c.a * mix(mix(0.05, 0.03, max(fairway, paved)), 0.30, steep) * near;
+    height = c.a * mix(mix(0.025, 0.015, max(fairway, paved)), 0.30, steep) * near;
 #endif
 #ifdef WET
     // El río lleva sus coordenadas a lo largo de la corriente; el mar, las de la isla.
@@ -596,8 +605,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // La cortina de agua deja pasar la luz: no se apaga a la sombra del risco.
     glow = c.rgb * drop * mix(0.55, 0.0, night);
     // De lejos, los rizos que ya no caben en un píxel pasan a ser aspereza.
-    // El río no tiene olas que rompan el brillo del sol: refleja menos.
-    finish = mix(vec4(mix(0.17, 0.34, smoothstep(80.0, 700.0, far)), mix(0.5, 0.11, flow), 0.0, 0.0), vec4(0.95, 0.1, 0.0, 0.0), max(foam, drop));
+    // El brillo del sol se pinta abajo a mano: el del material, tan rasante, sale quemado.
+    finish = mix(vec4(mix(0.30, 0.46, smoothstep(60.0, 700.0, far)), 0.11, 0.0, 0.0), vec4(0.95, 0.1, 0.0, 0.0), max(foam, drop));
 
     // Las olas grandes inclinan la normal; las pequeñas la rizan. De lejos se calman.
     let calm = smoothstep(surface.air.place.w, surface.air.place.w * 0.12, far);
@@ -605,7 +614,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if drop < 0.3 {
         pbr.N = normalize(from_island(vec3(-slope.x, 1.0, -slope.y)));
     }
-    height = (a.a + b.a) * mix(0.05, 0.15, calm) * smoothstep(340.0, 60.0, far);
+    let ripple = mix(0.05, 0.15, calm) * smoothstep(600.0, 60.0, far) * mix(1.0, 0.6, flow) * RIPPLE;
+    let tilt = (srgb(a.gb) - 0.5) * 0.075 + (srgb(b.bg) - 0.5) * 0.117;
+    pbr.N = normalize(pbr.N - from_island(vec3(tilt.x, 0.0, tilt.y)) * ripple);
     let mirror = (1.0 - foam) * (1.0 - drop) * select(1.0, 0.0, booth);
 #endif
 #ifdef MOLTEN
@@ -650,10 +661,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         bounce = mix(bounce, sky_mirror(normalize(r)), k);
         pbr.material.base_color = vec4(albedo.rgb * (1.0 - k), 1.0);
         // Camino de luz: destellos del sol en cada rizo.
-        let h = pow(max(dot(reflect(v, pbr.N), sun()), 0.0), 220.0);
+        let h = pow(max(dot(reflect(v, pbr.N), sun()), 0.0), mix(200.0, 70.0, smoothstep(40.0, 600.0, far)));
         // Y en el río, sueltos: seguidos serían una mancha blanca.
         let loose = mix(1.0, smoothstep(0.54, 0.70, a.a * 0.5 + b.a * 0.5) * 0.75, flow);
-        bounce += surface.air.glow.rgb * min(h, 0.6) * loose * mirror * 2.0 * mix(1.0, 0.35, night);
+        // Al acumularse no pasa de su color: quemado sería otra mancha.
+        let spark = surface.air.glow.rgb * h * loose * mirror * mix(1.1, 0.4, night);
+        bounce += spark / (1.0 + 0.8 * max(spark.r, max(spark.g, spark.b)));
     }
 #endif
     pbr.material.emissive = vec4(pbr.material.emissive.rgb + glow + bounce, 0.0);
