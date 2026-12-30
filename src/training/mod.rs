@@ -92,9 +92,17 @@ const CLUB: [Step; 2] = [
     Step { sensors: "Baja el móvil como un palo. Con los botones o inclinándolo, apuntas.", touch: "Apunta con los botones y pon el dedo en la bola.", keys: "Las flechas mueven la línea de tiro." },
     Step { sensors: "Llévalo atrás hasta la marca dorada y golpea hacia delante.", touch: "Arrastra hacia atrás hasta la marca dorada y suelta.", keys: "Mantén tu tecla hasta la marca dorada y suelta." },
 ];
-const PUNCH: [Step; 2] = [
-    Step { sensors: "Puñetazo al frente con el móvil: cada gesto usa un puño.", touch: "Toca un guante u otro.", keys: "Tu tecla golpea; con las flechas eliges el puño." },
-    Step { sensors: "Inclínate a un lado para esquivar.", touch: "Desliza a un lado para esquivar.", keys: "Flechas a los lados para esquivar." },
+const BAG: [Step; 2] = [
+    Step { sensors: "Puñetazos al frente con el móvil: los puños se turnan solos.", touch: "Toca los guantes, primero uno y luego otro.", keys: "Tu tecla golpea; con las flechas eliges el puño." },
+    same("Si no paras, cada golpe hace más daño."),
+];
+const DODGE: [Step; 2] = [
+    Step { sensors: "Inclínate a un lado con el móvil en las manos.", touch: "Desliza a un lado para apartarte.", keys: "Flechas a los lados para apartarte." },
+    same("Mira la flecha: dice hacia dónde. Luego vuelve al centro."),
+];
+const MITTS: [Step; 2] = [
+    Step { sensors: "Puñetazo al frente en cuanto se encienda una manopla.", touch: "Toca un guante en cuanto se encienda una manopla.", keys: "Pulsa tu tecla en cuanto se encienda una manopla." },
+    same("Da igual con qué mano: el juego pone la buena."),
 ];
 
 impl Drill {
@@ -126,9 +134,9 @@ impl Drill {
             Drill::Putting => d!("golf-putt", "Pulso firme", "Emboca putts cada vez más largos.", Golf, Golf CLUB, "Mira la cuesta: la bola se va hacia abajo.", Balance, "hoyos", [2.0, 5.0, 8.0, 10.0], true),
             Drill::Approach => d!("golf-green", "Al green", "Deja la bola lo más cerca posible de la bandera.", Golf, Golf CLUB, "Cuanto más cerca de la bandera, más puntos.", Balance, "puntos", [250.0, 520.0, 750.0, 950.0], true),
             Drill::TargetGolf => d!("golf-punteria", "Islas flotantes", "Acierta en las dianas que flotan en la bahía.", Golf, Golf CLUB, "Las islas lejanas y pequeñas valen más.", Balance, "puntos", [70.0, 180.0, 300.0, 430.0], true),
-            Drill::HeavyBag => d!("boxeo-saco", "Saco de arena", "Rompe todos los sacos que puedas en un minuto.", Boxing, Punch PUNCH, "Pega sin parar: cada saco es más duro que el anterior.", Stamina, "sacos", [6.0, 13.0, 18.0, 21.0], false),
-            Drill::Dodging => d!("boxeo-esquivar", "Cintura de mimbre", "Esquiva las pelotas inclinándote.", Boxing, Punch PUNCH, "Aquí no se pega: apártate de cada pelota.", Stamina, "pelotas", [15.0, 38.0, 62.0, 85.0], false),
-            Drill::Mitts => d!("boxeo-golpear", "Manoplas", "Golpea la manopla que se enciende y no la otra.", Boxing, Punch PUNCH, "Rápido, pero sin tocar la manopla roja.", Speed, "puntos", [18.0, 42.0, 64.0, 92.0], false),
+            Drill::HeavyBag => d!("boxeo-saco", "Saco de arena", "Rompe todos los sacos que puedas en un minuto.", Boxing, Punch BAG, "Rómpelo y cae otro: cada saco es más duro que el anterior.", Stamina, "sacos", [6.0, 13.0, 18.0, 21.0], false),
+            Drill::Dodging => d!("boxeo-esquivar", "Cintura de mimbre", "Esquiva las pelotas inclinándote.", Boxing, Punch DODGE, "Aquí no se pega: apártate de cada pelota.", Stamina, "pelotas", [15.0, 38.0, 62.0, 85.0], false),
+            Drill::Mitts => d!("boxeo-golpear", "Manoplas", "Golpea la manopla que se enciende y no la otra.", Boxing, Punch MITTS, "Rápido, pero sin tocar la manopla roja.", Speed, "puntos", [18.0, 42.0, 64.0, 92.0], false),
         }
     }
 
