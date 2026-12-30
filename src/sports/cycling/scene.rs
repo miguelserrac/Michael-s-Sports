@@ -1,6 +1,7 @@
 //! Lo que se ve en la carretera: arcos, vallas, público en las cunetas, balas de paja en las curvas
 //! y los botellines.
 
+use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
@@ -25,6 +26,74 @@ const NAVY: Color = hex(0x1f4e79);
 /// El botellín número tal.
 #[derive(Component)]
 pub struct Bottle(pub usize);
+
+/// Luz que echa en el suelo el faro de uno.
+#[derive(Component)]
+pub struct Beam(pub usize);
+
+/// Farolas de noche a los dos lados, con el corro de luz pintado en el asfalto.
+pub fn lamps(kit: &mut Kit, c: &Course, ground: &Ground, kids: &mut Vec<Entity>) {
+    let (toy, glow) = (kit.mats.toy.clone(), light_material(kit));
+    let post = kit.cached("farola de etapa", || { let mut g = Geo::new(); g.append(&lamp_post(), Transform::from_scale(Vec3::splat(1.3))); g });
+    let pool = kit.cached("corro de farola", || {
+        let mut g = Geo::new();
+        g.surface(28, 8, true, |u, v| { let a = -u * std::f32::consts::TAU; Vec3::new(a.cos(), 0.0, a.sin()) * 8.0 * (1.0 - v) + Vec3::Y * 0.07 }, |p, _| Color::linear_rgba(1.0, 0.62, 0.28, 0.62 * (1.0 - p.xz().length() / 8.0).max(0.0).powf(1.6)));
+        g
+    });
+    let n = (c.track.length / 27.0) as usize;
+    for k in 0..=n {
+        let s = c.track.at(k as f32 * 27.0 + 6.0);
+        let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let p = s.beside(side * (s.half + 0.55));
+        let turn = along(&s).rotation;
+        // El charco se tumba con la cuesta, para no hundirse en ella.
+        let slope = Quat::from_rotation_arc(s.dir.with_y(0.0).normalize_or(Vec3::NEG_Z), s.dir);
+        let near = VisibilityRange { start_margin: 0.0..0.0, end_margin: 230.0..250.0, use_aabb: false };
+        // El puente ya tiene las suyas.
+        if !aloft(ground, &s) {
+            kids.push(kit.commands.spawn((Mesh3d(post.clone()), MeshMaterial3d(toy.clone()), Transform::from_translation(p).with_rotation(turn), near.clone())).id());
+        }
+        kids.push(kit.commands.spawn((Mesh3d(pool.clone()), MeshMaterial3d(glow.clone()), Transform::from_translation(s.beside(side * s.half * 0.35)).with_rotation(slope), near, NotShadowCaster)).id());
+    }
+}
+
+/// Luces de una bici: faro, piloto rojo y la mancha del suelo, que se devuelve suelta. Quien juega
+/// lleva además un foco de verdad, que ilumina a los de delante.
+pub fn beam(kit: &mut Kit, bike: Entity, i: usize, real: bool) -> Entity {
+    let (toy, glow) = (kit.mats.toy.clone(), light_material(kit));
+    let bulbs = kit.cached("luces de bici", || {
+        let mut g = Geo::new();
+        g.tex(Tex::Lamp).ball(Vec3::new(0.0, 0.845, 0.49), 0.055, hex(0xfff6d8));
+        g.tex(Tex::Lamp).ball(Vec3::new(0.0, 0.80, -0.44), 0.05, hex(0xff3b30));
+        g
+    });
+    let halo = kit.cached("halo de piloto", || {
+        let mut g = Geo::new();
+        for (z, r, c) in [(-0.47f32, 0.34f32, (1.0, 0.10, 0.06)), (0.52, 0.42, (1.0, 0.86, 0.55))] {
+            let y = if z < 0.0 { 0.80 } else { 0.845 };
+            g.surface(18, 4, true, |u, v| { let a = u * std::f32::consts::TAU; Vec3::new(a.cos() * r * (1.0 - v), y + a.sin() * r * (1.0 - v), z) }, move |p, _| Color::linear_rgba(c.0, c.1, c.2, 0.75 * (1.0 - Vec2::new(p.x, p.y - y).length() / r).max(0.0).powi(2)));
+        }
+        g
+    });
+    let mut own = vec![
+        kit.commands.spawn((Mesh3d(bulbs), MeshMaterial3d(toy), Transform::IDENTITY, NotShadowCaster)).id(),
+        kit.commands.spawn((Mesh3d(halo), MeshMaterial3d(glow.clone()), Transform::IDENTITY, NotShadowCaster)).id(),
+    ];
+    if real {
+        let light = SpotLight { color: hex(0xffe9c0), intensity: 900_000.0, range: 34.0, outer_angle: 0.55, inner_angle: 0.25, shadows_enabled: false, ..default() };
+        own.push(kit.commands.spawn((light, Transform::from_xyz(0.0, 1.1, 0.45).looking_at(Vec3::new(0.0, 0.3, 9.0), Vec3::Y))).id());
+    }
+    kit.adopt(bike, &own);
+    let cone = kit.cached("luz de faro", || {
+        let mut g = Geo::new();
+        g.surface(12, 16, false, |u, v| { let z = 0.9 + 8.6 * v; Vec3::new((0.5 - u) * (0.7 + 0.42 * z), 0.075, z) }, |p, _| {
+            let (z, x) = ((p.z - 0.9) / 8.6, p.x / (0.35 + 0.21 * p.z));
+            Color::linear_rgba(1.0, 0.86, 0.55, 0.55 * (1.0 - x * x).max(0.0) * (1.0 - z).powf(1.3) * (z * 9.0).min(1.0))
+        });
+        g
+    });
+    kit.commands.spawn((Mesh3d(cone), MeshMaterial3d(glow), Transform::IDENTITY, Beam(i), NotShadowCaster)).id()
+}
 
 /// Mirando a −Z del sitio, como la carretera.
 fn along(s: &Spot) -> Transform {

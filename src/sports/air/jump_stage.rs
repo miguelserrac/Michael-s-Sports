@@ -10,7 +10,7 @@ use super::scene::target;
 use super::tour_stage::shoreline;
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::anim::{joy, woe};
-use crate::avatar::rig::{FOOT, NECK_BONE, WRIST, smooth};
+use crate::avatar::rig::{ELBOW, FOOT, KNEE, WRIST, smooth};
 use crate::avatar::{Action, Anim, AvatarAnim, AvatarParts, Limb, Target};
 use crate::catalog::Sport;
 use crate::decor::*;
@@ -20,7 +20,7 @@ use crate::island::Ground;
 use crate::kit::Kit;
 use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad};
-use crate::play::hud::{Corner, Map, Piece};
+use crate::play::hud::{Corner, Map, Piece, small_map};
 use crate::play::rush::{self, Rush};
 use crate::play::views::Cameras;
 use crate::play::{Court, Match, crowd, decimal, fx, rank};
@@ -29,12 +29,16 @@ use crate::props;
 use crate::state::*;
 use crate::sky::Mood;
 use crate::textures::Tex;
+use crate::ui::world::WorldLabel;
 
 const FINALE: f32 = 4.6;
 /// Lo que se espera a las CPU cuando la gente ya ha aterrizado.
 const LINGER: f32 = 5.0;
 /// Lo que dura el plano de la foto.
 const POSE: f32 = 1.5;
+/// Dibujos de la onda de la ropa.
+const WAVE: usize = 8;
+const PIECES: [&str; 5] = ["mapa", "altura", "viento", "aviso", "diana"];
 const GOLD: Color = hex(0xffc93c);
 const CORAL: Color = hex(0xff7a5c);
 const TEAL: Color = hex(0x18b6b0);
@@ -47,11 +51,20 @@ struct Body {
     yaw: f32,
     /// Cabeceo y balanceo del cuerpo bajo la vela.
     swing: Vec2,
+    names: Vec<Entity>,
 }
 
-/// Una cinta que ondea al viento: de quién es, de qué hueso sale y su compás.
+/// Manga o pernera que ondea al viento: de quién es, su compás y los dibujos de la onda.
 #[derive(Component)]
-pub struct Flutter(usize, usize, f32);
+pub struct Flutter(usize, f32, Vec<Handle<Mesh>>);
+
+/// Punto de donde sale una estela de aire: de quién.
+#[derive(Component)]
+pub struct Wisp(usize);
+
+/// Flecha de una persona hacia lo que toca: el aro, el corro o la diana.
+#[derive(Component)]
+pub struct Guide(usize);
 
 /// La vela de uno y su tamaño cuando está abierta.
 #[derive(Component)]
@@ -96,13 +109,39 @@ impl Stage {
 }
 
 
-/// Cinta ondulada que sale hacia +Y desde el origen.
-fn scarf(c: Color, long: f32, wide: f32) -> Geo {
+/// Manga o pernera del mono, holgada, en el dibujo `k` de los que hacen la onda. Cuelga hacia −Y.
+fn baggy(c: Color, long: f32, from: f32, to: f32, k: usize) -> Geo {
     let mut g = Geo::new();
-    let at = move |u: f32, v: f32| Vec3::new((u - 0.5) * wide * (1.0 + 0.4 * v), v * long, 0.06 * v * (v * 13.0).sin());
-    g.tex(Tex::Cloth).surface(3, 14, false, at, |_, _| c);
-    g.surface(3, 14, false, move |u, v| at(1.0 - u, v) - Vec3::Z * 0.004, |_, _| darken(c, 0.08));
+    let turn = k as f32 / WAVE as f32 * std::f32::consts::TAU;
+    let at = move |u: f32, v: f32| {
+        let a = -u * std::f32::consts::TAU;
+        // Pliegues que corren de la articulación al borde, cada vez más sueltos.
+        let r = from + (to - from) * v.sqrt() + 0.13 * to * v * ((v * 8.0 - turn).sin() + 0.8 * (a * 3.0 + turn).sin());
+        Vec3::new(a.cos() * r, -v * long, a.sin() * r)
+    };
+    let paint = move |v: f32| if v > 0.86 { Color::WHITE } else { c };
+    g.tex(Tex::Cloth).surface(16, 9, true, at, move |p, _| paint(-p.y / long));
+    g.surface(16, 9, true, move |u, v| at(1.0 - u, v) * Vec3::new(0.97, 1.0, 0.97), move |p, _| darken(paint(-p.y / long), 0.35));
     g
+}
+
+/// Cuelga algo de un hueso, en cuanto el cuerpo esté montado.
+fn hang(kit: &mut Kit, e: Entity, avatar: Entity, bone: usize) {
+    kit.commands.queue(move |world: &mut World| {
+        let Some(j) = world.get::<AvatarParts>(avatar).map(|p| p.joints[bone]) else { return };
+        if let Ok(mut e) = world.get_entity_mut(e) {
+            e.insert(ChildOf(j));
+        }
+    });
+}
+
+/// Nombre de otro: más allá de su cabeza, visto desde donde mira la cámara en cada momento.
+fn name_at(mode: Mode, ahead: Vec3) -> Vec3 {
+    match mode {
+        Mode::Fall => ahead * 1.35 + Vec3::Y * 0.4,
+        Mode::Canopy => Vec3::Y * 6.3,
+        _ => Vec3::Y * 2.05,
+    }
 }
 
 fn hoop() -> Geo {
@@ -126,10 +165,11 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     let mut kids = vec![];
     let mut bodies = vec![];
     for i in 0..jump.who.len() {
+        let mut names = vec![];
         let (look, avatar) = if i < n {
             let points = if game.champion == Some(i) { crate::progress::skill::CHAMPION } else { progress.skill(&session.players[i].spec.id, Sport::Air) };
             let e = fx::player(&mut kit, &session, i, Transform::IDENTITY, Anim::Freefall);
-            if views > 0 { fx::name_in_views(&mut kit, e, i, &session, 2.05, views) } else if n > 1 { fx::name_over(&mut kit, e, i, &session, 2.05) }
+            names = fx::name_for_others(&mut kit, e, i, &session, 2.05, &people, 90.0);
             (gear::Look::of(PLAYER_COLORS[i], points), e)
         } else {
             (gear::Look::plain([hex(0xf4efe4), hex(0xc9d6de)][i % 2]), kit.avatar_playing(&crate::booth::cast(i * 5 + 3), Transform::IDENTITY, Anim::Freefall, i as f32 * 0.9))
@@ -138,14 +178,27 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::wear(&mut kit, avatar, Gear::JumpHelmet, look);
         let canopy = gear::wear(&mut kit, avatar, Gear::Canopy, look);
         kit.commands.entity(canopy).insert(Sail(i, None));
-        for (k, (bone, long, wide)) in [(NECK_BONE, 0.95, 0.15), (WRIST, 0.50, 0.055), (WRIST + 1, 0.50, 0.055), (FOOT, 0.55, 0.055), (FOOT + 1, 0.55, 0.055)].into_iter().enumerate() {
-            let mesh = kit.cached_kind("tela al viento", i * 2 + usize::from(k > 0), || scarf(look.color, long, wide));
-            kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::default(), Flutter(i, bone, k as f32 * 1.7), NotShadowCaster)).id());
+        for (k, (bone, long, from, to)) in [(ELBOW, 0.21, 0.060, 0.092), (ELBOW + 1, 0.21, 0.060, 0.092), (KNEE, 0.29, 0.094, 0.128), (KNEE + 1, 0.29, 0.094, 0.128)].into_iter().enumerate() {
+            let book: Vec<_> = (0..WAVE).map(|w| kit.cached_kind("mono al viento", (i * 2 + k / 2) * WAVE + w, || baggy(look.color, long, from, to, w))).collect();
+            let e = kit.commands.spawn((Mesh3d(book[0].clone()), MeshMaterial3d(toy.clone()), Transform::from_xyz(0.0, -0.02, 0.0), Flutter(i, k as f32 * 2.3, book), NotShadowCaster)).id();
+            hang(&mut kit, e, avatar, bone);
+        }
+        // Manos y pies rasgan el aire.
+        for bone in [WRIST, WRIST + 1, FOOT, FOOT + 1].into_iter().filter(|_| i < n) {
+            let tip = kit.commands.spawn((Transform::from_xyz(0.0, -0.08, 0.0), Visibility::default())).id();
+            hang(&mut kit, tip, avatar, bone);
+            let wisp = gear::trail(&mut kit, tip, Vec3::ZERO, gear::Look::plain(Color::WHITE));
+            kit.commands.entity(wisp).insert(Wisp(i));
+            kids.push(wisp);
         }
         let rush = people.contains(&i).then(|| rush::spawn(&mut kit, 3.0));
         kids.push(avatar);
         kids.extend(rush);
-        bodies.push(Body { avatar, rush, open: 0.0, yaw: 0.0, swing: Vec2::ZERO });
+        bodies.push(Body { avatar, rush, open: 0.0, yaw: 0.0, swing: Vec2::ZERO, names });
+    }
+    for i in people.iter().copied() {
+        let mesh = super::craft::arrow(&mut kit, PLAYER_COLORS[i], i);
+        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Guide(i), NotShadowCaster)).id());
     }
     // El avión del club, con las puertas abiertas.
     let look = gear::Look::plain(CORAL);
@@ -208,12 +261,13 @@ pub struct Bits<'w, 's> {
     actors: Query<'w, 's, (&'static mut Transform, &'static mut AvatarAnim, &'static mut Visibility)>,
     sails: Query<'w, 's, (&'static mut Sail, &'static mut Transform, &'static mut Visibility), (Without<AvatarAnim>, Without<Ride>)>,
     aircraft: Query<'w, 's, (&'static mut Transform, &'static mut Ride), (With<Aircraft>, Without<AvatarAnim>)>,
-    cloth: Query<'w, 's, (&'static Flutter, &'static mut Transform, &'static mut Visibility), Free>,
-    hoops: Query<'w, 's, (&'static Hoop, &'static mut Transform), (Free, Without<Flutter>)>,
-    bird: Query<'w, 's, &'static mut Transform, (With<Bird>, Free, Without<Flutter>, Without<Hoop>)>,
+    cloth: Query<'w, 's, (&'static Flutter, &'static mut Mesh3d)>,
+    wisps: Query<'w, 's, (&'static Wisp, &'static mut gear::Trail)>,
+    labels: Query<'w, 's, &'static mut WorldLabel>,
+    guides: Query<'w, 's, (&'static Guide, &'static mut Transform), (Free, Without<Hoop>, Without<Bird>)>,
+    hoops: Query<'w, 's, (&'static Hoop, &'static mut Transform), Free>,
+    bird: Query<'w, 's, &'static mut Transform, (With<Bird>, Free, Without<Hoop>)>,
     rushes: Query<'w, 's, &'static mut Rush>,
-    parts: Query<'w, 's, (&'static AvatarParts, &'static GlobalTransform)>,
-    bones: Query<'w, 's, &'static GlobalTransform>,
 }
 
 pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: Cameras, mut w: Around, mut q: Bits) {
@@ -222,6 +276,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
     let people = court.people();
     if people != st.split && st.end.is_none() {
         cams.split(&people);
+        PIECES.iter().for_each(|k| court.hud.drop(k));
         st.split = people.clone();
     }
     for (i, act) in court.moves() {
@@ -263,8 +318,9 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         st.end = Some(0.0);
         cams.join();
         cams.main.cut = true;
-        ["mapa", "altura", "viento", "aviso", "diana"].iter().for_each(|k| court.hud.drop(k));
+        PIECES.iter().for_each(|k| court.hud.drop(k));
         let win = star(st);
+        fx::crown(&mut kit, st.bodies[win].avatar, win, &court.session, 2.05, &people);
         for i in 0..n {
             // Todos a la diana, con quien gana en el centro.
             let (x, z) = if i == win { (0.0, 0.0) } else { ((i as f32 - 1.5) * 1.7, -1.9) };
@@ -301,6 +357,17 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
     }
 }
 
+/// Adónde le toca ir a uno: el aro siguiente, el corro de la foto o la diana.
+fn goal(j: &Jump, i: usize) -> Option<Vec3> {
+    let d = &j.who[i];
+    match d.mode {
+        Mode::Fall if j.notice().is_some() => (!d.joined).then(|| j.slot(i)),
+        Mode::Fall => j.hoops.iter().copied().filter(|h| h.y < d.pos.y - 6.0).max_by(|a, b| a.y.total_cmp(&b.y)),
+        Mode::Canopy => Some(j.target),
+        _ => None,
+    }
+}
+
 fn star(st: &Stage) -> usize {
     (0..st.jump.seats).max_by_key(|i| (st.jump.who[*i].score, usize::MAX - *i)).unwrap_or(0)
 }
@@ -310,6 +377,12 @@ fn heading_back(j: &Jump) -> f32 {
     (-j.ahead.x).atan2(-j.ahead.y)
 }
 
+/// Aviso junto a uno: en caída libre, por delante de la cabeza; colgado, por encima.
+fn say(kit: &mut Kit, st: &Stage, i: usize, text: &str, size: f32, c: Color, seconds: f32) {
+    let at = if st.jump.who[i].mode == Mode::Fall { st.jump.ahead.extend(0.0).xzy() * 2.3 + Vec3::Y * 0.4 } else { Vec3::Y * 3.1 };
+    fx::pop_beside(kit, st.bodies[i].avatar, at, text, size, c, seconds);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w: &mut Around, q: &mut Bits, i: usize, e: Event) {
     let human = !court.bot(i);
@@ -317,13 +390,13 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
     match e {
         Event::Leap if human => {
             sfx_with(&mut kit.commands, Sfx::Whoosh, 1.0, 0.7);
-            fx::pop_on(kit, st.bodies[i].avatar, 3.1, "¡Salta!", 44.0, GOLD, 1.0);
+            say(kit, st, i, "¡Salta!", 44.0, GOLD, 1.0);
         }
         Event::Hoop(k) => {
             fx::burst(kit, st.jump.hoops[k], GOLD, if cams.on() { 8 } else { 16 }, 0.4, 14.0);
             if human {
                 sfx(&mut kit.commands, Sfx::Gate);
-                fx::pop_on(kit, st.bodies[i].avatar, 3.1, &format!("¡Aro! +{HOOP_POINTS}"), 38.0, GOLD, 1.0);
+                say(kit, st, i, &format!("¡Aro! +{HOOP_POINTS}"), 38.0, GOLD, 1.0);
                 court.buzz(i, Haptic::Good);
             }
         }
@@ -339,11 +412,11 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if group > 0 {
                 st.pose = POSE;
                 sfx_with(&mut kit.commands, Sfx::Good, 0.9, 1.0);
-                fx::pop_on(kit, st.bodies[i].avatar, 3.1, &format!("¡Foto de {group}! +{points}"), 40.0, GOLD, POSE);
+                say(kit, st, i, &format!("¡Foto de {group}! +{points}"), 40.0, GOLD, POSE);
                 court.buzz(i, Haptic::Good);
             } else {
                 sfx_with(&mut kit.commands, Sfx::Bad, 0.5, 1.0);
-                fx::pop_on(kit, st.bodies[i].avatar, 3.1, "Fuera de la foto", 28.0, CORAL, 1.2);
+                say(kit, st, i, "Fuera de la foto", 28.0, CORAL, 1.2);
             }
         }
         Event::Open { points } => {
@@ -356,7 +429,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 cams.rig(i).shake += 0.35;
                 court.buzz(i, Haptic::Hit);
                 let text = if points > 0 { format!("¡Abierto! +{points}") } else { "¡Se abre solo!".into() };
-                fx::pop_on(kit, st.bodies[i].avatar, 3.2, &text, 38.0, TEAL, 1.4);
+                say(kit, st, i, &text, 38.0, TEAL, 1.4);
             }
         }
         Event::Flare => {
@@ -373,7 +446,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 sfx(&mut kit.commands, if wet { Sfx::Splash } else if points >= 30 { Sfx::Fanfare } else { Sfx::Bonk });
                 court.buzz(i, Haptic::Hit);
                 let text = if wet { "¡Al agua!".to_string() } else if far <= BANDS[0].0 { format!("¡En el centro! +{points}") } else if points > 0 { format!("A {} m: +{points}", decimal(far, 1)) } else { format!("A {} m de la diana", far.round() as u32) };
-                fx::pop_on(kit, st.bodies[i].avatar, 3.2, &text, 42.0, if points > 0 { GOLD } else { CORAL }, 2.4);
+                say(kit, st, i, &text, 42.0, if points > 0 { GOLD } else { CORAL }, 2.4);
                 if points >= 45 {
                     fx::hooray(kit, pos + Vec3::Y);
                 }
@@ -452,23 +525,38 @@ fn draw(st: &mut Stage, court: &Court, w: &mut Around, q: &mut Bits, dt: f32) {
         t.scale = Vec3::new(wide, smooth(0.0, 0.5, k).max(0.03), wide.max(0.12)) * size;
         t.translation.y = 1.2 * (1.0 - smooth(0.0, 0.5, k));
     }
-    for (f, mut t, mut seen) in &mut q.cloth {
-        let d = &j.who[f.0];
-        let on = d.mode == Mode::Fall;
-        seen.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
-        if on {
-            let (pos, yaw) = j.at(f.0);
-            let b = &st.bodies[f.0];
-            // Hacia donde se va el aire, dando latigazos.
-            let up = (-d.vel).normalize_or(Vec3::Y);
-            let whip = Quat::from_rotation_z(0.30 * (now * 21.0 + f.2).sin()) * Quat::from_rotation_x(0.24 * (now * 27.0 + f.2 * 2.0).sin());
-            // El hueso y su dueño llevan el mismo fotograma de retraso: la resta es buena.
-            let parts = q.parts.get(b.avatar);
-            let bone = parts.ok().and_then(|(p, own)| q.bones.get(p.joints[f.1]).ok().map(|x| x.translation() - own.translation()));
-            t.translation = pos + bone.unwrap_or(Vec3::Y * 0.9);
-            t.rotation = Quat::from_rotation_arc(Vec3::Y, up) * whip * Quat::from_rotation_y(yaw + f.2);
-            t.scale = Vec3::new(1.0, 0.9 + 0.12 * (now * 31.0 + f.2).sin(), 1.0 + 0.9 * (now * 24.0 + f.2).sin());
+    for (f, mut mesh) in &mut q.cloth {
+        let beat = match j.who[f.0].mode { Mode::Fall => 34.0, Mode::Canopy => 13.0, _ => 1.5 };
+        let next = &f.2[(now * beat + f.1) as usize % WAVE];
+        if mesh.0 != *next {
+            mesh.0 = next.clone();
         }
+    }
+    for (w, mut trail) in &mut q.wisps {
+        // Cortas y anchas: aire, y no cuerdas.
+        (trail.on, trail.life, trail.thick) = (j.who[w.0].mode == Mode::Fall, 0.045, 0.034);
+    }
+    for (i, b) in st.bodies.iter().enumerate() {
+        let at = if finale { Vec3::Y * 2.05 } else { name_at(j.who[i].mode, j.ahead.extend(0.0).xzy()) };
+        for e in &b.names {
+            if let Ok(mut l) = q.labels.get_mut(*e) {
+                if l.at != at { l.at = at }
+            }
+        }
+    }
+    for (g, mut t) in &mut q.guides {
+        let (pos, yaw) = j.at(g.0);
+        let goal = goal(j, g.0).filter(|_| !finale).map(|to| (to - pos).with_y(0.0));
+        let falling = j.who[g.0].mode == Mode::Fall;
+        // Encima de lo que toca, o ya encarado, no hace falta.
+        let face = Quat::from_rotation_y(yaw) * Vec3::Z;
+        let goal = goal.filter(|to| if falling { to.length() > 2.2 } else { to.length() > 25.0 && to.angle_between(face) > 0.25 });
+        let size = if goal.is_some() { 1.5 } else { 1e-3 };
+        t.scale = Vec3::splat((t.scale.x + (size - t.scale.x) * ease(8.0)).max(1e-3));
+        let Some(to) = goal else { t.translation = pos; continue };
+        let way = to.normalize_or(face);
+        t.translation = pos + way * 1.9 + Vec3::Y * if falling { 0.5 } else { -0.2 };
+        t.rotation = Quat::from_rotation_y((-way.x).atan2(-way.z));
     }
     for (mut t, mut ride) in &mut q.aircraft {
         let p = j.door();
@@ -510,17 +598,15 @@ fn cameras(st: &Stage, cams: &mut Cameras, people: &[usize]) {
         let lead = d.vel * 2.0 / (SPEED * 1.75);
         let p = pos + lead;
         let dir = Vec3::new(yaw.sin(), 0.0, yaw.cos());
-        let mut cut = false;
         let (eye, look, fov) = match d.mode {
             Mode::Aboard => (pos - ahead * 10.0 + right * 5.0 + Vec3::Y * 3.5, pos - Vec3::Y * 1.0, 0.9),
-            // La foto: todos de frente, desde un poco más arriba.
+            // La foto: el corro entero y la isla debajo.
             Mode::Fall if st.pose > 0.0 && d.group > 0 => {
-                cut = st.pose > POSE - 0.02;
                 let c = j.center(j.level);
                 let c = Vec3::new(c.x, j.level, c.y) + Vec3::NEG_Y * 34.0 * 2.0 / (SPEED * 1.75);
-                (c + ahead * 4.2 + right * 1.2 + Vec3::Y * 4.4, c + Vec3::Y * 0.8, 0.80)
+                (c - ahead * 5.2 + right * 0.8 + Vec3::Y * 8.6, c + ahead * 0.6, 0.86)
             }
-            Mode::Fall => (p - ahead * 2.6 + Vec3::Y * 7.4, p + ahead * 0.9, 1.0),
+            Mode::Fall => (p - ahead * 3.0 + Vec3::Y * 7.8, p + ahead * 1.1, 1.0),
             Mode::Canopy => {
                 let near = ((40.0 - (pos.y - j.target.y)) / 40.0).clamp(0.0, 1.0);
                 // Con la diana delante, se mira más hacia abajo para no perderla de vista.
@@ -536,7 +622,7 @@ fn cameras(st: &Stage, cams: &mut Cameras, people: &[usize]) {
         };
         let rig = if tv { &mut *cams.main } else { cams.rig(i) };
         rig.speed = if matches!(d.mode, Mode::Down { .. }) { 3.0 } else { SPEED };
-        if cut { rig.cut_to(eye, look, fov) } else { rig.aim(eye, look, fov) }
+        rig.aim(eye, look, fov);
     }
 }
 
@@ -558,20 +644,25 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     }
     let lead = [star(st)];
     let views = if people.is_empty() { &lead[..] } else { people };
-    for i in views.iter().copied() {
+    let many = views.len();
+    for (k, i) in views.iter().copied().enumerate() {
         let own = (views.len() > 1).then_some(i);
         let d = &j.who[i];
         let dots = (0..n).filter(|k| *k != i).chain([i]).map(|k| (k, j.who[k].pos.xz().clamp_length_max(MAP.1)));
-        court.hud.pin("mapa", i, own, Corner::TopRight, Piece::Map(st.map.dots(dots).marks([(j.target.xz(), true)])));
+        let map = Piece::Map(st.map.dots(dots).marks([(j.target.xz(), true)]));
+        if many > 2 { court.hud.put("mapa", i, small_map(many, k), map) } else { court.hud.pin("mapa", i, own, Corner::TopRight, map) }
         let up = (d.pos.y - j.target.y).max(0.0);
-        court.hud.pin("altura", i, own, Corner::TopLeft, Piece::Fact("Altura".into(), format!("{} m", if up > 60.0 { (up / 10.0).round() as u32 * 10 } else { up.round() as u32 })));
+        // Con tres o cuatro vistas, la altura va solo en la tarjeta.
+        if many < 3 {
+            court.hud.pin("altura", i, own, Corner::TopLeft, Piece::Fact("Altura".into(), format!("{} m", if up > 60.0 { (up / 10.0).round() as u32 * 10 } else { up.round() as u32 })));
+        }
         let line = match d.mode {
             Mode::Aboard => "¡Preparados para saltar!".to_string(),
             Mode::Fall => match j.notice() {
                 Some(t) if d.joined => format!("Foto en {}… ¡sonríe!", t.ceil().max(1.0) as u32),
                 Some(t) => format!("Foto en {}: ¡únete al corro!", t.ceil().max(1.0) as u32),
                 None if d.pos.y < OPEN => format!("Abre cuando quieras: +{} puntos", nerve(d.pos.y)),
-                None if j.clock < 12.0 => "Inclínate hacia los aros dorados.".into(),
+                None if j.clock < 12.0 => "Inclínate: sigue la flecha hasta los aros.".into(),
                 None => String::new(),
             },
             Mode::Canopy => {

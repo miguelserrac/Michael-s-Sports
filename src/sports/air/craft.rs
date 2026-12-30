@@ -28,8 +28,8 @@ pub struct Craft {
     prop: f32,
 }
 
-/// Una avioneta con su piloto. `views`: en cuántas vistas hay que rotular su nombre; 0, en una.
-pub fn spawn(kit: &mut Kit, session: &Session, game: &Match, progress: &Progress, i: usize, p: &Plane, views: usize) -> Craft {
+/// Una avioneta con su piloto. `people`: quienes tienen vista, que ven el nombre de los demás.
+pub fn spawn(kit: &mut Kit, session: &Session, game: &Match, progress: &Progress, i: usize, p: &Plane, people: &[usize]) -> Craft {
     let points = if game.champion == Some(i) { crate::progress::skill::CHAMPION } else { progress.skill(&session.players[i].spec.id, Sport::Air) };
     let look = gear::Look::of(PLAYER_COLORS[i], points);
     let plane = gear::spawn(kit, Gear::Plane, look, p.pose(1.0));
@@ -40,7 +40,7 @@ pub fn spawn(kit: &mut Kit, session: &Session, game: &Match, progress: &Progress
     for x in [-2.35, 2.35] {
         gear::trail(kit, plane, Vec3::new(x, 1.7, 0.2), look);
     }
-    if views > 0 { fx::name_in_views(kit, plane, i, session, 2.6, views) } else if session.len() > 1 { fx::name_over(kit, plane, i, session, 2.6) }
+    fx::name_for_others(kit, plane, i, session, 2.6, people, 260.0);
     let rush = rush::spawn(kit, 4.2);
     Craft { plane, avatar, rush, heading: p.dir(), prop: 0.0 }
 }

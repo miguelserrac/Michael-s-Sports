@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use super::course::Course;
 use super::physics::PACE;
 use super::run::{Event, Rule, Run};
-use super::scene::{self, Bottle, CORAL, GOLD, TEAL};
+use super::scene::{self, Beam, Bottle, CORAL, GOLD, TEAL};
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::{Anim, AvatarAnim, Limb, Target};
 use crate::catalog::Sport;
@@ -16,13 +16,14 @@ use crate::island::Ground;
 use crate::kit::Kit;
 use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad};
-use crate::play::hud::{Corner, Map, Piece};
+use crate::play::hud::{Corner, Map, Piece, over_card, small_map};
 use crate::play::race::clock;
 use crate::play::replay::{Recorded, Replay};
 use crate::play::rush::{self, Rush};
 use crate::play::views::Cameras;
 use crate::play::{Actor, Court, Match, Report, crowd, decimal, fx};
 use crate::progress::Progress;
+use crate::sky::Mood;
 use crate::state::*;
 
 /// Lo que dura el final antes de la tabla.
@@ -31,7 +32,11 @@ const FINALE: f32 = 4.4;
 const LINGER: f32 = 1.3;
 /// Más lejos que esto de quien mira, no se dibuja a nadie.
 const FAR: f32 = 130.0;
+/// Luz de la luna y del cielo en las etapas de noche.
+const MOON: (f32, f32) = (6_200.0, 1_450.0);
 const CHASE: f32 = 9.0;
+/// Metros hasta los que se rotula a los demás: más lejos, los nombres se amontonan en el horizonte.
+const NAMED: f32 = 42.0;
 /// Colores del pelotón, que no son de ningún jugador.
 const JERSEYS: [Color; 4] = [hex(0xe9e2d4), hex(0x8fa7b8), hex(0xc9b48a), hex(0x9fb79a)];
 
@@ -77,6 +82,10 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     let level = lobby.difficulty.pick(0.35, 0.62, 0.86);
     let run = Run::new(course, &vec![level; n], level, rand::random());
     let mut kids = scene::build(&mut kit, &run.course, &ground, game.option);
+    let night = lobby.daytime == Daytime::Night;
+    if night {
+        scene::lamps(&mut kit, &run.course, &ground, &mut kids);
+    }
     cams.split(&people);
     let views = if people.len() > 1 { people.len() } else { 0 };
     let mut racers = vec![];
@@ -90,7 +99,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
             let bike = gear::spawn(&mut kit, Gear::Bike, look, at);
             let avatar = fx::player(&mut kit, &session, i, Transform::IDENTITY, Anim::Bike);
             gear::suit_up(&mut kit, avatar, Sport::Cycling, look);
-            if views > 0 { fx::name_in_views(&mut kit, bike, i, &session, 2.05, views) } else if n > 1 { fx::name_over(&mut kit, bike, i, &session, 2.05) }
+            fx::name_for_others(&mut kit, bike, i, &session, 2.05, &people, NAMED);
             (bike, avatar)
         } else {
             let look = gear::Look::plain(JERSEYS[i % JERSEYS.len()]);
@@ -103,6 +112,9 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         kit.adopt(bike, &[avatar]);
         kit.commands.entity(bike).insert(Recorded);
         kids.push(bike);
+        if night {
+            kids.push(scene::beam(&mut kit, bike, i, people.contains(&i)));
+        }
         racers.push(Racer { bike, avatar, rolled: 0.0, up: false, hop: 0.0, dust: 0.0 });
     }
     let rushes: Vec<(usize, Entity)> = people.iter().map(|i| (*i, rush::spawn(&mut kit, 2.6))).collect();
@@ -145,6 +157,7 @@ pub struct Around<'w> {
     gaze: ResMut<'w, crowd::Gaze>,
     loops: ResMut<'w, Loops>,
     replay: ResMut<'w, Replay>,
+    mood: ResMut<'w, Mood>,
     time: Res<'w, Time>,
 }
 
@@ -153,6 +166,7 @@ pub struct Riders<'w, 's> {
     rides: Query<'w, 's, (&'static mut Transform, &'static mut Ride, &'static mut Visibility), (Without<AvatarAnim>, Without<Bottle>)>,
     actors: Query<'w, 's, &'static mut AvatarAnim>,
     bottles: Query<'w, 's, (&'static Bottle, &'static mut Transform)>,
+    beams: Query<'w, 's, (&'static Beam, &'static mut Transform, &'static mut Visibility), (Without<Ride>, Without<AvatarAnim>, Without<Bottle>)>,
     rushes: Query<'w, 's, &'static mut Rush>,
 }
 
@@ -162,6 +176,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
     let people = court.people();
     if people != st.split && st.end.is_none() {
         cams.split(&people);
+        PIECES.iter().for_each(|k| court.hud.drop(k));
         st.split = people.clone();
     }
     for (i, act) in court.moves() {
@@ -186,10 +201,15 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
             st.end = Some(0.0);
             cams.join();
             cams.main.cut = true;
-            ["mapa", "puesto", "tiempo", "aguante", "ritmo"].iter().for_each(|k| court.hud.drop(k));
+            fx::crown(&mut kit, st.racers[star(st)].bike, star(st), &court.session, 2.05, &people);
+            PIECES.iter().for_each(|k| court.hud.drop(k));
             w.gaze.wave();
             replay(st, &mut cams, &mut w, &people);
         }
+    }
+    // De noche, luna bien llena: se tiene que ver la carretera y a los demás.
+    if w.mood.want.night > 0.9 && w.mood.want.brightness < MOON.1 {
+        (w.mood.want.lux, w.mood.want.brightness) = MOON;
     }
     draw(st, &court, &cams, &mut w, &mut q, dt);
     bottles(st, &mut q, w.time.elapsed_secs_wrapped());
@@ -347,6 +367,13 @@ fn draw(st: &mut Stage, court: &Court, cams: &Cameras, w: &mut Around, q: &mut R
         }
         r.dust = (r.dust - dt).max(0.0);
     }
+    // La luz del faro va por el suelo, sin tumbarse con la bici.
+    for (b, mut t, mut seen) in &mut q.beams {
+        let (done, side) = st.run.at(b.0);
+        let (at, spot) = st.run.course.spot(done, side);
+        *t = Transform::from_translation(at).with_rotation(facing(spot.dir, 0.0, 0.0));
+        seen.set_if_neq(if watch.iter().any(|p| p.distance_squared(at) < FAR * FAR) { Visibility::Inherited } else { Visibility::Hidden });
+    }
     for (i, e) in &st.rushes {
         if let Ok(mut r) = q.rushes.get_mut(*e) {
             let v = st.run.riders[*i].legs.speed;
@@ -411,12 +438,27 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
     }
 }
 
+const PIECES: [&str; 5] = ["mapa", "puesto", "tiempo", "aguante", "ritmo"];
+
+/// Lo que queda de etapa.
+fn rest(left: f32) -> String {
+    if left > 995.0 { format!("{} km", decimal(left / 1000.0, 1)) } else { format!("{} m", (left / 10.0).ceil() as u32 * 10) }
+}
+
 fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     let run = &st.run;
     let total = run.riders.len();
     for i in 0..court.n() {
         court.hud.scores[i] = if run.ended(i) { clock(run.race.time(i)) } else { format!("{}.º", run.race.place(i)) };
-        court.hud.notes[i] = if run.riders[i].legs.blown { "Sin fuerzas".into() } else if run.riders[i].draft > 0.5 && !run.ended(i) { "A rueda".into() } else { String::new() };
+        court.hud.notes[i] = if run.riders[i].legs.blown {
+            "Sin fuerzas".into()
+        } else if run.riders[i].draft > 0.5 && !run.ended(i) {
+            "A rueda".into()
+        } else if people.len() > 2 && people.contains(&i) && !run.ended(i) {
+            rest(run.race.left(i))
+        } else {
+            String::new()
+        };
     }
     court.hud.hint.clear();
     if st.end.is_some() {
@@ -425,27 +467,35 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     let lead = [star(st)];
     let views = if people.is_empty() { &lead[..] } else { people };
     if people.is_empty() {
-        ["mapa", "puesto", "tiempo", "aguante", "ritmo"].iter().for_each(|k| court.hud.drop(k));
+        PIECES.iter().for_each(|k| court.hud.drop(k));
     }
     let at: Vec<Vec2> = (0..total).map(|i| pos(run, i).xz()).collect();
-    for i in views.iter().copied() {
-        let own = (views.len() > 1).then_some(i);
+    let many = views.len();
+    for (k, i) in views.iter().copied().enumerate() {
+        let own = (many > 1).then_some(i);
         let seats = court.n();
         let dots = (0..seats).filter(|j| *j != i).chain([i]).map(|j| (j, at[j]));
-        court.hud.pin("mapa", i, own, Corner::TopRight, Piece::Map(st.map.dots(dots).marks((seats..total).map(|j| (at[j], false)))));
-        court.hud.pin("puesto", i, own, Corner::TopLeft, Piece::Place { place: run.race.place(i), of: total });
-        // Con tres o cuatro vistas, solo lo que hace falta para pedalear.
-        let tight = views.len() > 2;
-        if !tight {
-            court.hud.pin("tiempo", i, own, Corner::TopLeft, Piece::Fact("Tiempo".into(), clock(run.race.time(i))));
-        }
+        let map = Piece::Map(st.map.dots(dots).marks((seats..total).map(|j| (at[j], false))));
         let r = &run.riders[i];
-        let left = run.race.left(i);
-        let rest = if left > 995.0 { format!("{} km", decimal(left / 1000.0, 1)) } else { format!("{} m", (left / 10.0).ceil() as u32 * 10) };
-        if !tight {
-            court.hud.pin("ritmo", i, own, Corner::BottomRight, Piece::Fact(format!("{} km/h", (r.legs.speed * 3.6).round() as u32), rest));
+        let stamina = Piece::Stamina((r.legs.stamina * 40.0).round() / 40.0);
+        if many > 2 {
+            // Con tres o cuatro vistas, lo justo y hacia fuera: el puesto y lo que queda van en la tarjeta.
+            court.hud.put("mapa", i, small_map(many, k), map);
+            court.hud.put("aguante", i, over_card(many, k, Vec2::new(174.0, 30.0)), stamina);
+            continue;
         }
-        court.hud.pin("aguante", i, own, if tight { Corner::TopLeft } else { Corner::Bottom }, Piece::Stamina((r.legs.stamina * 40.0).round() / 40.0));
+        court.hud.pin("mapa", i, own, Corner::TopRight, map);
+        court.hud.pin("tiempo", i, own, Corner::TopLeft, Piece::Fact("Tiempo".into(), clock(run.race.time(i))));
+        let pace = Piece::Fact(format!("{} km/h", (r.legs.speed * 3.6).round() as u32), rest(run.race.left(i)));
+        if many == 2 {
+            // Cada cosa a su lado, para que en el centro solo esté quien pedalea.
+            court.hud.put("aguante", i, over_card(2, k, Vec2::new(232.0, 40.0)), stamina);
+            court.hud.pin("ritmo", i, own, Corner::TopLeft, pace);
+        } else {
+            court.hud.pin("puesto", i, own, Corner::TopLeft, Piece::Place { place: run.race.place(i), of: total });
+            court.hud.pin("aguante", i, own, Corner::Bottom, stamina);
+            court.hud.pin("ritmo", i, own, Corner::BottomRight, pace);
+        }
     }
     if let [i] = people {
         let r = &run.riders[*i];
