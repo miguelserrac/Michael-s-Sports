@@ -101,7 +101,7 @@ fn marker() -> Geo {
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, lobby: Res<Lobby>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
-    let people: Vec<usize> = (0..n).filter(|i| !session.automatic(&seats, *i)).collect();
+    let people = session.people(&seats);
     let known: Vec<Vec<u16>> = session.players.iter().map(|p| if p.cpu { vec![] } else { progress.profiles.get(&p.spec.id).map(|p| p.sights.clone()).unwrap_or_default() }).collect();
     let tour = Tour::new(&known, lobby.daytime);
     cams.split(&people);
@@ -373,6 +373,9 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     }
     let lead = [star(st)];
     let views = if people.is_empty() { &lead[..] } else { people };
+    if people.is_empty() {
+        ["mapa", "tiempo", "cuaderno", "cerca", "hallazgo"].iter().for_each(|k| court.hud.drop(k));
+    }
     for i in views.iter().copied() {
         let own = (views.len() > 1).then_some(i);
         let f = &t.flyers[i];

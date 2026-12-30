@@ -444,7 +444,26 @@ impl Session {
         let at_pc = s.keyboard || (i == 0 && s.phone.is_none());
         self.players[i].cpu || !(s.online() || at_pc)
     }
+
+    /// Lo contrario: hay alguien de carne y hueso en ese sitio, y puede tener su vista.
+    pub fn person(&self, seats: &Seats, i: usize) -> bool {
+        #[cfg(test)]
+        if i < GHOSTS.load(std::sync::atomic::Ordering::Relaxed) {
+            return true;
+        }
+        !self.automatic(seats, i)
+    }
+
+    /// Entre quiénes se reparte la pantalla.
+    pub fn people(&self, seats: &Seats) -> Vec<usize> {
+        (0..self.len()).filter(|i| self.person(seats, *i)).collect()
+    }
 }
+
+/// Solo en las capturas: cuántas CPU cuentan como personas al repartir la pantalla, para verla partida
+/// y con acción.
+#[cfg(test)]
+pub static GHOSTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 #[cfg(test)]
 mod tests {

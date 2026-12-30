@@ -145,7 +145,7 @@ pub fn flow(
             Some(_) => drill(p, &game, &progress, &session, &mut photos),
             None if page == 0 => table(p, &game, &session, &mut photos),
             None => {
-                let mut left = 0.0;
+                let mut left = 630.0 - people.iter().map(|g| fuss(g)).sum::<f32>();
                 for (k, g) in people.iter().enumerate() {
                     let y = if people.len() == 1 { 166.0 } else { TOP + 275.0 * k as f32 };
                     climb(p, y, g, &game, &session, &progress, &mut photos);
@@ -190,7 +190,7 @@ fn table(p: &mut Ui, game: &Match, session: &Session, photos: &mut Photos) {
             ))
             .with_children(|p| {
                 let tall = h - 2.0 * BEVEL;
-                line(p, [2.0, 0.0, 56.0, tall], &format!("{}º", r.place), h * 0.44, if first { hex(0x8f5600) } else { hex(0x56607c) }, JustifyContent::Center);
+                line(p, [2.0, 0.0, 56.0, tall], &format!("{}.º", r.place), h * 0.44, if first { hex(0x8f5600) } else { hex(0x56607c) }, JustifyContent::Center);
                 p.spawn(at(60.0, 4.0, tall - 8.0, tall - 8.0)).with_children(|p| portrait(p, tall - 8.0, c, face));
                 let gain = game.gains.iter().find(|g| g.player == i).map(|g| g.short()).unwrap_or_default();
                 let (x, w) = (64.0 + tall, 518.0 - tall - 82.0 - if gain.is_empty() { 0.0 } else { 84.0 });
@@ -237,7 +237,7 @@ fn climb(p: &mut Ui, y: f32, g: &Gain, game: &Match, session: &Session, progress
         p.spawn(at(12.0, 8.0, 56.0, 56.0)).with_children(|p| portrait(p, 56.0, c, face));
         line(p, [78.0, 6.0, 246.0, 32.0], &spec.name, 26.0, darken(c, 0.35), JustifyContent::Start);
         let place = game.reports.get(g.player).map_or(0, |r| r.place);
-        line(p, [78.0, 37.0, 246.0, 28.0], &format!("{place}º en {}", def.title), 20.0, hex(0x4a5878), JustifyContent::Start);
+        line(p, [78.0, 37.0, 246.0, 28.0], &format!("{place}.º en {}", def.title), 20.0, hex(0x4a5878), JustifyContent::Start);
         p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::End, ..at(300.0, 8.0, 104.0, 56.0) }).with_children(|p| chip(p, if d == 0 { "Igual".into() } else { g.short() }, 24.0, if d == 0 { hex(0x5d6883) } else { ink }, Color::WHITE));
         counter(p, [412.0, 4.0, 122.0, 62.0], g.before, g.after, WAIT, 42.0, INK);
         chart(p, [12.0, 68.0, 518.0, 126.0], &line_, def.color, Some(WAIT));
@@ -258,14 +258,14 @@ fn climb(p: &mut Ui, y: f32, g: &Gain, game: &Match, session: &Session, progress
         for (k, (icon, color, text, sound)) in all.into_iter().take(shown).enumerate() {
             let wait = WAIT + LINE + 0.35 * k as f32;
             let icon = photos.icon(icon);
-            p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(16.0)), ..at(12.0 + (w + 8.0) * k as f32, 199.0, w, 60.0) }, vertical(Color::WHITE, mix(color, Color::WHITE, 0.72)), BorderColor::all(color), Spring::enter(wait, vec2(0.0, -260.0)))).with_children(|p| {
-                medallion(p, 3.0, 5.0, 46.0, icon, color);
-                p.spawn(Node { align_items: AlignItems::Center, overflow: Overflow::clip(), ..at(54.0, 0.0, w - 58.0, 56.0) }).with_children(|p| {
+            p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(16.0)), ..at(12.0 + (w + 8.0) * k as f32, 195.0, w, 66.0) }, vertical(Color::WHITE, mix(color, Color::WHITE, 0.72)), BorderColor::all(color), Spring::enter(wait, vec2(0.0, -260.0)))).with_children(|p| {
+                medallion(p, 3.0, 8.0, 46.0, icon, color);
+                p.spawn(Node { align_items: AlignItems::Center, overflow: Overflow::clip(), ..at(54.0, 0.0, w - 58.0, 62.0) }).with_children(|p| {
                     if slots < 3 {
                         let (t, size) = fit(&text, w - 66.0, 23.0);
                         label(p, t, size, INK);
                     } else {
-                        p.spawn((Text::new(text), bold(20.0), TextColor(INK), bevy::text::LineHeight::RelativeToFont(1.05), Node { max_width: px(w - 58.0), ..default() }));
+                        p.spawn((Text::new(text), bold(20.0), TextColor(INK), bevy::text::LineHeight::RelativeToFont(0.95), Node { max_width: px(w - 58.0), ..default() }));
                     }
                 });
             });
@@ -277,40 +277,53 @@ fn climb(p: &mut Ui, y: f32, g: &Gain, game: &Match, session: &Session, progress
     });
 }
 
-/// Ascensos y retos, a lo grande y a la izquierda, sobre el podio. `used` es el alto ya ocupado.
-fn party(p: &mut Ui, g: &Gain, used: &mut f32, session: &Session, photos: &mut Photos) {
+/// Alto del cartel de un ascenso y del de un reto, con su hueco.
+const RISE: f32 = 92.0;
+const DARE: f32 = 142.0;
+
+/// Lo que ocupan los carteles de una persona.
+fn fuss(g: &Gain) -> f32 {
+    RISE * f32::from(g.promotion().is_some()) + DARE * f32::from(g.challenged())
+}
+
+/// Ascensos y retos, a la izquierda y apoyados abajo, sobre los cajones del podio: encima, a la vista,
+/// quien lo celebra. `y` es donde va el siguiente.
+fn party(p: &mut Ui, g: &Gain, y: &mut f32, session: &Session, photos: &mut Photos) {
     let name = session.name(g.player).to_string();
     let wait = WAIT + LINE + 0.1;
     if let Some(r) = g.promotion() {
         let (c, icon) = (rank_color(r), photos.icon(Icon::Crown));
         p.spawn((
-            Node { border: UiRect::all(px(5.0)), border_radius: BorderRadius::all(px(34.0)), ..at(36.0, 24.0 + *used, 630.0, 134.0) },
+            Node { border: UiRect::all(px(4.0)), border_radius: BorderRadius::all(px(26.0)), ..at(36.0, *y, 630.0, RISE - 8.0) },
             vertical(lighten(c, 0.18), darken(c, 0.22)),
             BorderColor::all(Color::WHITE),
             raised(c, 1.4),
             Spring::enter(wait, vec2(0.0, 300.0)),
         ))
         .with_children(|p| {
-            medallion(p, 14.0, 14.0, 96.0, icon, darken(c, 0.3));
-            line(p, [130.0, 8.0, 474.0, 40.0], &format!("¡{name} asciende!"), 28.0, on(c), JustifyContent::Start);
-            p.spawn(Node { align_items: AlignItems::Center, ..at(130.0, 46.0, 474.0, 70.0) }).with_children(|p| stroked(p, rank_name(r), Stroke::light(56.0, darken(c, 0.6))));
+            medallion(p, 8.0, 7.0, 62.0, icon, darken(c, 0.3));
+            line(p, [84.0, 0.0, 280.0, 76.0], &format!("¡{name} asciende!"), 25.0, on(c), JustifyContent::Start);
+            p.spawn(centered(at(364.0, 0.0, 246.0, 76.0))).with_children(|p| {
+                let (t, size) = fit(rank_name(r), 240.0, 46.0);
+                stroked(p, &t, Stroke::light(size, darken(c, 0.6)));
+            });
         });
         chime(p, wait, Sfx::RankUp);
-        *used += 144.0;
+        *y += RISE;
     }
     if g.challenged() {
         let who = &g.sport.def().champion;
         let face = photos.portrait(&(who.look)());
-        p.spawn((at(36.0, 24.0 + *used, 630.0, 178.0), Spring::enter(wait + 0.9, vec2(-600.0, 0.0)))).with_children(|p| {
-            window(p, 0.0, 0.0, 630.0, 178.0, |p| {
-                p.spawn(at(14.0, 14.0, 140.0, 140.0)).with_children(|p| portrait(p, 140.0, GOLD, face));
-                line(p, [172.0, 6.0, 440.0, 40.0], &format!("¡{} te reta!", who.name), 30.0, INK, JustifyContent::Start);
-                p.spawn(at(172.0, 48.0, 440.0, 60.0)).with_children(|p| paragraph(p, who.line, 21.0, hex(0x3d4a68), 440.0));
-                btn("¡Acepto el reto!", CORAL, UiAction::Challenge, at(172.0, 112.0, 270.0, 52.0)).size(24.0).round().spawn(p);
+        p.spawn((at(36.0, *y, 630.0, DARE - 8.0), Spring::enter(wait + 0.9, vec2(-600.0, 0.0)))).with_children(|p| {
+            window(p, 0.0, 0.0, 630.0, DARE - 8.0, |p| {
+                p.spawn(at(10.0, 11.0, 106.0, 106.0)).with_children(|p| portrait(p, 106.0, GOLD, face));
+                line(p, [130.0, 4.0, 484.0, 38.0], &format!("¡{} te reta!", who.name), 28.0, INK, JustifyContent::Start);
+                p.spawn(at(130.0, 42.0, 270.0, 82.0)).with_children(|p| paragraph(p, who.line, 20.0, hex(0x3d4a68), 270.0));
+                btn("¡Acepto el reto!", CORAL, UiAction::Challenge, at(408.0, 56.0, 204.0, 56.0)).size(22.0).round().spawn(p);
             });
         });
         chime(p, wait + 0.9, Sfx::Challenge);
-        *used += 188.0;
+        *y += DARE;
     }
 }
 
@@ -349,7 +362,7 @@ fn relay(p: &mut Ui, d: Drill, game: &Match, session: &Session, photos: &mut Pho
             ))
             .with_children(|p| {
                 let tall = h - 2.0 * BEVEL;
-                line(p, [2.0, 0.0, 56.0, tall], &format!("{}º", r.place), h * 0.44, hex(0x56607c), JustifyContent::Center);
+                line(p, [2.0, 0.0, 56.0, tall], &format!("{}.º", r.place), h * 0.44, hex(0x56607c), JustifyContent::Center);
                 p.spawn(at(60.0, 4.0, tall - 8.0, tall - 8.0)).with_children(|p| portrait(p, tall - 8.0, c, face));
                 line(p, [64.0 + tall, 0.0, 178.0, tall], session.name(g.player), 23.0, darken(c, 0.35), JustifyContent::Start);
                 line(p, [250.0 + tall, 0.0, 188.0 - tall, tall], &r.detail, 20.0, INK, JustifyContent::End);
@@ -428,7 +441,7 @@ pub fn phone(game: &Match, i: usize, host: bool) -> PhoneView {
         buttons.push(Button::new("exit", "Menú", UiAction::ExitToMenu).style("gris"));
     }
     PhoneView::Result {
-        title: if game.drill.is_some() { "¡Reto terminado!".into() } else if r.place == 1 { "¡Victoria!".into() } else { format!("{}º puesto", r.place) },
+        title: if game.drill.is_some() { "¡Reto terminado!".into() } else if r.place == 1 { "¡Victoria!".into() } else { format!("{}.º puesto", r.place) },
         place: r.place,
         text: r.detail,
         gains: mine.iter().flat_map(|g| g.long()).collect(),

@@ -80,7 +80,7 @@ pub struct Stuff<'w, 's> {
 }
 
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, mut game: ResMut<Match>, mut rig: ResMut<CameraRig>, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
-    let human: [bool; 6] = std::array::from_fn(|i| !session.automatic(&seats, i));
+    let human: [bool; 6] = std::array::from_fn(|i| session.person(&seats, i));
     let people: Vec<usize> = (0..6).filter(|i| human[*i]).collect();
     let teams = sides(6, &people, game.champion, game.option == 1);
     game.teams = Some(teams.clone());

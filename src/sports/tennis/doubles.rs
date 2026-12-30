@@ -26,7 +26,7 @@ use crate::play::{Actor, Cameras, Court, crowd::Mood, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
-use crate::ui::world::{WorldLabel, tag};
+use crate::ui::world::{WorldLabel, name_pill};
 
 /// Opciones de duración: juegos y si dos personas van a cada lado de la red.
 pub const LENGTHS: [(u8, bool); 4] = [(1, false), (3, false), (5, false), (3, true)];
@@ -94,6 +94,12 @@ pub fn behind(end: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     }
 }
 
+/// Quien se echa atrás más allá del fondo se lleva la cámara consigo: si no, se sale por abajo.
+pub fn retreat((eye, look, fov): (Vec3, Vec3, f32), end: f32, z: f32) -> (Vec3, Vec3, f32) {
+    let back = Vec3::Z * end * (z * end - 12.4).clamp(0.0, 4.0);
+    (eye + back, look + back, fov)
+}
+
 pub fn facing(yaw: f32) -> Quat {
     Quat::from_rotation_y(yaw)
 }
@@ -105,7 +111,7 @@ fn home_yaw(end: f32) -> f32 {
 
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, mut game: ResMut<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
     let (best_of, rivals) = LENGTHS[game.option.min(LENGTHS.len() - 1)];
-    let human: [bool; 4] = std::array::from_fn(|i| !session.automatic(&seats, i));
+    let human: [bool; 4] = std::array::from_fn(|i| session.person(&seats, i));
     let people: Vec<usize> = (0..4).filter(|i| human[*i]).collect();
     let teams = teams(&people, game.champion, rivals);
     game.teams = Some(teams.to_vec());
@@ -155,7 +161,7 @@ fn name(kit: &mut Kit, e: Entity, i: usize, session: &Session, teams: &[usize; 4
     let views: Vec<(Option<usize>, usize)> = if owners.is_empty() { vec![(None, 0)] } else { owners.iter().enumerate().map(|(k, o)| (Some(k), teams[*o])).collect() };
     for (view, near) in views {
         let label = WorldLabel { view, ..WorldLabel::over(e, if teams[i] == near { -0.32 } else { 2.15 }) };
-        let t = tag(&mut kit.commands, label, session.name(i), 20.0, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
+        let t = name_pill(&mut kit.commands, label, session.name(i), PLAYER_COLORS[i]);
         kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
     }
 }
@@ -651,12 +657,13 @@ fn film(duel: &mut Duel, cams: &mut Cameras, dt: f32) {
             // Entre la bola y su gente: así nadie pierde de vista a su tenista.
             let own = r.bodies[i].at;
             let look = Vec3::new(own.x * 0.55 + duel.focus.x * 0.45, duel.focus.y, 0.0);
-            fresh(cams.rig(i), behind(r.end(i), look, true));
+            fresh(cams.rig(i), retreat(behind(r.end(i), look, true), r.end(i), own.y));
         }
         return;
     }
     duel.view = (0..4).find(|i| r.bodies[*i].human).map_or(r.ends[0], |i| r.end(i));
-    let shot = behind(duel.view, duel.focus, false);
+    let last = (0..4).map(|i| r.bodies[i].at.y * duel.view).fold(0.0, f32::max);
+    let shot = retreat(behind(duel.view, duel.focus, false), duel.view, last * duel.view);
     fresh(&mut cams.main, shot);
 }
 

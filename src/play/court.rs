@@ -56,7 +56,7 @@ impl Court<'_, '_> {
 
     /// Quién juega de verdad ahora mismo: para repartir las vistas de la pantalla.
     pub fn people(&self) -> Vec<usize> {
-        (0..self.n()).filter(|i| !self.bot(*i)).collect()
+        self.session.people(&self.seats)
     }
 
     pub fn level(&self) -> Difficulty {

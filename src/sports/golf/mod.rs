@@ -95,6 +95,7 @@ fn plugin(app: &mut App) {
     for d in [Drill::Putting, Drill::Approach, Drill::TargetGolf] {
         play::install_drill(app, d, drills::setup, drills::play);
     }
+    app.add_systems(Update, scene::dim);
     app.add_systems(Update, scene::make_room.run_if(state_changed::<Screen>));
     app.add_systems(Update, (scene::tend, scene::flow, chart::draw, round::names).run_if(in_state(Screen::Match)));
 }

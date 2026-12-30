@@ -86,13 +86,14 @@ impl Stuff<'_, '_> {
     }
 }
 
-/// Cámara de siempre: detrás de los suyos y alta. `narrow`: media pantalla.
+/// Cámara de siempre: detrás de los suyos y muy alta, y algo hacia donde va la bola, para que la cabeza
+/// no la tape al llegar. `narrow`: media pantalla.
 pub fn behind(end: f32, x: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     let near = (focus.x - x).clamp(-1.6, 1.6);
     if narrow {
-        (Vec3::new(x + near * 0.18, 4.35, end * 5.3), Vec3::new(x + near * 0.30, 0.72, end * 0.25), 0.60)
+        (Vec3::new(x + near * 0.45, 5.30, end * 4.95), Vec3::new(x + near * 0.30, 0.72, end * 0.22), 0.64)
     } else {
-        (Vec3::new(x + near * 0.20, 4.10, end * 5.0), Vec3::new(x + near * 0.32, 0.80, -end * 0.05), 0.64)
+        (Vec3::new(x + near * 0.50, 5.05, end * 4.65), Vec3::new(x + near * 0.32, 0.80, -end * 0.02), 0.69)
     }
 }
 
@@ -121,7 +122,7 @@ pub fn seat(kit: &mut Kit, session: &Session, progress: &Progress, i: usize, hum
 }
 
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, game: Res<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut central: Query<&mut Visibility, With<Central>>) {
-    let human: [bool; 2] = std::array::from_fn(|i| !session.automatic(&seats, i));
+    let human: [bool; 2] = std::array::from_fn(|i| session.person(&seats, i));
     let level = lobby.difficulty;
     let skill = std::array::from_fn(|i| if game.champion == Some(i) { 1.0 } else { level.pick(0.35, 0.62, 0.86) });
     let first = usize::from(rand::random::<bool>());

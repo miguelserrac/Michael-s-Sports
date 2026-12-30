@@ -78,7 +78,7 @@ impl Studio {
         let only = std::env::var("ONLY").ok();
         // Las fotos de las tarjetas tardan casi un minuto: solo se hacen si se van a ver.
         let cards = ["sports", "activities", "setup"];
-        if only.as_ref().is_some_and(|o| !o.split(',').any(|o| cards.iter().any(|c| o.contains(c) || c.contains(o)))) {
+        if part().is_some() || only.as_ref().is_some_and(|o| !o.split(',').any(|o| cards.iter().any(|c| o.contains(c) || c.contains(o)))) {
             crate::booth::skip_cards(app.world_mut());
         }
         Self { app, target, folder, only, size }
@@ -218,6 +218,9 @@ fn avatars(s: &mut Studio) {
 fn shots() {
     let mut s = Studio::new();
     s.run(0.5);
+    if part().is_some() {
+        return activities(&mut s);
+    }
     avatars(&mut s);
     posters(&mut s);
     menus(&mut s);
@@ -228,7 +231,17 @@ fn shots() {
     views(&mut s);
     pieces(&mut s);
     finales(&mut s);
-    activities(&mut s);
+    if std::env::var("PART").is_err() {
+        activities(&mut s);
+    }
+}
+
+/// `PART=1/4`: solo la segunda de cuatro partes de las actividades y los retos; cualquier otra
+/// palabra (`PART=resto`), todo menos eso. Así Actions lo reparte entre varias máquinas.
+fn part() -> Option<(usize, usize)> {
+    let v = std::env::var("PART").ok()?;
+    let (k, n) = v.split_once('/')?;
+    Some((k.parse().ok()?, n.parse().ok().filter(|n| *n > 0)?))
 }
 
 /// `hud-0` a `hud-2`: las piezas del marcador; `hud-split-2` a `-4`, con la pantalla partida.
@@ -631,9 +644,15 @@ fn menus(s: &mut Studio) {
         s.act(UiAction::Goto(Screen::Setup));
         // Como lo manda la ventana: lo pulsado a mano se borra al empezar el fotograma.
         let window = s.app.world_mut().query_filtered::<Entity, With<Window>>().single(s.app.world()).unwrap();
-        s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Pressed, text: None, repeat: false, window });
+        let press = |s: &mut Studio| { s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Pressed, text: None, repeat: false, window }); };
+        press(s);
         s.run(2.0);
         s.snap("menu-f3");
+        // Y se quita, que tapa el marcador de las siguientes.
+        s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Released, text: None, repeat: false, window });
+        s.run(0.1);
+        press(s);
+        s.run(0.1);
     }
     // Una pantalla que sale y otra que entra, en tres instantes.
     for k in 0..3 {
@@ -778,7 +797,8 @@ fn finales(s: &mut Studio) {
 }
 
 /// Cada actividad que ya se puede jugar: `play-<slug>-tutorial`, `play-<slug>-<segundo>` y
-/// `play-<slug>-final`, y lo mismo con `drill-<slug>` para los retos. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan y `OPTION` y
+/// `play-<slug>-final`, y lo mismo con `drill-<slug>` para los retos. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan, `PEOPLE` entre cuántas
+/// vistas se parte la pantalla y `OPTION`,
 /// `LESSON=5,9` añade instantes del tutorial y `TIME` (0 día, 1 atardecer, 2 noche) lo demás. Los juega todos la CPU, para que haya acción.
 fn activities(s: &mut Studio) {
     let var = |name: &str| std::env::var(name).ok();
@@ -787,7 +807,7 @@ fn activities(s: &mut Studio) {
     // Los retos se graban igual, con el nombre `drill-<slug>`: los hace también la CPU.
     let drills = Drill::ALL.into_iter().filter(|d| d.info().ready).map(|d| (d.info().activity, Some(d), format!("drill-{}", d.info().slug)));
     let games = ActivityId::ALL.into_iter().filter(|a| a.spec().ready).map(|a| (a, None, format!("play-{}", a.spec().slug)));
-    for (id, drill, name) in games.chain(drills) {
+    for (_, (id, drill, name)) in games.chain(drills).enumerate().filter(|(i, _)| part().is_none_or(|(k, n)| i % n == k)) {
         let spec = id.spec();
         if !s.only.as_ref().is_none_or(|o| o.split(',').any(|o| name.contains(o) || o.starts_with(&name))) {
             continue;
@@ -807,6 +827,7 @@ fn activities(s: &mut Studio) {
             }
             lobby.daytime = Daytime::ALL[number("TIME").unwrap_or(0) % 3];
         }
+        crate::state::GHOSTS.store(number("PEOPLE").unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         s.act(drill.map_or(UiAction::Start, UiAction::PickDrill));
         s.run(1.0);
         s.snap(&format!("{name}-tutorial"));

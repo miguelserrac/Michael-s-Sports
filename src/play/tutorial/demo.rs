@@ -309,8 +309,8 @@ pub struct Demo {
 }
 
 /// Dónde está el móvil enorme y cuánto se agranda.
-pub const BIG: Vec3 = Vec3::new(1.22, 1.30, 0.55);
-const ZOOM: f32 = 5.4;
+pub const BIG: Vec3 = Vec3::new(1.12, 1.28, 0.55);
+const ZOOM: f32 = 4.9;
 
 /// Encuadre: ojo, mira y ángulo.
 pub const VIEW: (Vec3, Vec3, f32) = (Vec3::new(0.22, 1.95, 7.4), Vec3::new(0.22, 0.90, 0.0), 0.335);
@@ -392,11 +392,8 @@ pub fn stage(kit: &mut Kit, g: Gesture, how: How, spec: &AvatarSpec, color: Colo
         }
         loose = throws(g).map(|p| (gear::hold(kit, avatar, RIGHT, p, look), p));
     }
-    if g == Gesture::Punch {
-        gear::wear(kit, avatar, Piece::Headguard, look);
-        if how == How::Touch {
-            gear::wear(kit, avatar, Piece::BoxingGlove, look);
-        }
+    if g == Gesture::Punch && how == How::Touch {
+        gear::wear(kit, avatar, Piece::BoxingGlove, look);
     }
     if g == Gesture::Board {
         gear::wear(kit, avatar, Piece::Wakeboard, look);
