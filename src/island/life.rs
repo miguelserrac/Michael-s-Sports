@@ -46,7 +46,7 @@ pub(super) fn plugin(app: &mut App) {
 
 /// Solo sale a su hora.
 #[derive(Component)]
-pub(super) struct Shown(pub When);
+pub struct Shown(pub When);
 
 fn hours(mood: Res<Mood>, mut q: Query<(&Shown, &mut Visibility)>) {
     let t = match mood.now.night {

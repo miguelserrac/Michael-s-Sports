@@ -544,7 +544,7 @@ fn finales(s: &mut Studio) {
     use crate::play::Report;
     use crate::progress::Gain;
     use crate::training::Drill;
-    if !s.wants("results-table") && !s.wants("results-climb") && !s.wants("results-solo") && !s.wants("results-drill") && !s.wants("intro") && !s.wants("intro-champion") && !s.wants("replay") {
+    if !s.wants("results-table") && !s.wants("results-table3") && !s.wants("results-table8") && !s.wants("results-climb") && !s.wants("results-solo") && !s.wants("results-drill") && !s.wants("intro") && !s.wants("intro-champion") && !s.wants("replay") {
         return;
     }
     (1..=3).for_each(|k| { s.app.world_mut().resource_mut::<Seats>().join(k, &format!("t{k}")); });
@@ -563,6 +563,7 @@ fn finales(s: &mut Studio) {
             let mut lobby = world.resource_mut::<Lobby>();
             lobby.choose(id);
             lobby.players = n;
+            lobby.daytime = Daytime::ALL[var_number("TIME").unwrap_or(0) % 3];
         }
         s.act(UiAction::Start);
         let mut game = s.app.world_mut().resource_mut::<Match>();
@@ -596,7 +597,7 @@ fn finales(s: &mut Studio) {
         Gain { personal: true, badges: vec![1], ..gain(1, 941.0, 1012.0) },
         gain(2, 760.0, 722.0),
     ];
-    for (name, n) in [("results-table", 4), ("results-table8", 8)] {
+    for (name, n) in [("results-table", 4), ("results-table3", 3), ("results-table8", 8)] {
         if s.wants(name) {
             results(s, n, wins.clone(), None);
             s.run(5.0);

@@ -513,6 +513,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 #endif
         c = mix(c, vec3(0.90, 0.96, 0.98), foam);
         albedo = vec4(c, 1.0);
+        // La cortina de agua deja pasar la luz: no se apaga a la sombra del risco.
+        glow = c.rgb * drop * mix(0.55, 0.0, night);
         // De lejos, los rizos que ya no caben en un píxel pasan a ser aspereza.
         finish = mix(vec4(mix(0.17, 0.34, smoothstep(80.0, 700.0, far)), 0.5, 0.0, 0.0), vec4(0.95, 0.1, 0.0, 0.0), max(foam, drop));
 
@@ -567,6 +569,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.emissive = vec4(pbr.material.emissive.rgb + glow + bounce, 0.0);
 
     out.color = apply_pbr_lighting(pbr);
+    if booth && lights.directional_lights[0].direction_to_light.y < 0.6 {
+        // El fotomatón comparte sol con la isla: al atardecer y de noche se ilumina por su cuenta,
+        // para que los retratos no salgan a oscuras.
+        // Se sabe por lo bajo que está el sol: las caras no llevan la hora en su material.
+        let key = max(dot(pbr.N, normalize(vec3(5.5, 10.0, 7.0))), 0.0);
+        out.color = vec4(albedo.rgb * (vec3(1.0, 0.86, 0.64) * 2.6 * key + hemisphere * 1.1) + glow, out.color.a);
+    }
 #ifdef DISTANCE_FOG
     // Bruma propia: se funde con el cielo que hay justo detrás.
     if !booth && (pbr.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT) != 0u {
