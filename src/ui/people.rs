@@ -220,7 +220,7 @@ fn captions(path: &[Vec2], steps: &[Rank], y: impl Fn(Rank) -> f32, size: Vec2) 
     let clear = |r: Rect| path.windows(2).all(|p| (0..=40).all(|k| !r.inflate(6.0).contains(p[0].lerp(p[1], k as f32 / 40.0))));
     let mut out: Vec<(Rank, Rect)> = vec![];
     for &g in steps.iter().filter(|g| g.from() > 0.0) {
-        let (w, h) = (breadth(&caption(g), 20.0) + 6.0, 24.0);
+        let (w, h) = (breadth(&caption(g), 20.0) * 1.12 + 6.0, 24.0);
         let spots = [12.0, size.x - w - 12.0, (size.x - w) / 2.0].into_iter().flat_map(|x| [y(g) - 26.0, y(g) + 2.0].map(|y| Rect::new(x, y, x + w, y + h)));
         let free = spots.into_iter().find(|r| r.min.y >= 0.0 && r.max.y <= size.y && clear(*r) && out.iter().all(|o| o.1.intersect(*r).is_empty()) && steps.iter().all(|s| *s == g || !(r.min.y + 3.0..r.max.y - 3.0).contains(&y(*s))));
         out.extend(free.map(|r| (g, r)));
