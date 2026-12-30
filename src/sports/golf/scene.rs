@@ -18,6 +18,7 @@ use crate::kit::Kit;
 use crate::props;
 use crate::state::{Lobby, Screen};
 use crate::textures::{Painter, Tex};
+use crate::ui::scenery::CameraRig;
 
 /// La bola y la bandera se ven más grandes de lo que son, para que se sigan desde el sofá.
 pub const BIG: f32 = 2.1;
@@ -246,6 +247,38 @@ pub struct Set {
     pub ring: Entity,
     /// Rejilla del green y sus cuentas, que ruedan cuesta abajo.
     pub grid: Vec<Entity>,
+    /// Faroles del hoyo, que solo salen de noche.
+    pub lamps: Vec<Entity>,
+    /// Luz que acompaña de noche a lo que se mira.
+    pub beam: Entity,
+}
+
+/// Farol de pie en `at`, que solo sale y alumbra de noche.
+pub fn lantern(kit: &mut Kit, at: Vec3, power: f32) -> Entity {
+    let post = kit.cached("farol del campo", || {
+        let mut g = Geo::new();
+        g.tex(Tex::Wood).cylinder(Vec3::Y * -0.4, 0.075, 4.0, 0.02, hex(0x7a5236));
+        g.tex(Tex::Plain).cylinder(Vec3::Y * 3.6, 0.17, 0.07, 0.02, hex(0x3d5a66));
+        g.cylinder(Vec3::Y * 4.12, 0.21, 0.09, 0.03, hex(0x3d5a66));
+        g
+    });
+    let (toy, ball) = (kit.mats.toy.clone(), kit.ball());
+    let warm = kit.material("luz de farol", hex(0xffe3ae), |c| StandardMaterial { base_color: c, unlit: true, ..default() });
+    let bulb = kit.commands.spawn((Mesh3d(ball), MeshMaterial3d(warm), Transform::from_xyz(0.0, 3.9, 0.0).with_scale(Vec3::splat(0.25)), NotShadowCaster)).id();
+    let light = crate::play::fx::lamp(kit, Vec3::Y * 3.9, hex(0xffe2b4), power, 24.0);
+    kit.commands.spawn((Mesh3d(post), MeshMaterial3d(toy), Transform::from_translation(at), Visibility::default(), island::Shown(island::When::Night))).add_children(&[bulb, light]).id()
+}
+
+/// Dónde va esa luz: entre la cámara y lo que mira, y por encima.
+pub fn follow(rig: &CameraRig) -> Transform {
+    Transform::from_translation(rig.eye + (rig.look - rig.eye).clamp_length_max(4.5) * 0.9 + Vec3::Y * 3.2)
+}
+
+/// La luz que acompaña a quien juega de noche.
+pub fn beam(kit: &mut Kit) -> Entity {
+    let e = crate::play::fx::lamp(kit, Vec3::Y * 6.0, hex(0xfff0d6), 1_500_000.0, 22.0);
+    kit.commands.entity(e).insert(island::Shown(island::When::Night));
+    e
 }
 
 /// Dos gradas pequeñas tras el green, con su gente.
@@ -282,7 +315,8 @@ pub fn props(kit: &mut Kit, looks: &[Look], piece: Piece) -> Set {
     let dots = (0..DOTS).map(|_| kit.commands.spawn((Mesh3d(ball.clone()), MeshMaterial3d(white.clone()), hidden(), NotShadowCaster)).id()).collect();
     let ring = crate::play::fx::target_ring(kit, hex(0xffe04a));
     kit.commands.entity(ring).insert(hidden());
-    Set { balls, coins, dots, ring, grid: vec![] }
+    let beam = beam(kit);
+    Set { balls, coins, dots, ring, grid: vec![], lamps: vec![], beam }
 }
 
 /// Cuenta que rueda por la rejilla: de dónde sale, cuánto se mueve y su compás.

@@ -25,7 +25,7 @@ use crate::progress::Progress;
 use crate::sky;
 use crate::sports::golf::craft::firm;
 use crate::sports::golf::physics::{Event, Trace, Turf, turn};
-use crate::sports::golf::scene::{Frame, hidden, smooth};
+use crate::sports::golf::scene::{Frame, beam, follow, hidden, lantern, smooth};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
@@ -76,6 +76,8 @@ pub struct Round {
     /// Los mismos, en la boca de Kiko.
     bites: Vec<Entity>,
     kiko: Entity,
+    /// Luz que acompaña de noche a quien tira y luego a Kiko.
+    beam: Entity,
     targets: [Entity; 2],
     balloons: Vec<Entity>,
     dots: Vec<Entity>,
@@ -144,9 +146,9 @@ impl Round {
             let d = self.dir();
             return Transform::from_rotation(Quat::from_rotation_y(d.x.atan2(d.y)));
         }
-        // Los demás, a la izquierda, en dos filas.
+        // Los demás, a la izquierda, en filas de tres hacia delante.
         let k = (i + n - self.who) % n - 1;
-        let p = Vec3::new(-2.9 - 1.0 * (k % 4) as f32 - 0.4 * (k / 4) as f32, 0.0, 0.2 + 1.2 * (k / 4) as f32 - 0.35 * (k % 4) as f32);
+        let p = Vec3::new(-2.6 - 1.05 * (k % 3) as f32 - 0.5 * (k / 3) as f32, 0.0, -0.9 - 1.7 * (k / 3) as f32 - 0.3 * (k % 3) as f32);
         let p = p.with_y(self.meadow.height(p.xz()));
         let to = Vec3::new(0.5, 0.0, -9.0) - p;
         Transform::from_translation(p).with_rotation(Quat::from_rotation_y(to.x.atan2(to.z)))
@@ -199,10 +201,15 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         let p = Vec3::new(x, meadow.height(Vec2::new(x, z)), z);
         kids.push(crowd::stand(kit, Transform::from_translation(p).with_rotation(Quat::from_rotation_y(a)), 6.0, 2));
     }
+    let beam = beam(kit);
+    kids.push(beam);
+    for (x, z) in [(-9.5f32, -7.0f32), (10.5, -13.0), (-10.5, -25.0), (10.5, -31.0)] {
+        kids.push(lantern(kit, Vec3::new(x, meadow.height(Vec2::new(x, z)), z), 1_100_000.0));
+    }
     let stage = Stage::new(0, discs, |j| dice(j + seed * 977));
     let mut r = Round {
         meadow, cards: vec![Card::default(); n], discs, now: 0, stage, seed, who: 0, step: Step::Arrive, t: 0.0, clock: 0.0, form: vec![], avatars: vec![], looks,
-        discs_e, bites, kiko, targets, balloons, dots, wind: Vec3::ZERO, base: Vec2::NEG_Y, angle: 0.0, need: 0.5, preview: default(), seen: (0.0, 0.0), power: 0.0,
+        discs_e, bites, beam, kiko, targets, balloons, dots, wind: Vec3::ZERO, base: Vec2::NEG_Y, angle: 0.0, need: 0.5, preview: default(), seen: (0.0, 0.0), power: 0.0,
         plan: None, shot: None, trace: default(), chase: Chase { when: 9.0, at: Vec3::ZERO, how: Grab::Floor }, pops: vec![], popped: 0, next: 0, from: HOME, award: default(),
         mouthful: None, wet: false, warned: false, absent: vec![false; n], hurry: false, side: 1.0,
     };
@@ -291,7 +298,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
     }
     stroll(r, &court, &mut actors, dt);
     run(&mut kit, r, &mut hound, dt);
-    show(r, &court, &mut props);
+    show(r, &court, &w.rig, &mut props);
     board(&mut court, r);
 }
 
@@ -768,13 +775,14 @@ fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
         }
     }
     hats.into_iter().for_each(|p| fx::hooray(kit, p));
-    let far = 4.4 + 0.72 * n as f32;
-    let look = at + Vec3::Y * 1.05;
+    // Enteros entre el rótulo y las tarjetas.
+    let far = 8.2 + 0.26 * n as f32;
+    let look = at + Vec3::Y * 0.226 * far;
     w.rig.fly(vec![(at + Vec3::new(1.2, 2.8, far + 1.0), look, 0.76), (at + Vec3::new(0.0, 1.5, far), look, 0.66)], 2.8);
     r.go(Step::Finale);
 }
 
-fn show(r: &mut Round, court: &Court, props: &mut Props) {
+fn show(r: &mut Round, court: &Court, rig: &CameraRig, props: &mut Props) {
     let mut set = |e: Entity, t: Transform| {
         if let Ok(mut q) = props.get_mut(e) {
             *q = t;
@@ -805,6 +813,7 @@ fn show(r: &mut Round, court: &Court, props: &mut Props) {
             None => hidden(),
         });
     }
+    set(r.beam, follow(rig));
     let line = r.step == Step::Aim && !court.bot(r.who) && !r.preview.path.is_empty();
     let reach = court.level().pick(1.0, 0.55, 0.28) * r.preview.air;
     let march = (court.t() * 0.9).fract();

@@ -265,7 +265,7 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
     let (round, glow) = (kit.ball(), kit.material("resplandor", Color::WHITE.with_alpha(0.30), |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() }));
     let halo = kit.commands.spawn((Mesh3d(round), MeshMaterial3d(glow), hidden(), bevy::light::NotShadowCaster)).id();
     let tee = field.tee;
-    let mut kids: Vec<Entity> = set.balls.iter().chain(&set.coins).chain(&set.dots).chain([&set.ring, &halo]).copied().collect();
+    let mut kids: Vec<Entity> = set.balls.iter().chain(&set.coins).chain(&set.dots).chain([&set.ring, &halo, &set.beam]).copied().collect();
     for (b, l) in set.balls.iter().zip(&looks) {
         kit.commands.entity(*b).insert(Recorded);
         let t = gear::trail_like(kit, *b, Vec3::ZERO, lighten(l.color, 0.3).with_alpha(0.72), 0.085, 0.6);
@@ -447,7 +447,7 @@ fn tee_up(kit: &mut Kit, r: &mut Round) {
     r.last = None;
     r.plays.clear();
     r.trace = default();
-    for e in r.set.grid.drain(..) {
+    for e in r.set.grid.drain(..).chain(r.set.lamps.drain(..)) {
         kit.commands.entity(e).try_despawn();
     }
 }
@@ -469,6 +469,14 @@ fn present(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft) 
         for e in &r.set.grid {
             fx::loose(kit, *e);
         }
+    }
+    // Dos faroles tras el green y dos en la salida, por si se hace de noche.
+    let d = (r.field.cup - r.field.tee).with_y(0.0).normalize_or(Vec3::NEG_Z);
+    let s = Vec3::new(-d.z, 0.0, d.x);
+    for p in [r.field.cup + d * 7.0 + s * 6.5, r.field.cup + d * 7.0 - s * 6.5, r.field.tee + d * 3.5 + s * 6.0, r.field.tee + d * 3.5 - s * 6.0] {
+        let e = scene::lantern(kit, r.w(p.with_y(r.field.height(p.xz()))), 900_000.0);
+        fx::loose(kit, e);
+        r.set.lamps.push(e);
     }
     r.grid = false;
     let plan = Plan::new(&r.field);
@@ -1153,6 +1161,7 @@ fn show(kit: &mut Kit, r: &mut Round, court: &Court, w: &mut Stagecraft, props: 
         };
         set(*e, t);
     }
+    set(r.set.beam, scene::follow(&w.rig));
     // El aro marca hasta dónde llega con la fuerza justa.
     let ring = line && !putt && court.level() != Difficulty::Hard;
     let end = r.preview.end;
