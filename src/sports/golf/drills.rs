@@ -57,7 +57,7 @@ pub struct Islet {
 }
 
 /// La balsa de salida, en la isla, y su media anchura.
-const RAFT: Vec3 = Vec3::new(0.0, 1.0, 300.0);
+const RAFT: Vec3 = Vec3::new(64.0, 1.0, 300.0);
 const DECK: f32 = 3.4;
 /// A ras de agua.
 const AFLOAT: f32 = 0.42;
@@ -166,11 +166,12 @@ impl Range {
         match &self.place {
             Place::Links(f) if self.drill == Drill::Putting => {
                 // Alrededor del hoyo, siempre dentro del green.
-                let (c, r) = (f.hole.green.0.xz(), f.hole.green.1 - 0.6);
                 let start = self.spin + k as f32 * 2.4;
-                let at = |a: f32| f.cup.xz() + Vec2::from_angle(a) * PUTTS[k];
-                let a = (0..48).map(|j| start + j as f32 * TAU / 48.0).find(|a| at(*a).distance(c) < r).unwrap_or((c - f.cup.xz()).to_angle());
-                self.from = f.ground(at(a).extend(0.0).xzy());
+                let at = |a: f32, far: f32| f.cup.xz() + Vec2::from_angle(a) * far;
+                let inside = |a: &f32, far: f32| (0..8).all(|j| f.lie(at(*a, far) + Vec2::from_angle(j as f32 * TAU / 8.0) * 0.5) == Lie::Green);
+                // Si en ese green no cabe un putt tan largo, el más largo que quepa.
+                let (a, far) = (0..12).map(|i| PUTTS[k] * (1.0 - 0.06 * i as f32)).find_map(|far| (0..48).map(|j| start + j as f32 * TAU / 48.0).find(|a| inside(a, far)).map(|a| (a, far))).unwrap_or((start, 1.0));
+                self.from = f.ground(at(a, far).extend(0.0).xzy());
             }
             Place::Links(f) => {
                 let axis = &f.hole.fairway;
@@ -847,7 +848,7 @@ fn show(p: &Practice, court: &mut Court) {
     (hud.clock, hud.subtitle) = (format!("Bola {}", (r.ball + 1).min(r.total())), format!("de {}", r.total()));
     let on = matches!(p.step, Step::Aim | Step::Strike(_));
     let text = match r.drill {
-        Drill::Putting => format!("{} m", crate::play::decimal(PUTTS[r.ball.min(PUTTS.len() - 1)], 1)),
+        Drill::Putting => format!("{} m", crate::play::decimal(far, 1)),
         _ => format!("{far:.0} m"),
     };
     if on {
@@ -928,6 +929,25 @@ mod tests {
             if !(d.medal(all[2][12]) >= 3 && d.medal(all[2][24]) == 4) { wrong.push(format!("{d:?}: {:?}", all[2])) }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// En la bahía hay también catamaranes con público, gradas flotantes y rincones que descubrir.
+    #[test]
+    fn nothing_floats_among_the_islands() {
+        // Los del wakeboard y los de las motos, en metros de la isla.
+        let mut busy: Vec<(Vec2, f32)> = [(-20.0, 250.0), (22.0, 192.0), (-82.0, 122.0), (27.0, 88.0), (-26.0, 92.0)].map(|(x, z)| (Vec2::new(x, z), 12.0)).to_vec();
+        busy.extend(crate::island::sights::SIGHTS.iter().map(|s| (s.at().xz(), 4.0)));
+        let ours = islets().into_iter().map(|i| (i.at.xz(), i.r)).chain([(RAFT.xz(), DECK)]);
+        for (p, r) in ours {
+            assert!((0..16).all(|k| { let q = p + Vec2::from_angle(k as f32 * TAU / 16.0) * (r + 2.0); crate::island::height(q.x, q.y) < -0.8 }), "{p} no está en el agua");
+            for (q, other) in &busy {
+                assert!(p.distance(*q) > r + other, "{p} choca con {q}");
+                // Ni tapan la vista desde la balsa.
+                let (a, ab) = (RAFT.xz(), p - RAFT.xz());
+                let k = ((*q - a).dot(ab) / ab.length_squared().max(1.0)).clamp(0.0, 1.0);
+                assert!((a + ab * k).distance(*q) > *other, "{q} tapa {p}");
+            }
+        }
     }
 
     #[test]

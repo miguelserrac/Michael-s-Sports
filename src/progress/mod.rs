@@ -182,6 +182,11 @@ pub struct Records {
 }
 
 impl Records {
+    /// Quita las marcas imposibles de un archivo tocado a mano: nadie podría superarlas.
+    pub fn sanitize(&mut self) {
+        self.marks.retain(|_, b| b.value.is_finite());
+    }
+
     pub fn best(&self, id: ActivityId) -> Option<&Best> {
         self.marks.get(id.spec().slug)
     }
