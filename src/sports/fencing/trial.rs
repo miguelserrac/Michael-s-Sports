@@ -75,7 +75,7 @@ fn people_with_swords() {
             for i in 0..2 {
                 let foe = &b.men[1 - i];
                 goal[i] = Vec3::new(0.0, super::scene::DAIS + 1.12, foe.at);
-                if i < people && b.stage == bout::Stage::Fight { cut(i, now, foe.guard.map_or((now * 7.0) as u8 % 8, |g| nearest(mirror(g))), 0.75) }
+                if i < people && b.stage == bout::Stage::Fight { cut(i, now, foe.guard.map_or((now * 7.0) as u8 % 8, |g| nearest(mirror(g))), 0.75 + 0.32 * i as f32) }
                 if let bout::Move::Wind { at, .. } = b.men[i].doing && (0.24..0.27).contains(&(at - now)) { name = Some("aviso".into()) }
                 if b.men[i].guard.is_some() && name.is_none() && (now * 2.0).fract() < 0.03 { name = Some("guardia".into()) }
             }
@@ -125,7 +125,8 @@ fn people_with_swords() {
             // De la hoja, el tercio de arriba: lo más cerca que pasa del blanco.
             q.iter().filter(|(.., a)| a.struck() && matches!(a.acting(), Some((crate::avatar::Action::Cut(_), _)))).map(|(i, t, a)| (i.0, (3..9).map(|k| t.transform_point(a.tip(crate::gear::RIGHT, k as f32 * 0.1)).distance(goal[i.0])).fold(9.0f32, f32::min))).collect::<Vec<_>>()
         }).unwrap();
-        gaps.extend(struck.iter().map(|s| s.1));
+        // En la repetición nadie se mueve por su cuenta y lo último se repetiría.
+        if !s.app.world().resource::<crate::play::replay::Replay>().active() { gaps.extend(struck.iter().map(|s| s.1)) }
         s.app.world_mut().write_message_batch(moves);
         if let Some(name) = name {
             let k = taken.entry(name.clone()).or_default();
