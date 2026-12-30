@@ -262,7 +262,7 @@ pub fn fly(h: &Hit) -> Path {
             }
         }
         let limit = fence(bearing(p));
-        if out.gone.is_none() && out.wall.is_none() && was.xz().length() < limit && p.xz().length() >= limit && p.z < 0.0 {
+        if out.gone.is_none() && out.wall.is_none() && p.xz().length() >= limit && p.z < 0.0 {
             if p.y > WALL && out.bounce < 0.0 {
                 out.gone = Some(t);
             } else if p.y > WALL + 1.0 {
