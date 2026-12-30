@@ -198,7 +198,9 @@ pub fn frame(g: Gesture, how: How, t: f32) -> Frame {
         _ => {
             f.lean = Vec2::new(0.9 * sway(t, STEP), 0.55 * sway(t + 0.8, 5.0));
             f.grip = t > STEP + 0.2 && t < 2.0 * STEP;
-            (f.down, f.finger) = (true, f.lean * 0.5 + Vec2::NEG_Y * 0.3);
+            // Con el dedo, hacia arriba es subir: el morro va al revés que al inclinar el móvil.
+            let tip = if how == How::Touch { Vec2::new(f.lean.x, -f.lean.y) } else { f.lean };
+            (f.down, f.finger) = (true, tip * 0.5 + Vec2::NEG_Y * 0.3);
         }
     }
     if how == How::Sensors && !f.grip {

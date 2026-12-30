@@ -18,6 +18,7 @@ pub mod replay;
 pub mod results;
 #[cfg(test)]
 pub mod trial;
+pub mod rush;
 pub mod tutorial;
 pub mod views;
 pub mod wake;
@@ -228,6 +229,7 @@ pub fn plugin(app: &mut App) {
     crowd::plugin(app);
     views::plugin(app);
     wake::plugin(app);
+    rush::plugin(app);
 }
 
 fn enter(

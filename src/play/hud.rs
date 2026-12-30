@@ -255,6 +255,11 @@ impl Hud {
         self.items.retain(|i| i.key.0 != name);
     }
 
+    /// Quita solo la de ese número: con la pantalla dividida, la de una vista.
+    pub fn drop_one(&mut self, name: &'static str, k: usize) {
+        self.items.retain(|i| i.key != (name, k));
+    }
+
     fn set(&mut self, item: Item) {
         match self.items.iter_mut().find(|i| i.key == item.key) {
             Some(i) => *i = item,
