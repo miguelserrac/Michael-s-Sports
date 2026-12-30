@@ -84,20 +84,35 @@ pub fn row(n: usize, gap: f32) -> Vec<f32> {
 
 /// Nombre sobre la cabeza de un avatar.
 pub fn name_over(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32) {
-    name_in(kit, e, i, session, height, None);
+    name_tag(kit, WorldLabel::over(e, height), i, session);
 }
 
-/// Lo mismo con la pantalla dividida: un rótulo por vista, para que se lea en todas.
-pub fn name_in_views(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, views: usize) {
-    (0..views).for_each(|k| name_in(kit, e, i, session, height, Some(k)));
+/// Nombre para los demás: en la vista de cada persona salen los de quienes tiene a menos de `reach`
+/// metros, y nunca el suyo, que solo taparía. `people` son las que tienen vista.
+pub fn name_for_others(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, people: &[usize], reach: f32) -> Vec<Entity> {
+    let views: Vec<Option<usize>> = match people {
+        [] => vec![None],
+        [me] => if *me == i { vec![] } else { vec![None] },
+        _ => people.iter().take(4).enumerate().filter(|(_, p)| **p != i).map(|(k, _)| Some(k)).collect(),
+    };
+    if session.len() < 2 { return vec![] }
+    views.into_iter().map(|view| name_tag(kit, WorldLabel { view, reach, ..WorldLabel::over(e, height) }, i, session)).collect()
 }
 
-fn name_in(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, view: Option<usize>) {
+/// Al volver a una sola pantalla para el final: el nombre de quien gana, si la suya era la primera
+/// vista y por eso no lo tenía.
+pub fn crown(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, people: &[usize]) {
+    if session.len() > 1 && people.first() == Some(&i) {
+        name_over(kit, e, i, session, height);
+    }
+}
+
+fn name_tag(kit: &mut Kit, label: WorldLabel, i: usize, session: &Session) -> Entity {
     // Con mucha gente, los nombres largos encogen para no pisarse.
     let size = if session.len() > 5 { (150.0 / session.name(i).chars().count().max(1) as f32).clamp(14.0, 20.0) } else { 20.0 };
-    let label = WorldLabel { view, ..WorldLabel::over(e, height) };
     let t = tag(&mut kit.commands, label, session.name(i), size, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
     kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
+    t
 }
 
 /// Celebra a quien acaba de lograrlo.
@@ -119,7 +134,12 @@ pub fn pop_text(kit: &mut Kit, at: Vec3, text: &str, size: f32, color: Color, se
 /// Lo mismo pegado a algo que se mueve deprisa: le acompaña en vez de quedarse atrás. `e` tiene que
 /// ir suelto en la escena, no dentro de otro.
 pub fn pop_on(kit: &mut Kit, e: Entity, height: f32, text: &str, size: f32, color: Color, seconds: f32) {
-    let t = tag(&mut kit.commands, WorldLabel::over(e, height), text, size, color, Color::WHITE);
+    pop_beside(kit, e, Vec3::Y * height, text, size, color, seconds);
+}
+
+/// Con el sitio exacto, para cuando se mira desde arriba.
+pub fn pop_beside(kit: &mut Kit, e: Entity, at: Vec3, text: &str, size: f32, color: Color, seconds: f32) {
+    let t = tag(&mut kit.commands, WorldLabel { at, ..WorldLabel::over(e, 0.0) }, text, size, color, Color::WHITE);
     kit.commands.entity(t).insert((Ttl(seconds), SceneRoot, DespawnOnExit(Screen::Match)));
 }
 

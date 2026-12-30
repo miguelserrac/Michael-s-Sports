@@ -17,7 +17,7 @@ use crate::island::Ground;
 use crate::kit::Kit;
 use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad, PadKey};
-use crate::play::hud::{Corner, Gauge, Map, Piece};
+use crate::play::hud::{Corner, Gauge, Map, Piece, over_card, small_map};
 use crate::play::rush::Rush;
 use crate::play::views::Cameras;
 use crate::play::{Court, Match, crowd, fx, rank};
@@ -31,9 +31,10 @@ const CORAL: Color = hex(0xff7a5c);
 /// Dardos que se pueden ver a la vez.
 const DARTS: usize = 28;
 
-/// Globo `k` de la ristra de uno.
+/// Globo `k` de la ristra de uno. Cada persona tiene además el suyo de cristal, que lo releva cuando
+/// le tapa la vista.
 #[derive(Component)]
-pub struct Tied(usize, usize);
+pub struct Tied(usize, usize, bool);
 
 /// Su cordel, que se esconde con él.
 #[derive(Component)]
@@ -62,6 +63,8 @@ pub struct Stage {
     burst: Vec<bool>,
     end: Option<f32>,
     rushed: bool,
+    /// Globos que ahora son de cristal.
+    glass: Vec<[bool; STRING]>,
 }
 
 #[cfg(test)]
@@ -124,11 +127,16 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     let mut kids = vec![];
     let mut crafts = vec![];
     for i in 0..n {
-        let c = craft::spawn(&mut kit, &session, &game, &progress, i, &duel.who[i].plane, views);
+        let c = craft::spawn(&mut kit, &session, &game, &progress, i, &duel.who[i].plane, &people);
         kids.extend(c.parts());
         for k in 0..STRING {
             let mesh = kit.cached_kind("globo de la ristra", i, || { let mut g = Geo::new(); g.append(&decor::balloon(lighten(PLAYER_COLORS[i], 0.12)), Transform::from_xyz(0.0, -SMALL, 0.0).with_scale(Vec3::splat(SMALL))); g });
-            let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_translation(duel.who[i].balls[k].pos), Tied(i, k))).id();
+            let at = Transform::from_translation(duel.who[i].balls[k].pos);
+            if people.contains(&i) {
+                let glass = kit.material("globo de cristal", Color::srgba(1.0, 1.0, 1.0, 0.22), |c| StandardMaterial { base_color: c, perceptual_roughness: 1.0, reflectance: 0.05, alpha_mode: AlphaMode::Blend, ..default() });
+                kids.push(kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(glass), at, Visibility::Hidden, Tied(i, k, true), NotShadowCaster)).id());
+            }
+            let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), at, Tied(i, k, false))).id();
             // El cordel cuelga de la cola.
             let cord = gear::cord(&mut kit, (c.plane, Vec3::new(0.0, 0.75, -2.5)), (e, Vec3::Y * -SMALL), 0.12, CREAM);
             kit.commands.entity(cord).insert(Line(i, k));
@@ -169,7 +177,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     }
     // El mapa, solo de la zona: el corro de boyas.
     let ring: Vec<Vec2> = (0..=48).map(|k| ZONE.0 + Vec2::from_angle(k as f32 / 48.0 * std::f32::consts::TAU) * (ZONE.1 + 24.0)).collect();
-    kit.commands.insert_resource(Stage { duel, crafts, map: Map::new(&ring, true), split: people, burst: vec![false; n], end: None, rushed: false });
+    kit.commands.insert_resource(Stage { duel, crafts, map: Map::new(&ring, true), split: people, burst: vec![false; n], end: None, rushed: false, glass: vec![[false; STRING]; n] });
 }
 
 #[derive(SystemParam)]
@@ -201,6 +209,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
     let people = court.people();
     if people != st.split && st.end.is_none() {
         cams.split(&people);
+        ["mapa", "turbo"].iter().for_each(|k| court.hud.drop(k));
         st.split = people.clone();
     }
     let mut fire = vec![false; n];
@@ -249,6 +258,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
             st.end = Some(0.0);
             cams.join();
             cams.main.cut = true;
+            fx::crown(&mut kit, st.crafts[star(st)].plane, star(st), &court.session, 2.6, &people);
             ["mapa", "tiempo", "globos", "turbo"].iter().for_each(|k| court.hud.drop(k));
             sfx(&mut kit.commands, Sfx::Cheer);
             w.crowd.cheer(1.0);
@@ -265,6 +275,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         let f = &st.duel.who[i];
         st.crafts[i].draw(i, &f.plane, at[i], f.boost > 0.0, people.contains(&i), &mut q.rides, &mut q.actors, &mut q.rushes, &mut w.loops, dt);
     }
+    see_through(st, &mut cams, &people, &at);
     draw(st, &people, &at, &mut q, now, dt);
     cameras(st, &mut cams, &people, &at, dt);
     board(&mut court, st, &people);
@@ -343,11 +354,28 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
     }
 }
 
+/// Los globos de uno que se le ponen delante del avión o de la cámara se vuelven de cristal.
+fn see_through(st: &mut Stage, cams: &mut Cameras, people: &[usize], at: &[Transform]) {
+    for i in 0..st.glass.len() {
+        let own = people.contains(&i) && st.end.is_none();
+        let eye = if own { cams.rig(i).eye } else { Vec3::ZERO };
+        let me = at[i].translation + Vec3::Y * 0.8;
+        for k in 0..STRING {
+            let to = st.duel.who[i].balls[k].pos - eye;
+            // Con algo de margen para volver, y que no parpadee.
+            let slack = if st.glass[i][k] { 1.25 } else { 1.0 };
+            let big = SMALL / to.length().max(0.1);
+            let ahead = to.length() < me.distance(eye) + SMALL && to.angle_between(me - eye) < big + 0.10 * slack;
+            st.glass[i][k] = own && (ahead || to.length() < 8.0 * slack);
+        }
+    }
+}
+
 fn draw(st: &Stage, people: &[usize], at: &[Transform], q: &mut Bits, now: f32, dt: f32) {
     let d = &st.duel;
     for (t, mut to, mut seen) in &mut q.tied {
         let b = &d.who[t.0].balls[t.1];
-        seen.set_if_neq(if b.up { Visibility::Inherited } else { Visibility::Hidden });
+        seen.set_if_neq(if b.up && st.glass[t.0][t.1] == t.2 { Visibility::Inherited } else { Visibility::Hidden });
         // La cuerda sale del nudo: el globo se tumba con el viento.
         let from = d.who[t.0].tail();
         let pull = (b.pos - from).normalize_or(Vec3::Y);
@@ -390,7 +418,8 @@ fn draw(st: &Stage, people: &[usize], at: &[Transform], q: &mut Bits, now: f32, 
                 let to = d.who[*j].plane.pos - from;
                 let way = to.normalize_or(Vec3::NEG_Z);
                 // En corona alrededor del avión; más grande cuanto más cerca está.
-                t.translation = from + way * 4.3;
+                // La que mira hacia atrás baja un poco, para no tapar la avioneta.
+                t.translation = from + way * 4.3 - Vec3::Y * 3.2 * (-way.dot(me.dir())).max(0.0);
                 // Tumbada hacia quien mira, para que se vea entera y no de canto.
                 t.rotation = Quat::from_axis_angle(Quat::from_rotation_y(me.yaw) * Vec3::NEG_X, 0.7) * Quat::from_rotation_arc(Vec3::NEG_Z, way);
                 t.scale = Vec3::splat(0.55 + 0.75 * (1.0 - to.length() / 180.0).clamp(0.0, 1.0));
@@ -439,6 +468,8 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     }
     court.hud.hint.clear();
     if st.end.is_some() {
+        court.hud.clock.clear();
+        court.hud.subtitle.clear();
         return;
     }
     let left = (TIME - d.clock).max(0.0).ceil() as u32;
@@ -446,15 +477,18 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     court.hud.subtitle = if st.rushed { "Todo vale doble".into() } else { String::new() };
     let lead = [star(st)];
     let views = if people.is_empty() { &lead[..] } else { people };
-    for i in views.iter().copied() {
+    for (k, i) in views.iter().copied().enumerate() {
         let own = (views.len() > 1).then_some(i);
         let f = &d.who[i];
         let dots = (0..n).filter(|j| *j != i).chain([i]).map(|j| (j, d.who[j].plane.pos.xz()));
         let marks = d.golds.iter().filter(|g| g.wait <= 0.0).map(|g| (g.pos.xz(), true));
-        court.hud.pin("mapa", i, own, Corner::TopRight, Piece::Map(st.map.dots(dots).marks(marks)));
+        let map = Piece::Map(st.map.dots(dots).marks(marks));
+        if views.len() > 2 { court.hud.put("mapa", i, small_map(views.len(), k), map) } else { court.hud.pin("mapa", i, own, Corner::TopRight, map) }
         let full = f.tank >= 1.0;
         let label = if f.boost > 0.0 { "¡Acelerón!" } else if full { "Acelerón listo" } else { "Acelerón" };
-        court.hud.pin("turbo", i, own, Corner::Bottom, Piece::Bar(Gauge { label: label.into(), value: if f.boost > 0.0 { 1.0 } else { (f.tank * 20.0).round() / 20.0 }, color: if full { GOLD } else { hex(0x18b6b0) }, sweet: None }));
+        let bar = Piece::Bar(Gauge { label: label.into(), value: if f.boost > 0.0 { 1.0 } else { (f.tank * 20.0).round() / 20.0 }, color: if full { GOLD } else { hex(0x18b6b0) }, sweet: None });
+        // Con la pantalla partida, encima de su tarjeta: en el centro va el avión.
+        if own.is_some() { court.hud.put("turbo", i, over_card(views.len(), k, Vec2::new(232.0, 48.0)), bar) } else { court.hud.pin("turbo", i, None, Corner::Bottom, bar) }
     }
     if let [i] = people {
         court.hud.hint = if d.clock < 7.0 {
