@@ -32,7 +32,7 @@ impl Dummy {
         let (out, mail) = outbox();
         tx.send(NetEvent::Open { conn: CONN, out, link: Link::default() }).unwrap();
         let me = Self { tx, _mail: mail, sensors, clock: 100.0, todo: default(), turn: 0 };
-        me.send(ClientMsg::Hello { token: "0123456789abcdef0123456789abcdef".into(), hidden: false, os: Os::Android });
+        me.send(ClientMsg::Hello { token: "0123456789abcdef0123456789abcdef".into(), hidden: false, os: Os::Android, page: 0 });
         me
     }
 
