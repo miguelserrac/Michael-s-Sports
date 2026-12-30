@@ -381,7 +381,7 @@ impl Rally {
 
     /// Una persona ha dado un golpe con su mando.
     pub fn swing(&mut self, i: usize, s: &Swing, source: Source) {
-        let made = self.clock - s.ago.clamp(0.0, 0.3);
+        let made = self.clock - s.ago.clamp(0.0, 0.4);
         self.bodies[i].asleep = false;
         if self.clock < self.bodies[i].rest {
             return;

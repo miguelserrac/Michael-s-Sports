@@ -24,12 +24,17 @@ const MEMORY: f32 = 1.2;
 const GAP: f32 = 0.25;
 /// Fracción del gesto pleno a partir de la que empieza a ser un golpe.
 const START: f32 = 0.3;
+/// Un puñetazo corto apenas mueve la mano: se cuenta desde menos.
+const JAB: f32 = 0.22;
 /// Con esta fuerza ya no puede ser el brazo cogiendo impulso.
 const FIRM: f32 = 0.6;
 /// Lo que espera un golpe flojo, parada ya la mano, por si detrás viene el bueno. Si empieza a
 /// volver con ganas se espera más, hasta `LONGEST` desde el golpe.
 const HOLD: f32 = 0.16;
 const LONGEST: f32 = 0.55;
+/// Lo que hay que haber echado atrás la mano justo antes, en radianes y en metros, para saber que
+/// un golpe flojo es el golpe y no el impulso: entonces se da sin esperar.
+const WOUND: (f32, f32) = (0.2, 0.06);
 /// Nadie golpea dos veces en menos tiempo.
 const REST: f32 = 0.25;
 /// Durante este rato, lo que vaya en sentido contrario es el brazo que vuelve, salvo que sea
@@ -421,7 +426,8 @@ impl Tracker {
         let m = self.vigor(g, f) * sensitivity;
         let thrust = g == Gesture::Punch || f.turn.length() / full(g) * sensitivity < m * 0.99;
         let now = Peak { top: m, at: f.t, dir: if thrust { f.vel } else { f.turn }.normalize_or_zero(), thrust };
-        if m < START * 0.7 {
+        let start = if g == Gesture::Punch { JAB } else { START };
+        if m < start * 0.7 {
             self.armed = true;
         }
         if let Some(p) = &mut self.peak {
@@ -433,7 +439,7 @@ impl Tracker {
                 *p = now;
             }
         }
-        if self.peak.is_none() && m > START && self.fresh(&now) {
+        if self.peak.is_none() && m > start && self.fresh(&now) {
             self.peak = Some(now);
         }
         if let Some((p, until)) = &mut self.weak
@@ -470,9 +476,19 @@ impl Tracker {
             // Más flojo que el anterior: era el brazo volviendo.
             Some(b) if p.top < b.top * 0.7 => self.hit(b, t, sensitivity, out),
             // El puñetazo no se mide por el giro: su impulso va hacia atrás y ya no cuenta.
-            _ if p.top >= FIRM || g == Gesture::Punch => self.hit(p, t, sensitivity, out),
+            _ if p.top >= FIRM || g == Gesture::Punch || self.wound(&p) => self.hit(p, t, sensitivity, out),
             _ => self.weak = Some((p, t + HOLD)),
         }
+    }
+
+    /// ¿Venía de echar la mano atrás? Si acaba de golpear, eso es el brazo que vuelve.
+    fn wound(&self, p: &Peak) -> bool {
+        if self.done.is_some_and(|d| p.returns(&d) && p.at - d.at < REBOUND) {
+            return false;
+        }
+        let way = |f: &Frame| -(if p.thrust { f.vel } else { f.turn }).dot(p.dir);
+        let back: f32 = self.frames.iter().zip(self.frames.iter().skip(1)).filter(|(a, b)| p.at - a.t < 0.9 && b.t <= p.at).map(|(a, b)| way(a).max(0.0) * (b.t - a.t)).sum();
+        back > if p.thrust { WOUND.1 } else { WOUND.0 }
     }
 
     fn hit(&mut self, p: Peak, t: f32, sensitivity: f32, out: &mut Vec<Act>) {

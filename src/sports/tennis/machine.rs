@@ -237,7 +237,7 @@ impl Machine {
             return;
         }
         let Some(d) = self.due.filter(|d| d.armed.is_none()) else { return };
-        let late = self.clock - s.ago.clamp(0.0, 0.3) - (d.when - LEAD);
+        let late = self.clock - s.ago.clamp(0.0, 0.4) - (d.when - LEAD);
         // Muy lejos del momento ni cuenta como intento: estaría recolocando el brazo.
         if late < -0.9 {
             return;

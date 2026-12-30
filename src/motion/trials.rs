@@ -356,6 +356,22 @@ fn hits_say_where_how_hard_and_when() {
     }
 }
 
+/// Un golpe flojo de niño, a media amplitud y sin prisa, se anuncia casi tan pronto como uno
+/// fuerte: si no, la bola ya habría pasado.
+#[test]
+fn a_soft_hit_after_winding_up_does_not_wait() {
+    for hz in RATES {
+        for (g, k, slow) in [(Gesture::Racket, 0.55, 1.2), (Gesture::Racket, 0.7, 1.4), (Gesture::Paddle, 0.55, 1.2), (Gesture::Bat, 0.4, 1.2), (Gesture::Blade, 0.55, 1.4)] {
+            let mut take = good(g);
+            take.turn.iter_mut().for_each(|(t, v)| (*t, *v) = (0.6 + (*t - 0.6) * slow, *v * k));
+            let p = take.play(hz);
+            assert!(matches!(p.swings()[..], [s] if s.power < 0.75 && s.ago < 0.15), "{g:?} {k} {hz}: {:?}", p.acts);
+        }
+        let jab = Take::new(Gesture::Punch, FLAT).hand(Vec3::NEG_Z, &[(0.6, 0.0), (0.88, 0.25), (0.95, 0.25), (1.3, 0.0)]).play(hz);
+        assert_eq!(jab.swings().len(), 1, "un puñetazo de un palmo largo, {hz}: {:?}", jab.acts);
+    }
+}
+
 /// Dos golpes seguidos son dos; el brazo que vuelve, ninguno, aunque vuelva deprisa.
 #[test]
 fn quick_second_hits_count_and_the_arm_coming_back_does_not() {
