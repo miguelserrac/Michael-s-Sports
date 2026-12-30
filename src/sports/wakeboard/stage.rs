@@ -101,6 +101,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<Match>, progress: Re
     let foam = wake::spawn(&mut kit, Shape { wide: 1.0, spread: 2.1, life: 7.0, core: 0.9, arms: 0.5, gap: 1.6 });
     let trail = wake::spawn(&mut kit, Shape { wide: 0.18, spread: 0.45, life: 2.6, core: 0.95, arms: 0.6, gap: 0.8 });
     wake::pool(&mut kit, 120);
+    kids.extend(avatars.iter().chain(&cords).copied());
     kit.adopt(root, &kids);
     // Con muchos jugadores, pasadas más cortas.
     let span = match n { 0..=2 => 50.0, 3..=4 => 42.0, 5..=6 => 34.0, _ => 30.0 };
@@ -565,7 +566,7 @@ fn finish(court: &mut Court, st: &Stage) {
     let reports = rank(&marks, false, |i| {
         let r = &st.riders[i];
         let tricks: u32 = r.made.iter().sum();
-        format!("{tricks} {}, racha de {}", if tricks == 1 { "truco" } else { "trucos" }, r.best_combo)
+        format!("{} puntos, {tricks} {} y racha de {}", r.score, if tricks == 1 { "truco" } else { "trucos" }, r.best_combo)
     });
     court.finish(reports);
 }

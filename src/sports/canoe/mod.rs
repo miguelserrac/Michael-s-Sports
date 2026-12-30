@@ -58,7 +58,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Como el agua", text: "Baja de 80 segundos.", test: Test::Mark(80.0) },
                 Badge { title: "Sin un rasguño", text: "Termina sin tocar una sola roca.", test: Test::Stat("no_hits", 1.0) },
                 Badge { title: "Metrónomo", text: "Da 40 paladas perfectas en una bajada.", test: Test::Stat("perfect", 40.0) },
-                Badge { title: "Diez mil metros", text: "Rema diez kilómetros en total.", test: Test::Total("metres", 10000.0) },
+                Badge { title: "¡Cuac!", text: "Dos familias del río no se lo esperaban.", test: Test::Secret("ducks", 1.0) },
                 Badge { title: "Río revuelto", text: "Gana a Olalla Rápidos.", test: Test::Champion },
             ],
             ready: true,

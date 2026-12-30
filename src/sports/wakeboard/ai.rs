@@ -53,10 +53,10 @@ impl Pilot {
     fn choose(&mut self, r: &Rider) {
         self.planned = true;
         self.trick = None;
-        if self.rand.unit() > 0.45 + 0.55 * self.skill {
+        if self.rand.unit() > 0.20 + 0.80 * self.skill {
             return;
         }
-        let greedy = self.rand.unit() < 0.09 * (1.2 - self.skill);
+        let greedy = self.rand.unit() < 0.04 + 0.50 * (1.0 - self.skill);
         let wait = self.rand.range(0.08, 0.10 + 0.25 * (1.0 - self.skill));
         let room = r.left() - wait - if greedy { -0.30 } else { 0.06 };
         let fits: Vec<Trick> = Trick::ALL.into_iter().filter(|t| t.time() < room).collect();

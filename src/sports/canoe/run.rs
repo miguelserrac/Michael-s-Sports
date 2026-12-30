@@ -51,7 +51,6 @@ pub struct Rider {
     pub hits: u32,
     pub perfect: u32,
     pub strokes: u32,
-    pub metres: f32,
     far: f32,
     idle: f32,
     /// Tregua tras un golpe, para no contarlo dos veces.
@@ -77,7 +76,7 @@ impl Run {
             .map(|i| {
                 let (at, dir) = grid(&course, i, n);
                 let boat = Canoe::new(at, dir);
-                Rider { old: (boat.pos, boat.yaw), boat, pilot: Pilot::default(), next: 0, streak: 0, missed: 0, hits: 0, perfect: 0, strokes: 0, metres: 0.0, far: 0.0, idle: 0.0, safe: 0.0 }
+                Rider { old: (boat.pos, boat.yaw), boat, pilot: Pilot::default(), next: 0, streak: 0, missed: 0, hits: 0, perfect: 0, strokes: 0, far: 0.0, idle: 0.0, safe: 0.0 }
             })
             .collect();
         Self { scared: vec![0.0; course.ducks.len()], course, race, riders, rand: Rand(seed | 1), left: 0.0, now: 0.0 }
@@ -188,7 +187,6 @@ impl Run {
         let q = &mut self.race.runners[i];
         let (done, side) = (q.done, q.side);
         if q.end.is_none() {
-            r.metres += r.boat.speed() * STEP;
         }
         while let Some(g) = self.course.gates.get(r.next).filter(|g| done >= g.s) {
             let k = r.next;

@@ -44,6 +44,8 @@ struct Craft {
     /// Salpicadura pendiente: lado, segundos que faltan y fuerza.
     dip: Option<(Side, f32, f32)>,
     drip: f32,
+    /// Familias de patos que ha hecho volar.
+    quacks: u32,
 }
 
 #[derive(Resource)]
@@ -80,7 +82,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         if views > 0 { fx::name_in_views(&mut kit, boat, i, &session, 1.75, views) } else { fx::name_over(&mut kit, boat, i, &session, 1.75) }
         let wake = wake::spawn(&mut kit, Shape { wide: 0.26, spread: 0.50, life: 3.4, core: 0.45, arms: 0.7, gap: 0.7 });
         kids.push(boat);
-        crafts.push(Craft { boat, avatar, wake, heading: at.dir(), roll: Vec2::ZERO, dip: None, drip: 0.0 });
+        crafts.push(Craft { boat, avatar, wake, heading: at.dir(), roll: Vec2::ZERO, dip: None, drip: 0.0, quacks: 0 });
     }
     wake::pool(&mut kit, if views > 0 { 140 } else { 100 });
     kit.adopt(root, &kids);
@@ -285,6 +287,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             }
         }
         Event::Quack { k } => {
+            st.crafts[i].quacks += 1;
             let c = &st.run.course;
             let at = c.track.at(c.ducks[k].s).beside(c.duck(k, st.run.now()).0);
             fx::drops(kit, at, Vec3::Y, 0.4);
@@ -527,7 +530,7 @@ fn finish(court: &mut Court, st: &Stage) {
         let r = &run.riders[i];
         court.stat(i, "no_hits", f32::from(run.race.runners[i].end.is_some() && r.hits == 0));
         court.stat(i, "perfect", r.perfect as f32);
-        court.stat(i, "metres", r.metres);
+        court.stat(i, "ducks", f32::from(st.crafts[i].quacks >= 2));
     }
     let reports = run.race.reports(|i| {
         if run.race.runners[i].end.is_none() {

@@ -52,9 +52,9 @@ pub static SPORT: SportDef = SportDef {
                 },
             ],
             mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
-            solo: [400.0, 800.0, 1400.0],
+            solo: [900.0, 2200.0, 4200.0],
             badges: [
-                Badge { title: "Mil puntos", text: "Suma 1000 puntos en una pasada.", test: Test::Mark(1000.0) },
+                Badge { title: "Tres mil puntos", text: "Suma 3000 puntos en una pasada.", test: Test::Mark(3000.0) },
                 Badge { title: "Nivel máximo", text: "Alcanza el nivel cinco de salto.", test: Test::Stat("level", 5.0) },
                 Badge { title: "Diez aterrizajes", text: "Encadena diez caídas perfectas.", test: Test::Stat("combo", 10.0) },
                 Badge { title: "Lunático", text: "Pasa 300 segundos en el aire en total.", test: Test::Total("air", 300.0) },
