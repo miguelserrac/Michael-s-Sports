@@ -57,7 +57,7 @@ pub struct Feel {
 impl Feel {
     pub const CLASSIC: Feel = Feel { aim: throw::AIM, counter: 0.0, haste: 1.25 };
     pub const GIANT: Feel = Feel { aim: 0.12, counter: 0.0, haste: 1.15 };
-    pub const TRICKS: Feel = Feel { aim: super::courses::AIM, counter: 0.62, haste: 1.0 };
+    pub const TRICKS: Feel = Feel { aim: super::courses::AIM, counter: 0.62, haste: 1.3 };
 }
 
 /// Todo lo que necesita una partida, en un solo parámetro de sistema.
@@ -417,13 +417,14 @@ impl Stage {
             sfx(&mut h.kit.commands, Sfx::Tick);
         }
         let end = LIMIT + if c.grip { 4.0 } else { 0.0 };
-        if out.is_none() && t > end {
+        if out.is_none() && self.pending.is_none() && t > end {
             out = Some(Swing::new(0.3).side(gauss(0.0, 0.2)));
         }
         let key = |label: &str, off: bool| PadKey { label: label.into(), off, ..default() };
         let title = if late { format!("Tira ya: {}", (end - t).ceil().max(0.0)) } else { "¡Te toca!".to_string() };
         let keys = vec![key("Izquierda", self.shift < -throw::SHIFT + 0.01), key("Derecha", self.shift > throw::SHIFT - 0.01)];
-        h.court.pad(me, title, tip, out.is_none(), Pad::new(Gesture::Bowl).grip("Coger la bola").keys(keys));
+        // En cuanto hay tiro, aunque falte colocarse, el mando descansa.
+        h.court.pad(me, title, tip, out.is_none() && self.pending.is_none(), Pad::new(Gesture::Bowl).grip("Coger la bola").keys(keys));
         if out.is_some() {
             h.court.buzz(me, Haptic::Good);
         }
@@ -519,9 +520,9 @@ impl Stage {
         self.follow(h, ball.pos + o, ball.vel);
         let run = &self.lanes[self.on].world;
         let past = ball.pos.z < -self.lanes[self.on].deep - 0.75 || ball.pos.y < -0.2;
-        let stuck = ball.vel.length() < 0.12 && t > 1.5;
+        let stuck = ball.vel.length() < 0.35 && t > 1.5;
         let touched = run.pins.iter().any(|p| !p.asleep || !p.standing(run.deck));
-        let limit = if many { 9.5 } else { 11.0 };
+        let limit = if many { 9.5 } else { 8.0 };
         let still = run.settled();
         if !((past || stuck) && still || t > limit) {
             return None;
