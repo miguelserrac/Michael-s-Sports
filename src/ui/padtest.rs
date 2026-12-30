@@ -156,7 +156,7 @@ fn facts(s: &Signal, live: bool, wide: bool) -> Vec<(&'static str, String)> {
         }),
         ("Vía", if wide { s.link.to_string() } else if s.link.stream { "POST + SSE".into() } else { "WebSocket".into() }),
         ("Retraso", match (live, s.rtt) {
-            (true, Some(r)) if wide => format!("{} (ida y vuelta, {})", ms(s.delay), ms(r)),
+            (true, Some(r)) if wide => format!("{}, eco {}", ms(s.delay), ms(r)),
             (true, _) => ms(s.delay),
             // Sin sensores solo se conoce el eco.
             (false, Some(r)) => format!("Eco: {}", ms(r)),
@@ -272,7 +272,7 @@ mod tests {
         let s = Signal { rate: 60.0, arrivals: 57.8, delay: 0.034, rtt: Some(0.021), ..default() };
         let say = |live, wide| facts(&s, live, wide).into_iter().map(|f| f.1).collect::<Vec<_>>();
         assert_eq!(say(true, false)[0], "58 de 60 /s");
-        assert_eq!(say(true, true)[2], "34 ms (ida y vuelta, 21 ms)");
+        assert_eq!(say(true, true)[2], "34 ms, eco 21 ms");
         assert_eq!((say(false, true)[0].as_str(), say(false, true)[2].as_str()), ("Ninguno", "Eco: 21 ms"));
         assert_ne!(health(&s, true), health(&Signal { arrivals: 20.0, ..s }, true));
     }

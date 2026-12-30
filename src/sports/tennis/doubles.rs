@@ -26,7 +26,7 @@ use crate::play::{Actor, Cameras, Court, crowd::Mood, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
-use crate::ui::world::{WorldLabel, tag};
+use crate::ui::world::{WorldLabel, name_pill};
 
 /// Opciones de duración: juegos y si dos personas van a cada lado de la red.
 pub const LENGTHS: [(u8, bool); 4] = [(1, false), (3, false), (5, false), (3, true)];
@@ -155,7 +155,7 @@ fn name(kit: &mut Kit, e: Entity, i: usize, session: &Session, teams: &[usize; 4
     let views: Vec<(Option<usize>, usize)> = if owners.is_empty() { vec![(None, 0)] } else { owners.iter().enumerate().map(|(k, o)| (Some(k), teams[*o])).collect() };
     for (view, near) in views {
         let label = WorldLabel { view, ..WorldLabel::over(e, if teams[i] == near { -0.32 } else { 2.15 }) };
-        let t = tag(&mut kit.commands, label, session.name(i), 20.0, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
+        let t = name_pill(&mut kit.commands, label, session.name(i), PLAYER_COLORS[i]);
         kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
     }
 }

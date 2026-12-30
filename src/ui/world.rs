@@ -6,6 +6,7 @@ use bevy::{ecs::entity::EntityHashMap, prelude::*};
 
 use super::scenery::MainCamera;
 use super::widgets::*;
+use crate::geo::{darken, lighten};
 use crate::play::views::{ViewCamera, Views};
 
 /// Coloca el nodo centrado sobre un punto del mundo (o sobre una entidad).
@@ -28,9 +29,6 @@ impl WorldLabel {
     pub fn over(e: Entity, height: f32) -> Self {
         Self { at: Vec3::Y * height, follow: Some(e), view: None, reach: f32::MAX }
     }
-}
-
-impl WorldLabel {
 }
 
 /// Alto a partir del cual un rótulo es un cartel, y no un nombre que deba hacer sitio.
@@ -78,6 +76,7 @@ pub fn place_labels(
     window: Single<&Window>,
     time: Res<Time<Real>>,
     replay: Option<Res<crate::play::replay::Replay>>,
+    taken: Res<crate::play::hud::Taken>,
     mut lifts: Local<EntityHashMap<f32>>,
     mut labels: Query<(Entity, &WorldLabel, &mut Node, &ComputedNode, &mut Visibility, Has<ChildOf>)>,
 ) {
@@ -126,9 +125,8 @@ pub fn place_labels(
                 }
                 (node.left, node.top) = (px(p.x), px(p.y));
                 if l.follow.is_some() && half.y * 2.0 < NAME_HEIGHT {
-                    who.push((e, p.y, if p.x + half.x * 2.0 - off.x > CORNER.x { off.y + CORNER.y - half.y } else { f32::MIN }));
-                    // El contorno y la sombra ocupan más que la letra: se dejan solapar un poco.
-                    let r = Rect::from_corners(p + half * Vec2::new(0.02, 0.13), p + half * Vec2::new(1.98, 1.87));
+                    who.push((e, p.y, if p.x + half.x * 2.0 - off.x > CORNER.x { off.y + CORNER.y - half.y } else { f32::MIN }, off));
+                    let r = Rect::from_corners(p, p + half * 2.0);
                     names.push((r, lifts.get(&e).is_some_and(|l| *l > 4.0)));
                 }
                 true
@@ -140,18 +138,37 @@ pub fn place_labels(
     }
     let ease = 1.0 - (-12.0 * time.delta_secs()).exp();
     let before = std::mem::take(&mut *lifts);
-    for (&(e, top, roof), goal) in who.iter().zip(stack(&names)) {
+    for ((&(e, top, roof, off), goal), (r, _)) in who.iter().zip(stack(&names)).zip(&names) {
         // Uno nuevo sale ya colocado; los demás se deslizan.
         let lift = before.get(&e).map_or(goal, |&l| l + (goal - l) * ease);
         lifts.insert(e, lift);
         if let Ok((_, _, mut node, _, mut vis, _)) = labels.get_mut(e) {
             node.top = px(top - lift);
             // Levantado hasta los botones de la esquina ya no cabe: mejor sin él.
-            if top - lift < roof - 1.0 {
+            // Ni asomando a medias por detrás del minimapa o de una tarjeta, ni encima de otro nombre
+            // cuando ya no queda sitio más arriba.
+            let r = Rect { min: r.min - Vec2::Y * lift - off, max: r.max - Vec2::Y * lift - off };
+            if top - lift < roof - 1.0 || goal >= MAX_LIFT || taken.0.iter().any(|t| t.contains(r.center()) || t.intersect(r).size().element_product() > r.size().element_product() * 0.3) {
                 vis.set_if_neq(Visibility::Hidden);
             }
         }
     }
+}
+
+/// Nombre de un jugador: pastilla de su color con letra blanca, que se lee desde el sofá sobre
+/// cualquier fondo. La letra de color con filo blanco se perdía en la hierba, el agua y la arena.
+pub fn name_pill(commands: &mut Commands, label: WorldLabel, name: &str, color: Color) -> Entity {
+    commands
+        .spawn((
+            Node { position_type: PositionType::Absolute, border: UiRect::all(px(2.0)), border_radius: BorderRadius::MAX, padding: UiRect::axes(px(9.0), px(0.0)), ..default() },
+            BackgroundColor(alpha(darken(color, 0.34), 0.94)),
+            BorderColor::all(lighten(color, 0.45)),
+            label,
+            Visibility::Hidden,
+            super::nav::Spring::from(0.3),
+        ))
+        .with_children(|p| super::widgets::label(p, name, 20.0, Color::WHITE))
+        .id()
 }
 
 /// Rótulo flotante: texto con contorno grueso y rebote de entrada.

@@ -190,7 +190,7 @@ fn table(p: &mut Ui, game: &Match, session: &Session, photos: &mut Photos) {
             ))
             .with_children(|p| {
                 let tall = h - 2.0 * BEVEL;
-                line(p, [2.0, 0.0, 56.0, tall], &format!("{}º", r.place), h * 0.44, if first { hex(0x8f5600) } else { hex(0x56607c) }, JustifyContent::Center);
+                line(p, [2.0, 0.0, 56.0, tall], &format!("{}.º", r.place), h * 0.44, if first { hex(0x8f5600) } else { hex(0x56607c) }, JustifyContent::Center);
                 p.spawn(at(60.0, 4.0, tall - 8.0, tall - 8.0)).with_children(|p| portrait(p, tall - 8.0, c, face));
                 let gain = game.gains.iter().find(|g| g.player == i).map(|g| g.short()).unwrap_or_default();
                 let (x, w) = (64.0 + tall, 518.0 - tall - 82.0 - if gain.is_empty() { 0.0 } else { 84.0 });
@@ -237,7 +237,7 @@ fn climb(p: &mut Ui, y: f32, g: &Gain, game: &Match, session: &Session, progress
         p.spawn(at(12.0, 8.0, 56.0, 56.0)).with_children(|p| portrait(p, 56.0, c, face));
         line(p, [78.0, 6.0, 246.0, 32.0], &spec.name, 26.0, darken(c, 0.35), JustifyContent::Start);
         let place = game.reports.get(g.player).map_or(0, |r| r.place);
-        line(p, [78.0, 37.0, 246.0, 28.0], &format!("{place}º en {}", def.title), 20.0, hex(0x4a5878), JustifyContent::Start);
+        line(p, [78.0, 37.0, 246.0, 28.0], &format!("{place}.º en {}", def.title), 20.0, hex(0x4a5878), JustifyContent::Start);
         p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::End, ..at(300.0, 8.0, 104.0, 56.0) }).with_children(|p| chip(p, if d == 0 { "Igual".into() } else { g.short() }, 24.0, if d == 0 { hex(0x5d6883) } else { ink }, Color::WHITE));
         counter(p, [412.0, 4.0, 122.0, 62.0], g.before, g.after, WAIT, 42.0, INK);
         chart(p, [12.0, 68.0, 518.0, 126.0], &line_, def.color, Some(WAIT));
@@ -349,7 +349,7 @@ fn relay(p: &mut Ui, d: Drill, game: &Match, session: &Session, photos: &mut Pho
             ))
             .with_children(|p| {
                 let tall = h - 2.0 * BEVEL;
-                line(p, [2.0, 0.0, 56.0, tall], &format!("{}º", r.place), h * 0.44, hex(0x56607c), JustifyContent::Center);
+                line(p, [2.0, 0.0, 56.0, tall], &format!("{}.º", r.place), h * 0.44, hex(0x56607c), JustifyContent::Center);
                 p.spawn(at(60.0, 4.0, tall - 8.0, tall - 8.0)).with_children(|p| portrait(p, tall - 8.0, c, face));
                 line(p, [64.0 + tall, 0.0, 178.0, tall], session.name(g.player), 23.0, darken(c, 0.35), JustifyContent::Start);
                 line(p, [250.0 + tall, 0.0, 188.0 - tall, tall], &r.detail, 20.0, INK, JustifyContent::End);
@@ -428,7 +428,7 @@ pub fn phone(game: &Match, i: usize, host: bool) -> PhoneView {
         buttons.push(Button::new("exit", "Menú", UiAction::ExitToMenu).style("gris"));
     }
     PhoneView::Result {
-        title: if game.drill.is_some() { "¡Reto terminado!".into() } else if r.place == 1 { "¡Victoria!".into() } else { format!("{}º puesto", r.place) },
+        title: if game.drill.is_some() { "¡Reto terminado!".into() } else if r.place == 1 { "¡Victoria!".into() } else { format!("{}.º puesto", r.place) },
         place: r.place,
         text: r.detail,
         gains: mine.iter().flat_map(|g| g.long()).collect(),

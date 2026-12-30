@@ -30,7 +30,7 @@ use crate::ui::canvas;
 use crate::ui::nav::Spring;
 use crate::ui::scenery::SceneRoot;
 use crate::ui::widgets::*;
-use crate::ui::world::{WorldLabel, tag};
+use crate::ui::world::{WorldLabel, name_pill, tag};
 
 /// Desaparece pasados unos segundos.
 #[derive(Component)]
@@ -105,9 +105,7 @@ pub fn crown(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32,
 }
 
 fn name_tag(kit: &mut Kit, label: WorldLabel, i: usize, session: &Session) -> Entity {
-    // Con mucha gente, los nombres largos encogen para no pisarse.
-    let size = if session.len() > 5 { (150.0 / session.name(i).chars().count().max(1) as f32).clamp(14.0, 20.0) } else { 20.0 };
-    let t = tag(&mut kit.commands, label, session.name(i), size, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
+    let t = name_pill(&mut kit.commands, label, session.name(i), PLAYER_COLORS[i]);
     kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
     t
 }

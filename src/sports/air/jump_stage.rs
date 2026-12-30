@@ -651,6 +651,10 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     let lead = [star(st)];
     let views = if people.is_empty() { &lead[..] } else { people };
     let many = views.len();
+    // Si la cámara cambia de paracaidista, lo del anterior se va con él.
+    if people.is_empty() {
+        PIECES.iter().for_each(|k| court.hud.drop(k));
+    }
     for (k, i) in views.iter().copied().enumerate() {
         let own = (views.len() > 1).then_some(i);
         let d = &j.who[i];
