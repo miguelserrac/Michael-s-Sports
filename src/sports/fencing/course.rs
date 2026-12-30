@@ -129,7 +129,7 @@ fn deck(kit: &mut Kit, c: &Course, kids: &mut Vec<Entity>) {
                 let spot = c.spot(m as f32 + 0.5);
                 let p = spot.beside(if right { spot.half - 0.16 } else { 0.16 - spot.half });
                 let q = Quat::from_rotation_y((-spot.dir.x).atan2(-spot.dir.z));
-                let h = 0.26 + 0.05 * dice(m as usize + 40);
+                let h = 0.26 + 0.05 * dice((m + 46) as usize);
                 g.tex(Tex::Masonry).stone(p + Vec3::Y * h, q, Vec3::new(0.15, h, 0.49), 0.05, MARBLE).stone(p + Vec3::Y * (h * 2.0 + 0.04), q, Vec3::new(0.21, 0.05, 0.50), 0.03, STONE);
             }
         }

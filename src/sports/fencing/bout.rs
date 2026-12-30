@@ -8,8 +8,10 @@ use crate::motion::Swing;
 use crate::sports::tennis::ai::{Luck, mix};
 
 /// Lo buena que es la CPU y lo que se perdona, en fácil, medio y difícil.
-pub const SKILLS: [f32; 3] = [0.35, 0.50, 0.72];
-pub const LEVELS: [f32; 3] = [0.0, 0.30, 0.60];
+pub const SKILLS: [f32; 3] = [0.35, 0.50, 0.68];
+pub const LEVELS: [f32; 3] = [0.0, 0.20, 0.30];
+pub const CHAMPION: f32 = 0.78;
+
 /// Paso de la simulación.
 pub const STEP: f32 = 1.0 / 120.0;
 /// Borde de la tarima y distancia de combate.
@@ -89,6 +91,9 @@ pub struct Fighter {
     pub wins: u8,
     /// Para las insignias: golpes recibidos y paradas seguidas.
     pub hurt: u32,
+    /// Asaltos ganados sin recibir un golpe.
+    pub clean: u32,
+    fresh: bool,
     pub blocks: u32,
     pub best_blocks: u32,
     pub hits: u32,
@@ -108,7 +113,7 @@ pub fn end(i: usize) -> f32 {
 impl Fighter {
     pub fn new(i: usize, human: bool, skill: f32) -> Self {
         Self {
-            at: end(i) * GAP / 2.0, v: 0.0, human, skill, doing: Move::Free, guard: None, stamina: 1.0, spent: false, wins: 0, hurt: 0, blocks: 0, best_blocks: 0, hits: 0, habit: (9, 0), think: 0.0, feint: false,
+            at: end(i) * GAP / 2.0, v: 0.0, human, skill, doing: Move::Free, guard: None, stamina: 1.0, spent: false, wins: 0, hurt: 0, clean: 0, fresh: true, blocks: 0, best_blocks: 0, hits: 0, habit: (9, 0), think: 0.0, feint: false,
             warned: false,
         }
     }
@@ -150,7 +155,7 @@ impl Bout {
     fn salute(&mut self) {
         self.round += 1;
         for (i, m) in self.men.iter_mut().enumerate() {
-            (m.at, m.v, m.doing, m.guard, m.stamina, m.spent, m.habit, m.warned) = (end(i) * GAP / 2.0, 0.0, Move::Free, None, 1.0, false, (9, 0), false);
+            (m.at, m.v, m.doing, m.guard, m.stamina, m.spent, m.habit, m.warned, m.fresh) = (end(i) * GAP / 2.0, 0.0, Move::Free, None, 1.0, false, (9, 0), false, true);
         }
         self.stage = Stage::Salute(self.clock + if self.round == 1 { 1.6 } else { 2.0 });
         self.events.push(News::Round(self.round));
@@ -328,12 +333,13 @@ impl Bout {
         let guarded = self.men[foe].guard.is_some();
         let hurry = 1.0 + ((now - self.since - HURRY) / 20.0).max(0.0) * 0.7;
         let might = if self.men[i].human { 1.0 } else { self.level.might * mix(0.85, 1.15, self.men[i].skill) };
-        let push = 0.46 * force * might * hurry * if open { 1.30 } else if guarded { 0.75 } else { 1.0 };
+        let push = 0.42 * force * might * hurry * if open { 1.30 } else if guarded { 0.75 } else { 1.0 };
         let was = self.men[foe].dazed();
         let d = &mut self.men[foe];
         d.v += end(foe) * push * 7.0;
         d.stamina = (d.stamina - 0.06).max(0.0);
         d.hurt += 1;
+        d.fresh = false;
         d.blocks = 0;
         // Un aturdido se despeja con el segundo golpe: no hay racha sin fin.
         d.doing = if was { Move::Free } else { Move::Back(now + 0.26) };
@@ -346,6 +352,7 @@ impl Bout {
     fn fall(&mut self, i: usize) {
         let w = 1 - i;
         self.men[w].wins += 1;
+        self.men[w].clean += u32::from(self.men[w].fresh);
         self.splashes[w] += 1;
         self.quick[w] += u32::from(self.clock - self.since < 10.0);
         self.men[i].v = end(i) * 2.2;
@@ -531,7 +538,7 @@ pub mod tests {
             hits += b.events.drain(..).filter(|e| matches!(e, News::Hit { .. })).count();
         }
         assert_eq!((b.men[0].wins, b.men[1].wins, b.splashes[0]), (2, 0, 2));
-        assert!((8..=16).contains(&hits), "{hits} golpes para dos asaltos");
+        assert!((8..=20).contains(&hits), "{hits} golpes para dos asaltos");
     }
 
     #[test]
@@ -574,7 +581,7 @@ pub mod tests {
 
     #[test]
     fn a_child_wins_on_easy_and_the_champion_is_hard() {
-        let (easy, medium, hard, champion) = (table(SKILLS[0], LEVELS[0], CHILD), table(SKILLS[1], LEVELS[1], GOOD), table(SKILLS[2], LEVELS[2], GOOD), table(1.0, LEVELS[2], GOOD));
+        let (easy, medium, hard, champion) = (table(SKILLS[0], LEVELS[0], CHILD), table(SKILLS[1], LEVELS[1], GOOD), table(SKILLS[2], LEVELS[2], GOOD), table(CHAMPION, LEVELS[2], GOOD));
         assert!(easy.0 > 0.65 && (0.45..0.95).contains(&medium.0));
         assert!(hard.0 <= medium.0 + 0.05 && champion.0 <= hard.0 + 0.08 && (0.05..0.60).contains(&champion.0));
         assert!([easy, medium, hard, champion].iter().all(|t| (25.0..160.0).contains(&t.1)));

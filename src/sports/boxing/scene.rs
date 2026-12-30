@@ -9,13 +9,13 @@ use bevy::prelude::*;
 use super::bout::{Blow, Kind};
 use crate::avatar::{Action, Anim, AvatarAnim, AvatarSpec};
 use crate::booth::View;
-use crate::catalog::Sport;
 use crate::decor::*;
 use crate::gear;
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::motion::Side;
 use crate::play::{crowd, fx};
+use crate::sports::table_tennis::scene::stranger;
 use crate::state::*;
 use crate::textures::Tex;
 
@@ -125,14 +125,14 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
 }
 
 /// Gradas a los lados, jurado y curiosos.
-pub fn people(kit: &mut Kit, kids: &mut Vec<Entity>) {
+pub fn people(kit: &mut Kit, session: &Session, kids: &mut Vec<Entity>) {
     kids.push(crowd::stand(kit, put(-6.6, 0.07, 0.0, FRAC_PI_2, 1.0), 7.5, 3));
     kids.push(crowd::stand(kit, put(7.3, 0.07, 0.0, -FRAC_PI_2, 1.0), 7.5, 2));
     for (x, yaw) in [(-3.4f32, 0.35f32), (3.4, -0.35)] {
         kids.push(crowd::stand(kit, put(x, 0.07, -7.3, yaw, 1.0), 3.6, 2));
     }
     for (k, z) in [-0.6f32, 0.6].into_iter().enumerate() {
-        let who = AvatarSpec::guest("jurado", ["Rosalía", "Fermín"][k], 6 + k * 5);
+        let who = stranger(session, "jurado", 6 + k * 5);
         kids.push(kit.avatar_playing(&who, put(5.55, 0.07, z, -FRAC_PI_2, 1.0), Anim::Watch, k as f32));
     }
 }
@@ -155,7 +155,8 @@ pub fn judge() -> AvatarSpec {
 
 /// Un boxeador con guantes grandes y casco.
 pub fn dress(kit: &mut Kit, e: Entity, look: gear::Look) {
-    gear::suit_up(kit, e, Sport::Boxing, look);
+    // Sin casco: así se ven las caras. Los guantes ya son enormes.
+    gear::wear(kit, e, gear::Piece::BoxingGlove, look);
 }
 
 // ---------------------------------------------------------------- Señales
@@ -174,8 +175,9 @@ pub enum Sign {
 
 pub fn warnings(kit: &mut Kit, who: usize, kids: &mut Vec<Entity>) {
     let hidden = Transform::from_scale(Vec3::splat(1e-3));
+    let bright = |c: u32| Color::LinearRgba(hex(c).to_linear() * 2.0);
     let mut glow = |name: &'static str, c: Color| kit.material(name, c, |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, depth_bias: 80.0, cull_mode: None, ..default() });
-    let (green, amber) = (glow("flecha de esquiva", hex(0x3fe0c8)), glow("aro de golpe", hex(0xffa62b)));
+    let (green, amber) = (glow("flecha de esquiva", bright(0x3fe0c8)), glow("aro de golpe", bright(0xffb020)));
     let mesh = kit.cached("flecha de esquiva", crate::sports::fencing::scene::arrow);
     kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(green), hidden, Warning(who, Sign::Slip), NotShadowCaster)).id());
     let mesh = kit.cached("aro de golpe", || {

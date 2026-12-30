@@ -226,7 +226,7 @@ pub fn checkpoint(level: u32) -> bool {
 impl Run {
     pub fn new(course: usize, human: bool, skill: f32, level: f32, seed: u64) -> Self {
         let mut r = Self {
-            clock: 0.0, left: 0.0, stage: Stage::Walk, level: 1, at: 0.0, hearts: HEARTS, lives: if level < 0.25 { 3 } else { 2 }, foes: vec![], queue: vec![], score: 0, streak: 0, best: 0, hurt: 0, blocks: 0, swings: 0, guard: None,
+            clock: 0.0, left: 0.0, stage: Stage::Walk, level: 1, at: 0.0, hearts: HEARTS, lives: if level < 0.25 { 4 } else { 3 }, foes: vec![], queue: vec![], score: 0, streak: 0, best: 0, hurt: 0, blocks: 0, swings: 0, guard: None,
             stamina: 1.0, human, skill, course, tuning: Tuning::level(level), k: level, checkpoint: 1, flying: None, ready: 0.0, daze: 0.0, safe: 0.0, last_out: 0.0, next_id: 0, plan: None, raise: None, luck: Luck::new(seed), events: vec![],
         };
         r.queue = wave(course, 1);
@@ -329,9 +329,9 @@ impl Run {
     fn fight(&mut self) {
         let now = self.clock;
         // Salen de a pocos: tantos a la vez como apriete el tramo.
-        let crowd = 1 + (self.level as usize + 1) / 3 + usize::from(self.k > 0.7);
+        let crowd = 1 + (self.level as usize + 1) / 7 + usize::from(self.k > 0.7);
         let alive = self.foes.iter().filter(|f| !f.out()).count();
-        if !self.queue.is_empty() && alive < crowd.min(4) && (alive == 0 && now - self.last_out > 0.25 || self.foes.last().is_none_or(|f| now - f.born > mix(1.7, 0.9, self.level as f32 / 10.0))) {
+        if !self.queue.is_empty() && alive < crowd.min(4) && (alive == 0 && now - self.last_out > 0.25 || self.foes.last().is_none_or(|f| now - f.born > mix(1.7, 0.9, self.level as f32 / 10.0) * 1.27)) {
             let kind = self.queue.remove(0);
             self.spawn(kind);
         }
@@ -363,7 +363,7 @@ impl Run {
             self.checkpoint = self.level;
             self.events.push(News::Checkpoint(self.level));
             if self.hearts < HEARTS {
-                self.hearts += 1;
+                self.hearts = HEARTS;
                 self.events.push(News::Heart);
             }
         }
@@ -410,7 +410,7 @@ impl Run {
                     return;
                 }
                 let dir = (self.luck.unit() * 8.0) as u8 % 8;
-                let secs = self.tuning.warn * kind.warn() * mix(1.1, 0.9, self.level as f32 / 10.0);
+                let secs = 1.19 * self.tuning.warn * kind.warn() * mix(1.1, 0.9, self.level as f32 / 10.0);
                 let f = &mut self.foes[k];
                 (f.doing, f.guard) = (Doing::Wind { dir, at: now + secs }, None);
                 let lead = if kind == Kind::Thrower { FLIGHT } else { 0.17 };
@@ -434,7 +434,7 @@ impl Run {
     }
 
     fn rest(&mut self, k: usize) {
-        let pause = mix(1.5, 0.75, self.k) * (0.7 + 0.6 * self.luck.unit()) * if self.foes[k].kind == Kind::Boss { 0.7 } else { 1.0 };
+        let pause = mix(3.0, 1.55, self.k) * (0.7 + 0.6 * self.luck.unit()) * if self.foes[k].kind == Kind::Boss { 0.7 } else { 1.0 };
         let line = matches!(self.foes[k].kind, Kind::Guard | Kind::Boss).then(|| way((self.luck.unit() * 4.0) as u8));
         let now = self.clock;
         let f = &mut self.foes[k];
@@ -492,6 +492,11 @@ impl Run {
         self.score += 1;
         self.streak += 1;
         self.best = self.best.max(self.streak);
+        // Una buena racha devuelve un corazón.
+        if self.streak.is_multiple_of(5) && self.hearts < HEARTS && self.hearts > 0 {
+            self.hearts += 1;
+            self.events.push(News::Heart);
+        }
     }
 
     /// El corte de quien juega llega a lo que tenga delante.
@@ -550,7 +555,8 @@ impl Run {
         }
         let line = self.raise.filter(|r| now >= r.0 && now < r.1 && self.flying.is_none() && now > self.daze).map(|r| r.2);
         self.guard = line;
-        if line.is_some() {
+        // Con un golpe encima no se lanza a cortar: no le daría tiempo a cubrirse.
+        if line.is_some() || self.raise.is_some_and(|r| now < r.1 && now > r.0 - 0.30) {
             return;
         }
         match self.plan {
@@ -654,6 +660,6 @@ mod tests {
         };
         let (child, normal, good, best) = (run(0.35, 0.0), run(0.62, 0.5), run(0.86, 0.5), run(1.0, 0.0));
         assert!(child.1 > 4.0 && child.3 > 60.0, "{child:?}");
-        assert!(normal.0 < good.0 && best.2 > 12 && good.2 > 2 && best.3 < 420.0, "{normal:?} {good:?} {best:?}");
+        assert!(normal.2 < good.2 && best.2 > 14 && good.2 > 8 && best.3 < 420.0, "{normal:?} {good:?} {best:?}");
     }
 }

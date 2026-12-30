@@ -39,7 +39,7 @@ pub fn table(kit: &mut Kit) -> Entity {
     let mesh = kit.cached("mesa de ping-pong", table_mesh);
     let mesh_net = kit.cached("red de ping-pong", || {
         let mut g = Geo::new();
-        g.tex(Tex::Net).surface(24, 3, false, |u, v| Vec3::new((u * 2.0 - 1.0) * POST, TABLE + 0.004 + v * (NET - 0.012), 0.0), |_, _| hex(0x1d2c36));
+        g.tex(Tex::Net).surface(24, 3, false, |u, v| Vec3::new((u * 2.0 - 1.0) * POST, TABLE + 0.004 + v * (NET - 0.012), 0.0), |_, _| hex(0x1d2c36)).finer(5.0);
         g
     });
     let (toy, net) = (kit.mats.toy.clone(), kit.mats.net.clone());
@@ -55,8 +55,8 @@ fn table_mesh() -> Geo {
     g.tex(Tex::Plain);
     top(&mut g, 0.0, 0.0, HALF, LONG, 0.0, BLUE);
     for s in [-1.0, 1.0] {
-        top(&mut g, s * (HALF - 0.011), 0.0, 0.011, LONG, 0.0012, LINE);
-        top(&mut g, 0.0, s * (LONG - 0.011), HALF, 0.011, 0.0012, LINE);
+        top(&mut g, s * (HALF - 0.010), 0.0, 0.011, LONG + 0.0005, 0.0012, LINE);
+        top(&mut g, 0.0, s * (LONG - 0.010), HALF, 0.011, 0.0012, LINE);
     }
     top(&mut g, 0.0, 0.0, 0.004, LONG, 0.0012, LINE);
     // Canto y bastidor.
@@ -247,12 +247,18 @@ fn paddle_rack() -> Geo {
 }
 
 /// Gradas a los lados y gente de pie al fondo.
-pub fn people(kit: &mut Kit, kids: &mut Vec<Entity>) {
+/// Alguien que pasaba por allí y que no se parece a quienes juegan.
+pub fn stranger(session: &Session, slug: &str, k: usize) -> AvatarSpec {
+    let look = |j: usize| AvatarSpec::guest(slug, slug, j);
+    (k..k + 4).map(look).find(|g| !session.players.iter().any(|p| p.spec.hair == g.hair && p.spec.hat == g.hat)).unwrap_or_else(|| look(k))
+}
+
+pub fn people(kit: &mut Kit, session: &Session, kids: &mut Vec<Entity>) {
     for s in [-1.0f32, 1.0] {
         kids.push(crowd::stand(kit, put(s * 5.55, 0.0, 0.0, -s * FRAC_PI_2, 1.0), 9.0, 2));
     }
     for (k, (x, z, yaw)) in [(-7.6f32, -6.2f32, 0.62f32), (-5.6, -6.9, 0.45), (6.1, -6.7, -0.6)].into_iter().enumerate() {
-        let who = AvatarSpec::guest("paseo", ["Lola", "Nico", "Vera"][k], 2 + k * 3);
+        let who = stranger(session, "paseo", 2 + k * 3);
         kids.push(kit.avatar_playing(&who, put(x, 0.0, z, yaw, 1.0), if k == 0 { Anim::Idle } else { Anim::Clap }, k as f32 * 1.7));
     }
 }
@@ -280,7 +286,7 @@ pub struct Digit(pub usize, pub usize);
 const BOARD: Vec3 = Vec3::new(-2.75, 0.0, -0.55);
 
 /// Mesita con el marcador de cartones y quien los pasa, sentado detrás.
-pub fn board(kit: &mut Kit, kids: &mut Vec<Entity>) {
+pub fn board(kit: &mut Kit, session: &Session, kids: &mut Vec<Entity>) {
     let mut g = Geo::new();
     g.tex(Tex::Wood).rounded_box(Vec3::Y * 0.70, Vec3::new(0.52, 0.02, 0.24), 0.015, HONEY);
     for (x, z) in [(-0.46, -0.18), (0.46, -0.18), (-0.46, 0.18), (0.46, 0.18)] {
@@ -301,7 +307,7 @@ pub fn board(kit: &mut Kit, kids: &mut Vec<Entity>) {
             kids.push(kit.commands.spawn((Mesh3d(blank.clone()), MeshMaterial3d(glow.clone()), at * spot, Digit(i, place), NotShadowCaster)).id());
         }
     }
-    let judge = AvatarSpec::guest("jueza", "Jueza", 8);
+    let judge = stranger(session, "jueza", 12);
     kids.push(kit.avatar_playing(&judge, at * Transform::from_xyz(0.0, 0.0, -0.62), Anim::Idle, 0.4));
 }
 
@@ -618,7 +624,7 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
 
 /// Reto: la máquina en primer plano, tres bolas en el aire y quien las espera, al atardecer.
 pub fn poster_drill(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
-    seaside(kit, kids, hex(0xf2a65e));
+    seaside(kit, kids, hex(0xff8f7a));
     let turn = Quat::from_rotation_y(PI);
     let t = table(kit);
     kids.push(t);

@@ -61,8 +61,8 @@ pub static SPORT: SportDef = SportDef {
             solo: [0.0, 1.0, 2.0],
             badges: [
                 Badge { title: "Al agua, patos", text: "Gana un asalto en menos de diez segundos.", test: Test::Stat("quick", 1.0) },
-                Badge { title: "Ni un rasguño", text: "Gana el duelo sin recibir un solo golpe.", test: Test::Stat("untouched", 1.0) },
-                Badge { title: "Muralla", text: "Bloquea ocho golpes seguidos.", test: Test::Stat("block_row", 8.0) },
+                Badge { title: "Ni un rasguño", text: "Gana un asalto sin que te toquen.", test: Test::Stat("untouched", 1.0) },
+                Badge { title: "Muralla", text: "Bloquea tres golpes seguidos.", test: Test::Stat("block_row", 3.0) },
                 Badge { title: "Remojón general", text: "Tira al agua a 50 rivales.", test: Test::Total("splashes", 50.0) },
                 Badge { title: "Punto y aparte", text: "Gana a Íñigo Estoque.", test: Test::Champion },
             ],
@@ -201,10 +201,10 @@ mod tests {
     fn badges_are_within_reach() {
         use bout::tests::{GOOD, Hand, play};
         let sharp = Hand { react: 0.28, block: 0.97, read: 0.95, pause: 0.45 };
-        let duels: Vec<bout::Bout> = (0..60).map(|s| play([true, false], [0.5, bout::SKILLS[0]], 0.0, if s % 2 == 0 { sharp } else { GOOD }, s * 5 + 3).0).collect();
+        let duels: Vec<bout::Bout> = (0..60).map(|s| play([true, false], [0.5, bout::SKILLS[s as usize % 2]], 0.0, if s % 2 == 0 { sharp } else { GOOD }, s * 5 + 3).0).collect();
         assert!(duels.iter().any(|b| b.quick[0] > 0), "ningún asalto rápido");
-        assert!(duels.iter().any(|b| b.men[0].wins == bout::WINS && b.men[0].hurt == 0), "siempre le tocan");
-        assert!(duels.iter().map(|b| b.men[0].best_blocks).max() >= Some(6), "{:?}", duels.iter().map(|b| b.men[0].best_blocks).max());
+        assert!(duels.iter().any(|b| b.men[0].clean > 0), "siempre le tocan");
+        assert!(duels.iter().map(|b| b.men[0].best_blocks).max() >= Some(3), "{:?}", duels.iter().map(|b| b.men[0].best_blocks).max());
         let hand = cuts::tests::Hand { react: 0.34, sd: 0.08, slip: 0.01 };
         let games: Vec<cuts::Table> = (0..60).map(|s| cuts::tests::play(0.86, 1.0, hand, s + 1).0).collect();
         assert!(games.iter().any(|g| g.men[0].fastest < slicing::LIGHTNING) && games.iter().any(|g| g.men[0].errors == 0) && games.iter().any(|g| g.men[0].cakes > 0));

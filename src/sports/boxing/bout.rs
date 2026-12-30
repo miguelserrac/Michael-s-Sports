@@ -16,6 +16,16 @@ pub const COUNT: f32 = 0.85;
 /// Lo buena que es la CPU y lo que se perdona, en fácil, medio y difícil.
 pub const SKILLS: [f32; 3] = [0.30, 0.55, 0.80];
 pub const LEVELS: [f32; 3] = [0.0, 0.40, 0.75];
+pub const CHAMPION: f32 = 1.0;
+
+// Solo mientras se ajusta: el buscador de las pruebas cambia estos números.
+#[cfg(test)]
+thread_local!(pub static KNOBS: std::cell::Cell<[f32; 10]> = const { std::cell::Cell::new([f32::NAN; 10]) });
+fn knob(_k: usize, d: f32) -> f32 {
+    #[cfg(test)]
+    { let v = KNOBS.get()[_k]; if !v.is_nan() { return v } }
+    d
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -40,7 +50,7 @@ impl Kind {
     fn harm(self) -> f32 {
         match self {
             Kind::Jab => 4.5,
-            Kind::Body => 5.0,
+            Kind::Body => 3.4,
             Kind::Hook => 7.0,
             Kind::Upper => 8.5,
         }
@@ -187,6 +197,8 @@ pub struct Boxer {
     feint: bool,
     duck: Option<(f32, f32)>,
     combo: u8,
+    /// Guantes arriba hasta entonces, por haber encajado.
+    shy: f32,
     habit: (Kind, u32),
 }
 
@@ -194,7 +206,7 @@ impl Boxer {
     fn new(human: bool, skill: f32) -> Self {
         Self {
             human, skill, health: 1.0, stamina: 1.0, doing: Move::Free, cover: false, lean: 0.0, leaned: 0.0, stiff: 0.0, last: None, downs: 0, round_downs: 0, effort: 0.0, clean: 0, harm: 0.0, total: 0.0, counters: 0, points: 0, rounds: 0, think: 0.0,
-            feint: false, duck: None, combo: 0, habit: (Kind::Jab, 0),
+            feint: false, duck: None, combo: 0, shy: 0.0, habit: (Kind::Jab, 0),
         }
     }
 
@@ -300,7 +312,7 @@ impl Bout {
         let now = self.clock;
         let m = &mut self.men[i];
         let weak = m.stamina < 0.12;
-        m.stamina = (m.stamina - blow.kind.cost()).max(0.0);
+        m.stamina = (m.stamina - blow.kind.cost() * knob(5, 1.0)).max(0.0);
         m.last = Some((blow.hand, now));
         m.cover = false;
         m.habit = if m.habit.0 == blow.kind { (blow.kind, m.habit.1 + 1) } else { (blow.kind, 1) };
@@ -343,6 +355,8 @@ impl Bout {
         for m in &mut self.men {
             if let Move::Back(until) | Move::Open(until) = m.doing && now >= until {
                 m.doing = Move::Free;
+                // Una CPU con oficio vuelve siempre con los guantes arriba.
+                if !m.human { m.cover = m.stamina > 0.1 && self.luck.unit() < mix(0.10, knob(6, 0.8), m.skill) }
             }
             // Pegar cansa; con la guardia arriba se recupera despacio.
             let rate = match m.doing {
@@ -383,7 +397,7 @@ impl Bout {
         let (now, foe) = (self.clock, 1 - i);
         let d = &self.men[foe];
         if Self::slips(d.lean, blow) {
-            self.men[i].doing = Move::Open(now + mix(0.75, 0.55, self.level * f32::from(!self.men[i].human)));
+            self.men[i].doing = Move::Open(now + mix(0.75, 0.42, self.level * f32::from(!self.men[i].human)));
             self.men[foe].think = now + mix(0.35, 0.10, self.men[foe].skill);
             self.events.push(News::Dodged { who: i, blow });
             return;
@@ -394,6 +408,8 @@ impl Bout {
             d.health = (d.health - blow.kind.harm() * blow.force * 0.0012).max(0.02);
             self.men[i].doing = Move::Back(now + 0.26);
             self.events.push(News::Covered { who: i, blow });
+            // Y quien para, contesta.
+            if !self.men[foe].human { self.men[foe].think = self.men[foe].think.min(now + mix(0.45, 0.08, self.men[foe].skill)) }
             // Sin aire, los guantes bajan.
             if self.men[foe].stamina <= 0.0 {
                 self.men[foe].doing = Move::Open(now + 0.7);
@@ -402,19 +418,24 @@ impl Bout {
             }
             return;
         }
-        let counter = matches!(d.doing, Move::Wind { .. } | Move::Open(_));
+        // Pillarle justo cuando va a soltar el puño, o al descubierto.
+        let counter = match d.doing { Move::Open(_) => true, Move::Wind { at, .. } => at - now < knob(0, 0.30), _ => false };
         let was_open = d.open();
+        // Antes de tiempo no corta lo que está armando: hay intercambio.
+        let tough = !counter && matches!(d.doing, Move::Wind { .. });
         // En fácil, la CPU pega con cariño.
-        let might = if self.men[i].human { mix(1.15, 0.95, self.level) } else { mix(0.55, 0.95, self.level) * mix(0.9, 1.08, self.men[i].skill) };
-        let harm = blow.kind.harm() * blow.force * might * if counter { 1.7 } else { 1.0 } / 100.0;
+        let might = if self.men[i].human { knob(1, 0.5) * mix(1.35, 1.0, self.level) } else { mix(0.55, knob(4, 0.95), self.level) * mix(0.9, 1.08, self.men[i].skill) };
+        let harm = blow.kind.harm() * blow.force * might * if counter { 1.6 } else { 1.0 } / 100.0;
         let d = &mut self.men[foe];
         d.health -= harm;
-        d.stamina = (d.stamina - if blow.kind == Kind::Body { 0.11 } else { 0.02 }).max(0.0);
+        d.stamina = (d.stamina - if blow.kind == Kind::Body { 0.13 } else { 0.02 }).max(0.0);
         d.cover = false;
         d.combo = 0;
         // Un contragolpe corta lo que estuviera armando; uno normal, no le deja pegado a la lona.
-        d.doing = if counter && !was_open { Move::Open(now + 0.5) } else if matches!(d.doing, Move::Punch { .. }) { d.doing } else { Move::Back(now + 0.16) };
-        d.think = d.think.max(now + mix(0.55, 0.22, d.skill));
+        d.doing = if tough { d.doing } else if counter && !was_open { Move::Open(now + 0.45) } else if matches!(d.doing, Move::Punch { .. }) { d.doing } else { Move::Back(now + 0.16) };
+        d.think = d.think.max(now + mix(0.55, knob(7, 0.20), d.skill));
+        // Tras encajar uno, la CPU sube los guantes: no se la aporrea sin fin.
+        if !d.human && !tough { d.shy = now + if self.luck.unit() < mix(0.40, 0.90, d.skill) { mix(0.75, 1.0, d.skill) } else { 0.0 } }
         let m = &mut self.men[i];
         m.clean += 1;
         m.harm += harm;
@@ -501,7 +522,7 @@ impl Bout {
             && at - now <= STEP * 1.5 && at - now > STEP * 0.5 && matches!(self.men[i].doing, Move::Free)
         {
             let seen = self.men[foe].habit.1.saturating_sub(1).min(4) as f32;
-            if self.luck.unit() < mix(0.03, 0.26, k) + seen * mix(0.03, 0.10, k) {
+            if self.luck.unit() < mix(0.03, knob(2, 0.26), k) + seen * mix(0.03, 0.10, k) {
                 if blow.kind != Kind::Body && self.luck.unit() < 0.5 {
                     self.men[i].cover = true;
                     self.men[i].think = now + 0.35;
@@ -512,6 +533,7 @@ impl Bout {
                 }
             }
         }
+        if now < self.men[i].shy && now < self.men[i].think && matches!(self.men[i].doing, Move::Free) { self.men[i].cover = true }
         // Mantiene la esquiva lo justo.
         let lean = self.men[i].duck.filter(|d| now < d.0).map_or(0.0, |d| d.1);
         if lean == 0.0 { self.men[i].duck = None }
@@ -540,7 +562,7 @@ impl Bout {
         let u = self.luck.unit();
         let tired = self.men[i].stamina < 0.28;
         self.men[i].cover = false;
-        if self.men[foe].open() || self.men[i].combo > 0 || !tired && u < mix(0.45, 0.66, k) {
+        if self.men[foe].open() || self.men[i].combo > 0 || !tired && u < mix(0.58, 0.80, k) {
             let prey = self.men[foe].cover;
             // Contra quien se cubre, los buenos van al cuerpo.
             let kind = if prey && self.luck.unit() < mix(0.15, 0.75, k) { Kind::Body } else { [Kind::Jab, Kind::Jab, Kind::Hook, Kind::Upper, Kind::Body][(self.luck.unit() * 5.0) as usize % 5] };
@@ -551,12 +573,13 @@ impl Bout {
             self.men[i].combo = if self.men[i].combo > 0 { self.men[i].combo - 1 } else if self.luck.unit() < mix(0.10, 0.50, k) { 1 + u8::from(self.luck.unit() < k * 0.5) } else { 0 };
             self.men[i].feint = !chain && self.luck.unit() < mix(-0.2, 0.25, k);
             self.men[i].doing = Move::Wind { blow, at: now + secs };
-            self.men[i].think = now + secs + blow.kind.lead() + if self.men[i].combo > 0 { 0.2 } else { mix(1.0, 0.45, k) * (0.7 + 0.6 * self.luck.unit()) };
+            self.men[i].think = now + secs + blow.kind.lead() + if self.men[i].combo > 0 { 0.2 } else { mix(0.95, knob(3, 0.35), k) * (0.7 + 0.6 * self.luck.unit()) };
             self.events.push(News::Wind { who: i, blow, secs: secs + blow.kind.lead() });
         } else if u < 0.92 {
             self.men[i].cover = true;
             self.men[i].think = now + mix(1.3, 0.8, k) * (0.8 + 0.5 * self.luck.unit());
         } else {
+            self.men[i].cover = self.luck.unit() < k;
             self.men[i].think = now + mix(0.8, 0.3, k);
         }
     }
@@ -699,19 +722,52 @@ pub mod tests {
         assert!(b.clock > ROUND * 3.0 && b.clock < 200.0);
     }
 
+    fn games(skill: f32, level: f32, hand: Hand) -> Vec<Bout> {
+        (0..40).map(|s| play([true, false], [0.5, skill], level, hand, s * 13 + 3).0).collect()
+    }
+
     fn table(skill: f32, level: f32, hand: Hand) -> (f32, f32) {
-        let n = 40;
-        let g: Vec<(Bout, Vec<News>)> = (0..n).map(|s| play([true, false], [0.5, skill], level, hand, s * 13 + 3)).collect();
-        let part = |f: &dyn Fn(&Bout) -> f32| g.iter().map(|b| f(&b.0)).sum::<f32>() / n as f32;
-        let won = part(&|b| f32::from(b.result.is_some_and(|r| r.0 == 0)));
-        let time = part(&|b| b.clock);
-        println!("cpu {skill}, nivel {level}: gana {won:.2}, {time:.0} s, derribos {:.1} y {:.1}, limpios {:.0} y {:.0}, contras {:.1}, a los puntos {:.2}, en el primero {:.2}, sin caer {:.2}", part(&|b| b.men[1].downs as f32), part(&|b| b.men[0].downs as f32), part(&|b| b.men[0].clean as f32), part(&|b| b.men[1].clean as f32), part(&|b| b.men[0].counters as f32), part(&|b| f32::from(b.result.is_some_and(|r| r.1 == How::Points))), part(&|b| f32::from(b.round == 1)), part(&|b| f32::from(b.men[0].downs == 0)));
-        (won, time)
+        let g = games(skill, level, hand);
+        let part = |f: &dyn Fn(&Bout) -> f32| g.iter().map(f).sum::<f32>() / g.len() as f32;
+        (part(&|b| f32::from(b.result.is_some_and(|r| r.0 == 0))), part(&|b| b.clock))
+    }
+
+    fn report(skill: f32, level: f32, hand: Hand) -> String {
+        let g = games(skill, level, hand);
+        let part = |f: &dyn Fn(&Bout) -> f32| g.iter().map(f).sum::<f32>() / g.len() as f32;
+        let (won, time) = table(skill, level, hand);
+        format!("cpu {skill:.2}, nivel {level:.2}: gana {won:.2}, {time:.0} s, derribos {:.1} y {:.1}, limpios {:.0} y {:.0}, contras {:.1}, a los puntos {:.2}, en el primero {:.2}, sin caer {:.2}", part(&|b| b.men[1].downs as f32), part(&|b| b.men[0].downs as f32), part(&|b| b.men[0].clean as f32), part(&|b| b.men[1].clean as f32), part(&|b| b.men[0].counters as f32), part(&|b| f32::from(b.result.is_some_and(|r| r.1 == How::Points))), part(&|b| f32::from(b.round == 1)), part(&|b| f32::from(b.men[0].downs == 0)))
+    }
+
+    /// Para elegir `SKILLS` y `LEVELS`.
+    #[test]
+    #[ignore]
+    fn sweep() {
+        let mut luck = Luck::new(std::process::id() as u64);
+        let mut best: Vec<(f32, [f32; 10])> = vec![];
+        let from = std::time::Instant::now();
+        while from.elapsed().as_secs() < 100 {
+            let mut r = |a: f32, b: f32| a + (b - a) * luck.unit();
+            let mut k = [r(0.2, 0.36), r(0.25, 0.7), r(0.2, 0.7), r(0.1, 0.4), r(0.9, 2.4), r(1.0, 1.6), r(0.4, 1.0), r(0.05, 0.3), r(0.78, 1.0), r(0.3, 0.8)];
+            // La mitad de las veces, cerca de lo mejor.
+            if best.len() > 8 && r(0.0, 1.0) < 0.5 { let b = best[(r(0.0, 7.9)) as usize].1; for n in 0..10 { k[n] = b[n] + (k[n] - b[n]) * 0.2 } }
+            KNOBS.set(k);
+            let t = [table(SKILLS[0], LEVELS[0], CHILD), table(SKILLS[1], LEVELS[1], GOOD), table(SKILLS[2], k[9], GOOD), table(k[8], k[9], GOOD)];
+            let cost = t.iter().zip([0.85, 0.70, 0.42, 0.18]).map(|(t, w)| (t.0 - w).powi(2) * 10.0 + ((85.0 - t.1).max(0.0) / 60.0).powi(2) * 1.5).sum::<f32>();
+            best.push((cost, k));
+            best.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        for (c, k) in &best[..4] {
+            println!("== {c:.3} {k:.3?} de {}", best.len());
+            KNOBS.set(*k);
+            for (s, l, h) in [(SKILLS[0], LEVELS[0], CHILD), (SKILLS[1], LEVELS[1], GOOD), (SKILLS[2], k[9], GOOD), (k[8], k[9], GOOD)] { println!("{}", report(s, l, h)) }
+        }
     }
 
     #[test]
     fn a_child_wins_on_easy_and_the_champion_is_hard() {
-        let (easy, medium, hard, champion) = (table(SKILLS[0], LEVELS[0], CHILD), table(SKILLS[1], LEVELS[1], GOOD), table(SKILLS[2], LEVELS[2], GOOD), table(1.0, LEVELS[2], GOOD));
+        let (easy, medium, hard, champion) = (table(SKILLS[0], LEVELS[0], CHILD), table(SKILLS[1], LEVELS[1], GOOD), table(SKILLS[2], LEVELS[2], GOOD), table(CHAMPION, LEVELS[2], GOOD));
+        for (s, l, h) in [(SKILLS[0], LEVELS[0], CHILD), (SKILLS[1], LEVELS[1], GOOD), (SKILLS[2], LEVELS[2], GOOD), (CHAMPION, LEVELS[2], GOOD)] { println!("{}", report(s, l, h)) }
         assert!(easy.0 > 0.65 && (0.45..0.97).contains(&medium.0));
         assert!(hard.0 <= medium.0 + 0.05 && champion.0 <= hard.0 + 0.08 && (0.05..0.60).contains(&champion.0));
         assert!([easy, medium, hard, champion].iter().all(|t| (45.0..215.0).contains(&t.1)));

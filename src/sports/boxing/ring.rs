@@ -65,6 +65,11 @@ impl Fight {
     }
 
     /// Dónde le llega un golpe al otro.
+    /// A la espalda de quién va la cámara a pantalla entera.
+    fn viewer(&self) -> usize {
+        usize::from(self.b.men[1].human && !self.b.men[0].human)
+    }
+
     pub fn target(&self, i: usize, kind: Kind) -> Vec3 {
         self.spot(i) - self.axis(i) * 0.17 + Vec3::Y * scene::aim(kind)
     }
@@ -80,9 +85,9 @@ fn behind(f: &Fight, i: usize, narrow: bool) -> (Vec3, Vec3, f32) {
     let side = Vec3::new(a.z, 0.0, -a.x);
     let mid = Vec3::new(f.mid.x, FLOOR, f.mid.y);
     if narrow {
-        (mid + a * 2.75 + side * 0.62 + Vec3::Y * 2.05, mid - a * 0.45 + Vec3::Y * 1.25, 0.72)
+        (mid + a * 2.60 + side * 1.75 + Vec3::Y * 2.30, mid - a * 0.10 + Vec3::Y * 1.18, 0.74)
     } else {
-        (mid + a * 2.55 + side * 1.05 + Vec3::Y * 1.95, mid - a * 0.35 + side * 0.10 + Vec3::Y * 1.22, 0.66)
+        (mid + a * 2.35 + side * 2.25 + Vec3::Y * 2.20, mid - a * 0.10 + Vec3::Y * 1.18, 0.68)
     }
 }
 
@@ -90,13 +95,13 @@ fn behind(f: &Fight, i: usize, narrow: bool) -> (Vec3, Vec3, f32) {
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, game: Res<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
     let human: [bool; 2] = std::array::from_fn(|i| !session.automatic(&seats, i));
     let level = lobby.difficulty;
-    let skill = std::array::from_fn(|i| if game.champion == Some(i) { 1.0 } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) });
+    let skill = std::array::from_fn(|i| if game.champion == Some(i) { super::bout::CHAMPION } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) });
     let b = Bout::new(human, skill, level.pick(LEVELS[0], LEVELS[1], LEVELS[2]), rand::random());
     let owners = if human == [true; 2] { vec![0, 1] } else { vec![] };
     let mut f = Fight { b, owners, turn: 0.0, mid: Vec2::ZERO, kick: [0.0; 2], replay: None, prepared: false, joy: rand::random::<u32>() as usize % 8, feet: [Vec3::ZERO; 2], over: None, holds: [0.0; 2], last: [None; 2] };
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
-    scene::people(&mut kit, &mut kids);
+    scene::people(&mut kit, &session, &mut kids);
     scene::lights(&mut kit, lobby.daytime, &mut kids);
     for i in 0..2 {
         f.feet[i] = scene::corner(i);
@@ -106,8 +111,6 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         scene::dress(&mut kit, e, look);
         crate::sports::tennis::scene::halo(&mut kit, e, i);
         scene::warnings(&mut kit, i, &mut kids);
-        let t = tag(&mut kit.commands, WorldLabel::over(e, 2.15), session.name(i), 20.0, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
-        kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
         kids.push(e);
     }
     let judge = kit.avatar_playing(&scene::judge(), Transform::from_xyz(-1.9, FLOOR, 0.0), Anim::Watch, 0.0);
@@ -361,8 +364,10 @@ fn referee(f: &Fight, judge: &mut Referee, dt: f32) {
     let axis = f.axis(0);
     let side = Vec3::new(axis.z, 0.0, -axis.x);
     let (goal, look) = match f.b.stage {
-        Stage::Floor { who, .. } => (f.spot(who) - side * 1.0, f.spot(who)),
-        _ => (mid - side * 1.75, mid),
+        Stage::Floor { who, .. } => (f.spot(who) - side * 1.25, f.spot(who)),
+        // Al fondo, detrás del rival de quien mira.
+        _ if f.owners.is_empty() => (mid - side * 1.55 - f.axis(f.viewer()) * 1.25, mid),
+        _ => (mid - side * 2.0, mid),
     };
     let goal = Vec3::new(goal.x.clamp(-2.35, 2.35), FLOOR, goal.z.clamp(-2.35, 2.35));
     let step = ((goal - t.translation) * (1.0 - (-3.0 * dt).exp())).clamp_length_max(2.6 * dt);
@@ -438,7 +443,7 @@ fn board(f: &Fight, court: &mut Court) {
     let left = b.time.max(0.0).ceil() as u32;
     let text = match b.stage {
         Stage::Rest(_) => "Descanso".to_string(),
-        _ => format!("Asalto {} · 0:{left:02}", b.round),
+        _ => format!("0:{left:02}\nAsalto {}", b.round),
     };
     court.hud.own_cards = true;
     court.hud.pin("combate", 0, None, Corner::Top, Piece::Versus { sides: [side(0), side(1)], text });
@@ -449,8 +454,9 @@ fn film(f: &mut Fight, cams: &mut Cameras) {
     let wide = match b.stage {
         Stage::Floor { who, .. } => {
             let (a, p) = (f.axis(who), f.feet[who]);
-            let side = Vec3::new(a.z, 0.0, -a.x);
-            Some((p + side * 2.3 - a * 1.0 + Vec3::Y * 1.7, p + Vec3::Y * 0.55, 0.80))
+            // Desde la cabeza y por el lado contrario al árbitro.
+            let side = Vec3::new(f.axis(0).z, 0.0, -f.axis(0).x);
+            Some((p + side * 2.3 + a * 1.1 + Vec3::Y * 1.9, p - a * 0.2 + Vec3::Y * 0.55, 0.80))
         }
         Stage::Rest(_) => Some((Vec3::new(5.4, 4.3, 5.4), Vec3::new(0.0, FLOOR + 0.7, 0.0), 0.72)),
         Stage::Over => {
@@ -477,8 +483,7 @@ fn film(f: &mut Fight, cams: &mut Cameras) {
         }
         return;
     }
-    let who = usize::from(b.men[1].human && !b.men[0].human);
-    set(&mut cams.main, behind(f, who, false));
+    set(&mut cams.main, behind(f, f.viewer(), false));
 }
 
 fn finish(f: &Fight, court: &mut Court) {

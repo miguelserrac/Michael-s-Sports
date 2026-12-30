@@ -110,9 +110,9 @@ pub fn real_cut(s: &Swing, source: Source, held: f32) -> bool {
 /// Detrás del hombro de uno, mirando al otro.
 fn behind(end: f32, mid: f32, narrow: bool) -> (Vec3, Vec3, f32) {
     if narrow {
-        (Vec3::new(end * 0.95, DAIS + 2.10, mid + end * 3.75), Vec3::new(end * 0.05, DAIS + 1.12, mid - end * 0.35), 0.72)
+        (Vec3::new(end * 1.75, DAIS + 2.45, mid + end * 3.65), Vec3::new(end * 0.05, DAIS + 1.12, mid - end * 0.35), 0.72)
     } else {
-        (Vec3::new(end * 1.55, DAIS + 1.95, mid + end * 3.35), Vec3::new(-end * 0.10, DAIS + 1.08, mid - end * 0.40), 0.66)
+        (Vec3::new(end * 2.45, DAIS + 2.30, mid + end * 3.20), Vec3::new(end * 0.05, DAIS + 1.08, mid - end * 0.40), 0.66)
     }
 }
 
@@ -123,18 +123,17 @@ fn yaw(i: usize) -> f32 {
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, game: Res<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
     let human: [bool; 2] = std::array::from_fn(|i| !session.automatic(&seats, i));
     let level = lobby.difficulty;
-    let skill = std::array::from_fn(|i| if game.champion == Some(i) { 1.0 } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) });
+    let skill = std::array::from_fn(|i| if game.champion == Some(i) { super::bout::CHAMPION } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) });
     let b = Bout::new(human, skill, level.pick(LEVELS[0], LEVELS[1], LEVELS[2]), rand::random());
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
-    scene::people(&mut kit, &mut kids);
+    scene::people(&mut kit, &session, &mut kids);
     scene::lights(&mut kit, lobby.daytime, &mut kids);
     let owners = if human == [true; 2] { vec![0, 1] } else { vec![] };
     let view = if human == [false, true] { -1.0 } else { 1.0 };
     for i in 0..2 {
         let at = Transform::from_xyz(0.0, DAIS, b.men[i].at).with_rotation(Quat::from_rotation_y(yaw(i)));
-        let e = swordsman(&mut kit, &session, &progress, i, human[i], at, &mut kids);
-        label(&mut kit, &session, i, WorldLabel::over(e, 2.12));
+        swordsman(&mut kit, &session, &progress, i, human[i], at, &mut kids);
     }
     kit.adopt(root, &kids);
     cams.split(&owners);
@@ -420,7 +419,7 @@ fn board(a: &Arena, court: &mut Court) {
     let b = &a.b;
     let side = |i: usize| hud::Fighter { player: i, health: None, stamina: Some(b.men[i].stamina), wins: (b.men[i].wins, WINS) };
     let left = (LIMIT - b.time()).max(0.0).ceil() as u32;
-    let text = if b.stage == Stage::Fight && b.time() > HURRY { format!("¡Muerte súbita! {left}") } else { format!("Asalto {}", b.round) };
+    let text = if b.stage == Stage::Fight && b.time() > HURRY { format!("{left}\nSin tregua") } else { format!("Asalto {}", b.round) };
     court.hud.own_cards = true;
     court.hud.pin("duelo", 0, None, Corner::Top, Piece::Versus { sides: [side(0), side(1)], text });
 }
@@ -465,9 +464,7 @@ fn finish(a: &Arena, court: &mut Court) {
     let m = &a.b.men;
     for i in 0..2 {
         court.best(i, "block_row", m[i].best_blocks as f32);
-        if m[i].wins >= WINS && m[i].hurt == 0 {
-            court.stat(i, "untouched", 1.0);
-        }
+        if m[i].clean > 0 { court.stat(i, "untouched", 1.0) }
     }
     let marks: Vec<Option<f32>> = m.iter().map(|m| Some(f32::from(m.wins))).collect();
     let detail = |i: usize| format!("{}-{} · {} golpes, {} paradas seguidas", m[i].wins, m[1 - i].wins, m[i].hits, m[i].best_blocks);

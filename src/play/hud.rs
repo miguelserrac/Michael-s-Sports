@@ -125,7 +125,8 @@ pub enum Piece {
     Place { place: usize, of: usize },
     /// Racha que late cada vez que sube.
     Combo { n: u32, text: String },
-    /// Duelo: dos lados con vida, aguante y asaltos ganados (boxeo) o tocados (esgrima).
+    /// Duelo: dos lados con vida, aguante y asaltos ganados (boxeo) o tocados (esgrima). El texto
+    /// del centro puede llevar una segunda línea, más pequeña.
     Versus { sides: [Fighter; 2], text: String },
     /// Hoja de bolos: diez entradas por jugador.
     Sheet(Vec<Frames>),
@@ -740,10 +741,18 @@ fn versus(p: &mut Ui, s: Vec2, sides: &[Fighter; 2], text: &str, cast: &mut Cast
         });
     }
     plate(p, [s.x / 2.0 - 56.0, 6.0, 112.0, s.y - 12.0], 22.0, TEAL, false, |p| {
-        p.spawn(centered(at(0.0, 0.0, 106.0, s.y - 18.0))).with_children(|p| {
-            let (t, size) = fit(text, 98.0, 32.0);
+        // Con una segunda línea, la primera sube.
+        let h = if text.contains('\n') { s.y - 40.0 } else { s.y - 18.0 };
+        p.spawn(centered(at(0.0, 0.0, 106.0, h))).with_children(|p| {
+            let (t, size) = fit(text.lines().next().unwrap_or(""), 98.0, 32.0);
             label(p, t, size, INK);
         });
+        if let Some(note) = text.lines().nth(1) {
+            p.spawn(centered(at(0.0, s.y - 46.0, 106.0, 26.0))).with_children(|p| {
+                let (t, size) = fit(note, 96.0, 20.0);
+                label(p, t, size, DIM);
+            });
+        }
     });
 }
 

@@ -66,7 +66,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     central.iter_mut().for_each(|mut v| *v = if n > 1 { Visibility::Hidden } else { Visibility::Inherited });
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
-    scene::people(&mut kit, &mut kids);
+    scene::people(&mut kit, &session, &mut kids);
     let xs = columns(n);
     scene::lights(&mut kit, lobby.daytime, &xs, &mut kids);
     let owners: Vec<usize> = if human.iter().filter(|h| **h).count() > 1 { vec![0, 1] } else { vec![] };
@@ -102,7 +102,7 @@ fn frame(n: usize, sides: &[Side], who: usize) -> (Vec3, Vec3, f32) {
         return behind(1.0, 0.0, sides[0].focus, false);
     }
     let x = sides[who].x;
-    (Vec3::new(x * 0.35, 3.7, 6.5), Vec3::new(x * 0.22, 0.75, -0.2), 0.68)
+    (Vec3::new(x * 0.35, 4.6, 6.1), Vec3::new(x * 0.22, 0.75, -0.1), 0.68)
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]

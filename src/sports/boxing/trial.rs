@@ -13,7 +13,7 @@ use bevy::time::TimeUpdateStrategy;
 
 use super::bout::{self, Stage};
 use super::ring::Fight;
-use crate::avatar::AvatarAnim;
+use crate::avatar::{Action, AvatarAnim};
 use crate::catalog::ActivityId;
 use crate::motion::{Act, Move, Swing};
 use crate::play::{Actor, Match, Phase, replay::Replay};
@@ -87,7 +87,7 @@ fn people_in_the_ring() {
         }
         let aims: Vec<Vec3> = goal.iter().map(|g| g.0).collect();
         let struck: Vec<(usize, f32)> = world.run_system_once(move |q: Query<(&Actor, &Transform, &AvatarAnim)>| {
-            q.iter().filter(|(.., a)| a.struck()).map(|(i, t, a)| (i.0, (0..2).map(|h| t.transform_point(a.fist(h).translation).distance(aims[i.0])).fold(9.0f32, f32::min))).collect::<Vec<_>>()
+            q.iter().filter(|(.., a)| a.struck() && matches!(a.acting(), Some((Action::Jab(_) | Action::Hook(_) | Action::Uppercut(_), _)))).map(|(i, t, a)| (i.0, (0..2).map(|h| t.transform_point(a.fist(h).translation).distance(aims[i.0])).fold(9.0f32, f32::min))).collect::<Vec<_>>()
         }).unwrap();
         for (i, d) in struck {
             gaps.entry(goal[i].1.clone()).or_default().push(d);

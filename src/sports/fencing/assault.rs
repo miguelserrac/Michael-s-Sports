@@ -302,7 +302,7 @@ fn tell(e: News, a: &mut Assault, kit: &mut Kit, court: &mut Court, cams: &mut C
             a.jump = true;
         }
         News::Heart => {
-            fx::pop_text(kit, me + Vec3::Y * 1.3, "Un corazón más", 28.0, hex(0xd9465f), 1.2);
+            fx::pop_text(kit, me + Vec3::Y * 1.3, if a.r.stage == Stage::Walk { "Corazones llenos" } else { "Un corazón más" }, 28.0, hex(0xd9465f), 1.2);
             sfx_with(&mut kit.commands, Sfx::Good, 0.8, 1.3);
         }
         News::Over(won) => {

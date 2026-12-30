@@ -17,6 +17,7 @@ use crate::kit::Kit;
 use crate::play::movers::Sway;
 use crate::play::{crowd, fx};
 use crate::props;
+use crate::sports::table_tennis::scene::stranger;
 use crate::state::*;
 use crate::textures::Tex;
 
@@ -61,15 +62,20 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
         g.block(Vec3::new(0.0, DAIS + 0.003, s * 0.70), Vec3::new(0.42, 0.003, 0.025), IRON);
     }
     kids.push(kit.toy(g, Transform::IDENTITY));
-    // El agua, que se aclara junto a la piedra.
+    // El agua del foso: el mar del juego se guía por el relieve de la isla y aquí solo daría espuma,
+    // así que es una lámina ondulada que se aclara junto a la piedra.
+    let wave = |p: Vec2| (p.y * 4.6 + (p.x * 3.1).sin() * 0.9).sin() * 0.55 + (p.x * 3.7 - p.y * 2.1).sin() * 0.45;
     let mut g = Geo::new();
-    g.tex(Tex::Water).surface(56, 10, true, |u, v| {
+    g.tex(Tex::Plain).surface(220, 28, true, |u, v| {
         let (a, r) = (-u * TAU, SHORE + 0.02 - (SHORE - ISLE + 0.1) * v);
-        Vec3::new(a.cos() * r, WATER, a.sin() * r)
-    }, |_, _| Color::WHITE);
-    g.weigh(|p, _| { let r = p.xz().length(); Vec4::new(((r - ISLE).min(SHORE - r) * 0.55).clamp(0.12, 0.7), 0.0, 0.0, 1.0) });
-    let sea = kit.mats.sea.clone();
-    let e = kit.geo(g, &sea, Transform::IDENTITY);
+        let p = Vec2::new(a.cos(), a.sin()) * r;
+        Vec3::new(p.x, WATER + wave(p) * 0.012, p.y)
+    }, |p, _| {
+        let (k, r) = (wave(p.xz()), p.xz().length());
+        let edge = 1.0 - ((r - ISLE).min(SHORE - r) * 1.6).clamp(0.0, 1.0);
+        if k > 0.82 { hex(0xe2fafa) } else { mix(mix(hex(0x1190b4), hex(0x3cc4d4), (k * 0.5 + 0.5).clamp(0.0, 1.0)), hex(0x8fe6e4), edge * 0.7) }
+    });
+    let e = kit.toy(g, Transform::IDENTITY);
     kit.commands.entity(e).insert(NotShadowCaster);
     kids.push(e);
     // Nenúfares, estandartes y braseros en el brocal.
@@ -126,13 +132,13 @@ fn standard(k: usize) -> Geo {
 }
 
 /// Gradas a los lados y curiosos de pie.
-pub fn people(kit: &mut Kit, kids: &mut Vec<Entity>) {
+pub fn people(kit: &mut Kit, session: &Session, kids: &mut Vec<Entity>) {
     for s in [-1.0f32, 1.0] {
         kids.push(crowd::stand(kit, put(s * 8.35, 0.0, 0.0, -s * FRAC_PI_2, 1.0), 7.0, 2));
     }
     for (k, a) in [-1.95f32, -1.72, -1.42, -1.18].into_iter().enumerate() {
         let p = Vec3::new(a.cos() * 9.0, 0.0, a.sin() * 9.0);
-        let who = AvatarSpec::guest("corro", ["Inés", "Bruno", "Carla", "Teo"][k], 1 + k * 3);
+        let who = stranger(session, "corro", 1 + k * 3);
         kids.push(kit.avatar_playing(&who, Transform::from_translation(p).with_rotation(Quat::from_rotation_y((-p.x).atan2(-p.z))), if k % 2 == 0 { Anim::Clap } else { Anim::Idle }, k as f32 * 1.3));
     }
 }
@@ -177,7 +183,7 @@ pub fn arrow() -> Geo {
 pub fn marks(kit: &mut Kit, who: usize, kids: &mut Vec<Entity>) {
     let hidden = Transform::from_scale(Vec3::splat(1e-3));
     let mesh = kit.cached("flecha de corte", arrow);
-    let m = glowing(kit, "flecha de corte", hex(0xffb02e));
+    let m = glowing(kit, "flecha de corte", Color::LinearRgba(hex(0xffc021).to_linear() * 2.2));
     kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), hidden, Slash(who), NotShadowCaster)).id());
     let mesh = kit.cached("barra de guardia", || {
         let mut g = Geo::new();

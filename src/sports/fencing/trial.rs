@@ -123,7 +123,7 @@ fn people_with_swords() {
         }
         let struck: Vec<(usize, f32)> = world.run_system_once(move |q: Query<(&Actor, &Transform, &AvatarAnim)>| {
             // De la hoja, el tercio de arriba: lo más cerca que pasa del blanco.
-            q.iter().filter(|(.., a)| a.struck()).map(|(i, t, a)| (i.0, (3..9).map(|k| t.transform_point(a.tip(crate::gear::RIGHT, k as f32 * 0.1)).distance(goal[i.0])).fold(9.0f32, f32::min))).collect::<Vec<_>>()
+            q.iter().filter(|(.., a)| a.struck() && matches!(a.acting(), Some((crate::avatar::Action::Cut(_), _)))).map(|(i, t, a)| (i.0, (3..9).map(|k| t.transform_point(a.tip(crate::gear::RIGHT, k as f32 * 0.1)).distance(goal[i.0])).fold(9.0f32, f32::min))).collect::<Vec<_>>()
         }).unwrap();
         gaps.extend(struck.iter().map(|s| s.1));
         s.app.world_mut().write_message_batch(moves);

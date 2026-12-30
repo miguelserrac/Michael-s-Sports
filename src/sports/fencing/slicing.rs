@@ -70,14 +70,14 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let skill = std::array::from_fn(|i| if game.champion == Some(i) { 1.0 } else { level.pick(0.35, 0.62, 0.86) });
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
-    scene::people(&mut kit, &mut kids);
+    scene::people(&mut kit, &session, &mut kids);
     scene::lights(&mut kit, lobby.daytime, &mut kids);
     kids.push(kit.toy(scene::stump(), Transform::from_xyz(0.0, DAIS, 0.0)));
     let (mesh, toy) = (scene::whole_mesh(&mut kit, Thing::Melon, 3), kit.mats.toy.clone());
     kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy), Transform::from_scale(Vec3::splat(1e-3)), Block)).id());
     for (i, human) in human.into_iter().enumerate() {
         let e = swordsman(&mut kit, &session, &progress, i, human, stance(i), &mut kids);
-        label(&mut kit, &session, i, WorldLabel::over(e, 2.12));
+        label(&mut kit, &session, i, WorldLabel::over(e, 1.98));
     }
     kit.adopt(root, &kids);
     cams.split(&[]);
@@ -302,7 +302,7 @@ fn board(s: &Stall, court: &mut Court) {
         let score = format!("{}/{GOAL}", m.points);
         if court.hud.scores[i] != score { court.hud.scores[i] = score }
         let note = match m.wins {
-            0 => "Sin rondas".to_string(),
+            0 => "0 rondas".to_string(),
             1 => "1 ronda".into(),
             n => format!("{n} rondas"),
         };

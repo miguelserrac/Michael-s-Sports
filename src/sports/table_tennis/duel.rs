@@ -92,9 +92,9 @@ impl Stuff<'_, '_> {
 pub fn behind(end: f32, x: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     let near = (focus.x - x).clamp(-1.6, 1.6);
     if narrow {
-        (Vec3::new(x + near * 0.18, 3.35, end * 5.7), Vec3::new(x + near * 0.30, 0.72, end * 0.35), 0.70)
+        (Vec3::new(x + near * 0.18, 4.35, end * 5.3), Vec3::new(x + near * 0.30, 0.72, end * 0.25), 0.70)
     } else {
-        (Vec3::new(x + near * 0.20, 3.10, end * 5.5), Vec3::new(x + near * 0.32, 0.80, -end * 0.10), 0.62)
+        (Vec3::new(x + near * 0.20, 4.10, end * 5.0), Vec3::new(x + near * 0.32, 0.80, -end * 0.05), 0.64)
     }
 }
 
@@ -139,9 +139,9 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     central.iter_mut().for_each(|mut v| *v = Visibility::Inherited);
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
-    scene::people(&mut kit, &mut kids);
+    scene::people(&mut kit, &session, &mut kids);
     scene::ball(&mut kit, 0, &mut kids);
-    scene::board(&mut kit, &mut kids);
+    scene::board(&mut kit, &session, &mut kids);
     scene::lights(&mut kit, lobby.daytime, &[0.0], &mut kids);
     let owners = if human == [true; 2] { vec![0, 1] } else { vec![] };
     let view = if human == [false, true] { -1.0 } else { 1.0 };
@@ -354,7 +354,7 @@ fn point(to: usize, how: How, by: usize, duel: &mut Duel, kit: &mut Kit, court: 
         let end = duel.from.z.signum();
         let side = if duel.from.x > 0.0 { -1.0 } else { 1.0 };
         // Detrás del golpe, a ras de mesa, mirando adonde va.
-        let shot = (Vec3::new(duel.from.x + side * 0.95, 1.55, duel.from.z + end * 1.5), Vec3::new(duel.from.x * 0.5, 0.85, duel.from.z - end * 2.2), 0.78);
+        let shot = (Vec3::new(duel.from.x + side * 1.35, 2.30, duel.from.z + end * 1.7), Vec3::new(duel.from.x * 0.4, 0.85, duel.from.z - end * 2.0), 0.76);
         duel.replay = Some((r.clock + if last { 1.4 } else { 0.7 }, 1.9, shot));
     }
 }
