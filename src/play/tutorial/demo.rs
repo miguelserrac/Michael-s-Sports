@@ -392,11 +392,8 @@ pub fn stage(kit: &mut Kit, g: Gesture, how: How, spec: &AvatarSpec, color: Colo
         }
         loose = throws(g).map(|p| (gear::hold(kit, avatar, RIGHT, p, look), p));
     }
-    if g == Gesture::Punch {
-        gear::wear(kit, avatar, Piece::Headguard, look);
-        if how == How::Touch {
-            gear::wear(kit, avatar, Piece::BoxingGlove, look);
-        }
+    if g == Gesture::Punch && how == How::Touch {
+        gear::wear(kit, avatar, Piece::BoxingGlove, look);
     }
     if g == Gesture::Board {
         gear::wear(kit, avatar, Piece::Wakeboard, look);
