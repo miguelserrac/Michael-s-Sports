@@ -105,6 +105,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Hundred>) {
         None => {}
     }
     show(&mut h, &b, &mut stage, me);
+    h.court.hud.hint = stage.nudge(&h.court);
     if !stage.resting() {
         return;
     }

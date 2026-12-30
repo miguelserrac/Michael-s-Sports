@@ -30,6 +30,7 @@ use crate::kit::Kit;
 use crate::motion::{Act, Gesture, Pose, Source, Swing};
 use crate::network::{Haptic, Pad, PadKey};
 use crate::play::crowd::{self, Mood};
+use crate::play::intro::Skip;
 use crate::play::replay::{Recorded, Replay};
 use crate::play::{Actor, Court, fx, gauss};
 use crate::state::*;
@@ -71,6 +72,7 @@ pub struct Hall<'w, 's> {
     pub replay: ResMut<'w, Replay>,
     pub mood: ResMut<'w, Mood>,
     pub loops: ResMut<'w, Loops>,
+    skip: Skip<'w, 's>,
     actors: Query<'w, 's, (Entity, &'static Actor, &'static mut AvatarAnim, &'static mut Transform), Without<Prop>>,
     props: Query<'w, 's, (&'static mut Transform, &'static mut Visibility), With<Prop>>,
 }
@@ -227,6 +229,21 @@ pub struct Stage {
     rack: f32,
     five: Option<(usize, usize)>,
     t: f32,
+    /// ¿Se ha pulsado algo en este fotograma?
+    pub pressed: bool,
+    /// Alguien ha pedido que los turnos de la CPU vayan más deprisa.
+    hurry: bool,
+    /// Bolas repartidas.
+    dealt: usize,
+}
+
+/// A qué velocidad va el turno de la CPU: sola no se entretiene, y menos cuantos más juegan.
+fn haste(bot: bool, hurry: bool, n: usize) -> f32 {
+    match (bot, hurry) {
+        (false, _) => 1.0,
+        (_, true) => 2.2,
+        _ => [1.0, 1.0, 1.15, 1.3, 1.4][(n / 2).min(4)],
+    }
 }
 
 /// Sitio en el que espera cada uno: a los lados, donde se les ve sin que tapen.
@@ -275,7 +292,7 @@ impl Stage {
         kit.adopt(root, &kids);
         Self {
             lanes, on: 0, feel: setup.feel, root, step: Step::Idle, player: 0, shift: 0.0, held: None, balls, back: vec![Some(0.0); n], pending: None, warned: false, pulled: 0.0, plan: None, wait: 0.0,
-            thrown: throw::pocket(false), before: 0, bumped: false, spied: false, spy: None, crash: 0.0, last: None, calm: (0, 0.0), spots, rack, five: None, t: 0.0,
+            thrown: throw::pocket(false), before: 0, bumped: false, spied: false, spy: None, crash: 0.0, last: None, calm: (0, 0.0), spots, rack, five: None, t: 0.0, pressed: false, hurry: false, dealt: 0,
         }
     }
 
@@ -328,8 +345,15 @@ impl Stage {
         }
         (self.player, self.on, self.step) = (player, on, Step::Aim);
         (self.pending, self.warned, self.pulled, self.plan) = (None, false, 0.0, None);
+        self.dealt += 1;
         self.wait = 0.55 + 0.35 * rand::random::<f32>();
         self.t = 0.0;
+    }
+
+    /// Al principio, cómo no esperar a la CPU.
+    pub fn nudge(&self, court: &Court) -> String {
+        let bot = court.game.turn.is_some_and(|i| court.bot(i));
+        if bot && !self.hurry && !court.people().is_empty() && self.dealt <= 2 * court.n() { "Pulsa una tecla para ir más deprisa".into() } else { String::new() }
     }
 
     /// Recoge los bolos de una pista. Con `keep`, los que siguen en pie se quedan.
@@ -345,7 +369,12 @@ impl Stage {
 
     /// Un paso de la partida. `tip` es lo que se lee en el mando de quien tira.
     pub fn run(&mut self, h: &mut Hall, tip: &str) -> Option<Event> {
-        let dt = h.court.dt();
+        self.pressed = h.skip.pressed();
+        let bot = h.court.game.turn.is_some_and(|i| h.court.bot(i));
+        // Lo pedido vale hasta que le toque a una persona.
+        self.hurry = bot && (self.hurry || self.pressed && self.step != Step::Idle);
+        let n = h.court.n();
+        let dt = h.court.dt() * if h.court.people().is_empty() { 1.0 } else { haste(bot, self.hurry, n) };
         self.t += dt;
         let moves = h.court.moves();
         let out = match self.step {
@@ -876,4 +905,19 @@ fn waiting(i: usize) -> Anim {
 /// En su sitio miran a la pista, algo vueltos hacia quien tira.
 fn resting(at: Vec3) -> Quat {
     Quat::from_rotation_y(PI + at.x.signum() * 0.55)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Con siete CPU delante no se espera lo mismo que con una, y con una tecla, menos de la mitad.
+    #[test]
+    fn nobody_waits_long_for_the_cpu() {
+        for n in 1..=8 {
+            assert_eq!(haste(false, true, n), 1.0, "a las personas no se las apura");
+            assert!(haste(true, false, n) <= haste(true, false, 8) && haste(true, true, n) > 2.0);
+        }
+        assert!(haste(true, false, 8) > 1.3 && haste(true, false, 2) == 1.0);
+    }
 }

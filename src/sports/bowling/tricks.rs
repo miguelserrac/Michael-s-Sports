@@ -11,7 +11,6 @@ use super::{ten, throw};
 use crate::audio::{Sfx, sfx};
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::play::intro::Skip;
 use crate::play::{fx, gauss, rank};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
@@ -103,9 +102,8 @@ fn present(h: &mut Hall, c: Course, at: usize) {
     sfx(&mut h.kit.commands, if at == 9 { Sfx::Challenge } else { Sfx::Whoosh });
 }
 
-pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>, mut skip: Skip) {
+pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>) {
     let n = h.court.n();
-    let skipped = skip.pressed();
     let dt = h.court.dt();
     if let Some(t) = b.end {
         b.end = Some(t - dt);
@@ -126,7 +124,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>, mut sk
     }
     if let Some(t) = b.show {
         stage.run(&mut h, "");
-        b.show = Some(t - dt).filter(|t| *t > 0.0 && !(skipped && *t < SHOW - 0.4));
+        b.show = Some(t - dt).filter(|t| *t > 0.0 && !(stage.pressed && *t < SHOW - 0.4));
         show(&mut h, &b, n, true);
         for i in 0..n {
             h.court.watch(i, c.title(), c.hint());
