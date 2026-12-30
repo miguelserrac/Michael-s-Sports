@@ -18,7 +18,7 @@ use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Map, Piece};
 use crate::play::rush::Rush;
-use crate::play::views::Cameras;
+use crate::play::views::{Cameras, Only, slot};
 use crate::play::{Court, Match, crowd, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
@@ -31,7 +31,9 @@ const GOLD: Color = hex(0xffc93c);
 /// Segundos que frena cada toque del botón.
 const BRAKE: f32 = 1.6;
 /// Rincones que salen a la vez en el mapa.
-const MARKS: usize = 7;
+const MARKS: usize = 6;
+/// Metros entre dos del mapa para que no se monten.
+const APART: f32 = 120.0;
 
 /// Globo que señala un rincón sin descubrir.
 #[derive(Component)]
@@ -118,7 +120,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     }
     for i in people.iter().copied() {
         let mesh = craft::arrow(&mut kit, GOLD, 8);
-        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Pointer(i), NotShadowCaster)).id());
+        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Pointer(i), Only(i), NotShadowCaster)).id());
     }
     kit.adopt(root, &kids);
     // Las avionetas de frente, con la bahía detrás.
@@ -249,14 +251,14 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             } else {
                 sfx_with(&mut kit.commands, Sfx::Good, 0.7, 1.0);
             }
-            fx::pop_on(kit, st.crafts[i].plane, 3.7, if new { "¡Nuevo!" } else { "¡Otra vez aquí!" }, 34.0, if new { GOLD } else { TEAL }, 1.6);
+            fx::pop_on(kit, st.crafts[i].plane, slot(&st.split, i), 3.7, if new { "¡Nuevo!" } else { "¡Otra vez aquí!" }, 34.0, if new { GOLD } else { TEAL }, 1.6);
             st.told[i] = (s.name.into(), if new { s.line.into() } else { "Ya lo tenías en el cuaderno.".into() }, clock + 5.5);
             st.look = 0.0;
             court.buzz(i, Haptic::Good);
         }
         Event::Bridge if human => {
             sfx(&mut kit.commands, Sfx::Fanfare);
-            fx::pop_on(kit, st.crafts[i].plane, 5.0, "¡Por el ojo de la aguja!", 40.0, GOLD, 2.2);
+            fx::pop_on(kit, st.crafts[i].plane, slot(&st.split, i), 5.0, "¡Por el ojo de la aguja!", 40.0, GOLD, 2.2);
             court.best(i, "under_bridge", 1.0);
             w.crowd.cheer(1.0);
         }
@@ -379,15 +381,22 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         // Solo los que faltan y están cerca: con los ochenta, el mapa no se entiende.
         let mut lost: Vec<usize> = (0..SIGHTS.len()).filter(|k| t.open(*k) && !f.seen[*k]).collect();
         lost.sort_by(|a, b| SIGHTS[*a].at().distance(f.plane.pos).total_cmp(&SIGHTS[*b].at().distance(f.plane.pos)));
-        lost.truncate(MARKS);
-        lost.sort_by_key(|k| (near.is_some_and(|n| n.0 == *k), *k));
-        let marks = lost.into_iter().map(|k| (SIGHTS[k].at().xz(), near.is_some_and(|n| n.0 == k)));
+        // Dos que se pisarían en el dibujo cuentan como uno: queda el más cercano.
+        let mut shown: Vec<usize> = vec![];
+        for k in lost {
+            if shown.len() < MARKS && shown.iter().all(|o| SIGHTS[*o].at().xz().distance(SIGHTS[k].at().xz()) > APART) {
+                shown.push(k);
+            }
+        }
+        shown.sort_by_key(|k| (near.is_some_and(|n| n.0 == *k), *k));
+        let marks = shown.into_iter().map(|k| (SIGHTS[k].at().xz(), near.is_some_and(|n| n.0 == k)));
         court.hud.pin("mapa", i, own, Corner::TopRight, Piece::Map(st.map.dots(dots).marks(marks)));
         court.hud.pin("cuaderno", i, own, Corner::TopLeft, Piece::Fact("Cuaderno".into(), format!("{} de {}", f.total(), SIGHTS.len())));
         court.hud.pin("tiempo", i, own, Corner::TopLeft, Piece::Fact("Tiempo".into(), format!("{}:{:02}", left / 60, left % 60)));
         let (name, story, until) = &st.told[i];
         if t.clock < *until {
-            court.hud.pin("hallazgo", i, own, Corner::Top, Piece::Banner(name.clone(), story.clone()));
+            // En media pantalla, arriba taparía hacia dónde se vuela.
+            court.hud.pin("hallazgo", i, own, if own.is_some() { Corner::Bottom } else { Corner::Top }, Piece::Banner(name.clone(), story.clone()));
             court.hud.drop_one("cerca", i);
             continue;
         }

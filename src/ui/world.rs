@@ -125,9 +125,9 @@ pub fn place_labels(
                 }
                 (node.left, node.top) = (px(p.x), px(p.y));
                 if l.follow.is_some() && half.y * 2.0 < NAME_HEIGHT {
-                    who.push((e, p.y));
+                    who.push((e, p.y, if p.x + half.x * 2.0 - off.x > CORNER.x { off.y + CORNER.y - half.y } else { f32::MIN }));
                     // El contorno y la sombra ocupan más que la letra: se dejan solapar un poco.
-                    let r = Rect::from_corners(p + half * Vec2::new(0.06, 0.24), p + half * Vec2::new(1.94, 1.76));
+                    let r = Rect::from_corners(p + half * Vec2::new(0.02, 0.13), p + half * Vec2::new(1.98, 1.87));
                     names.push((r, lifts.get(&e).is_some_and(|l| *l > 4.0)));
                 }
                 true
@@ -139,12 +139,16 @@ pub fn place_labels(
     }
     let ease = 1.0 - (-12.0 * time.delta_secs()).exp();
     let before = std::mem::take(&mut *lifts);
-    for (&(e, top), goal) in who.iter().zip(stack(&names)) {
+    for (&(e, top, roof), goal) in who.iter().zip(stack(&names)) {
         // Uno nuevo sale ya colocado; los demás se deslizan.
         let lift = before.get(&e).map_or(goal, |&l| l + (goal - l) * ease);
         lifts.insert(e, lift);
-        if let Ok((_, _, mut node, ..)) = labels.get_mut(e) {
+        if let Ok((_, _, mut node, _, mut vis, _)) = labels.get_mut(e) {
             node.top = px(top - lift);
+            // Levantado hasta los botones de la esquina ya no cabe: mejor sin él.
+            if top - lift < roof - 1.0 {
+                vis.set_if_neq(Visibility::Hidden);
+            }
         }
     }
 }

@@ -57,7 +57,7 @@ pub use hand::{ARROW, Bow, DISC_R, radius};
 pub use rides::{Ride, WHEEL, fit_bike};
 #[cfg(test)]
 pub use sheet::{dressed, sheets};
-pub use strand::{Trail, cord, trail};
+pub use strand::{Trail, cord, trail, trail_like};
 
 pub const LEFT: usize = 0;
 pub const RIGHT: usize = 1;

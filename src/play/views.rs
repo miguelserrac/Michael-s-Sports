@@ -15,6 +15,7 @@
 //! Con tres personas, el cuarto hueco es la cámara de siempre: la de la tele (`cams.main`), que
 //! conviene mover siguiendo la carrera desde fuera. Con más de cuatro, solo se ven las primeras.
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{CameraOutputMode, Viewport};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -133,6 +134,32 @@ impl Cameras<'_> {
     }
 }
 
+/// Algo de la escena que solo ve la persona de ese número: su flecha, su mira, sus rayas de velocidad.
+/// Sin partir la pantalla se ve siempre.
+#[derive(Component)]
+pub struct Only(pub usize);
+
+/// Capa de la vista `k`. La 0 es la de todo lo demás.
+fn layer(k: usize) -> usize {
+    8 + k
+}
+
+/// Lugar de una persona entre las vistas, para sus rótulos; nada, si la pantalla está entera.
+pub fn slot(people: &[usize], i: usize) -> Option<usize> {
+    (people.len() > 1).then(|| people.iter().position(|p| *p == i)).flatten()
+}
+
+fn keep_private(mut commands: Commands, views: Res<Views>, only: Query<(Entity, &Only, Option<&RenderLayers>)>) {
+    for (e, o, now) in &only {
+        let k = views.rigs.iter().position(|r| r.0 == o.0);
+        // Quien se ha ido se queda sin vista, y lo suyo, sin capa que lo pinte.
+        let want = RenderLayers::layer(match k { Some(k) => layer(k), None if views.rigs.is_empty() => layer(0), None => 31 });
+        if now != Some(&want) {
+            commands.entity(e).insert(want);
+        }
+    }
+}
+
 /// Cámara de una vista: su lugar en `Views::rigs`.
 #[derive(Component)]
 pub struct ViewCamera(pub usize);
@@ -148,7 +175,7 @@ struct Frames;
 pub fn plugin(app: &mut App) {
     app.init_resource::<Views>()
         .add_systems(OnExit(Screen::Match), |mut v: ResMut<Views>| v.rigs.clear())
-        .add_systems(PostUpdate, (arrange, film, wipe).chain().after(crate::ui::scenery::camera).before(TransformSystems::Propagate));
+        .add_systems(PostUpdate, (keep_private, arrange, film, wipe).chain().after(crate::ui::scenery::camera).before(TransformSystems::Propagate));
 }
 
 /// Pone y quita cámaras cuando cambia el reparto.
@@ -168,13 +195,13 @@ fn arrange(
     if want.is_empty() {
         camera.viewport = None;
         camera.is_active = true;
-        commands.entity(main).insert(IsDefaultUiCamera);
+        commands.entity(main).insert((IsDefaultUiCamera, RenderLayers::from_layers(&[0, layer(0)])));
         *shown = want;
         return;
     }
     // Con tres, la de siempre ocupa el hueco que sobra; con dos o cuatro, descansa.
     camera.is_active = want.len() == 3;
-    commands.entity(main).remove::<IsDefaultUiCamera>();
+    commands.entity(main).remove::<IsDefaultUiCamera>().insert(RenderLayers::layer(0));
     for k in 0..want.len() {
         let mut e = commands.entity(main);
         let mut copy = e.clone_and_spawn_with_opt_out(|b| {
@@ -182,7 +209,7 @@ fn arrange(
         });
         // Limpia la ventana la primera que pinta.
         let clear_color = if k == 0 && want.len() != 3 { ClearColorConfig::Default } else { ClearColorConfig::None };
-        copy.insert((ViewCamera(k), Camera { order: 1 + k as isize, clear_color, ..default() }));
+        copy.insert((ViewCamera(k), RenderLayers::from_layers(&[0, layer(k)]), Camera { order: 1 + k as isize, clear_color, ..default() }));
     }
     // Pinta sobre transparente y se suma a lo que ya hay.
     let output_mode = CameraOutputMode::Write { blend_state: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), clear_color: ClearColorConfig::None };
