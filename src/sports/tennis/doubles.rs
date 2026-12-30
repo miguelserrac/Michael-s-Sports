@@ -31,9 +31,20 @@ use crate::ui::world::{WorldLabel, tag};
 /// Opciones de duración: juegos y si dos personas van a cada lado de la red.
 pub const LENGTHS: [(u8, bool); 4] = [(1, false), (3, false), (5, false), (3, true)];
 
+/// Un golpe ya dado: quién, cómo, dónde estaba la bola y cuándo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Impact {
+    pub who: usize,
+    pub stroke: Stroke,
+    pub at: Vec3,
+    pub when: f32,
+}
+
 #[derive(Resource)]
 pub struct Duel {
     pub r: Rally,
+    /// El último golpe.
+    pub hit: Option<Impact>,
     /// Cámaras: de quién es cada vista y desde qué fondo mira.
     owners: Vec<usize>,
     view: f32,
@@ -102,7 +113,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let level = lobby.difficulty;
     let skill = cast(&teams, &human, game.champion, level.pick(0.35, 0.62, 0.86));
     let first = rand::random::<u32>() as usize % 4;
-    let r = Rally::new(best_of, teams, first, human, skill, level.pick(0.0, 0.5, 1.0), rand::random());
+    let mut r = Rally::new(best_of, teams, first, human, skill, level.pick(0.0, 0.5, 1.0), rand::random());
+    (0..4).for_each(|i| r.bodies[i].tall = session.players[i].spec.scale());
 
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
@@ -133,7 +145,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     gaze.0 = Vec3::Y;
     mood.0 = 0.0;
     kit.commands.insert_resource(Duel {
-        owners, view, focus: Vec3::Y, marks: [(Vec3::ZERO, -99.0); MARKS], next_mark: 0, top: 0.0, speed: 0.0, replay: None, points: 0, last_replay: 0, from: Vec3::ZERO, call: String::new(), picked: false,
+        hit: None, owners, view, focus: Vec3::Y, marks: [(Vec3::ZERO, -99.0); MARKS], next_mark: 0, top: 0.0, speed: 0.0, replay: None, points: 0, last_replay: 0, from: Vec3::ZERO, call: String::new(), picked: false,
         prepared: false, closing: false, joys: [None; 4], r,
     });
 }
@@ -233,13 +245,14 @@ fn tell(e: News, duel: &mut Duel, kit: &mut Kit, court: &mut Court, cams: &mut C
                 fx::pop_text(kit, head(duel, i), "Otra vez", 26.0, hex(0x3f6f8a), 1.0);
             }
         }
-        News::Strike { who, stroke, wait, at } => {
-            anim(who, &mut |a| { a.strike(action(stroke), wait).meet(at); });
+        News::Strike { who, stroke, when, at } => {
+            // Desde ahora, no desde que se decidió: entre medias ha corrido el fotograma.
+            anim(who, &mut |a| { a.strike(action(stroke), when - clock).meet(at); });
             sfx_with(&mut kit.commands, Sfx::Whoosh, 0.35, 1.3);
         }
-        News::Hit { who, stroke, shot, power, u } => {
-            let at = duel.r.ball.at;
+        News::Hit { who, stroke, shot, power, u, at, when } => {
             duel.from = at;
+            duel.hit = Some(Impact { who, stroke, at, when });
             duel.top = shot.top;
             duel.speed = duel.r.ball.v.length();
             let hard = power.clamp(0.0, 1.0);
@@ -467,8 +480,12 @@ fn actors(duel: &mut Duel, stuff: &mut Stuff, dt: f32) {
             (Stage::Toss(at), _) if i == r.server && r.countdown(i).is_some() && r.due.is_none() => {
                 let k = r.clock - at;
                 let top = Action::Serve.beat().top;
-                a.scrub(Action::Serve, if k < RELEASE { 0.31 * k / RELEASE } else { 0.31 + (top - 0.31) * ((k - RELEASE) / 0.35).min(1.0) });
+                // Si la persona se retrasa, la raqueta ya va cayendo por detrás, lista para subir.
+                let late = ((k - RELEASE - TOSS + LEAD) / 0.10).clamp(0.0, 1.0);
+                a.scrub(Action::Serve, if k < RELEASE { 0.31 * k / RELEASE } else { 0.31 + (top - 0.31) * ((k - RELEASE) / 0.35).min(1.0) + 0.07 * late });
             }
+            // Un remate con retraso: la raqueta ya va cayendo por detrás.
+            (Stage::Live, Some((Stroke::Smash, left))) if left < LEAD => a.scrub(Action::Smash, Action::Smash.beat().top + 0.07 * ((LEAD - left) / 0.10).min(1.0)),
             (Stage::Live, Some((stroke, left))) if left < 0.85 => a.wind(action(stroke), 1.0 - ((left - 0.22) / 0.6).clamp(0.0, 1.0)),
             _ => a.unwind(),
         }
@@ -487,7 +504,7 @@ fn props(duel: &Duel, stuff: &mut Stuff, cams: &Cameras, guide: bool, t: f32) {
     let cue = (0..4).filter(|i| r.bodies[*i].human && guide).find_map(|i| r.countdown(i).map(|(left, early)| (i, left, early)));
     let spot = cue.map(|(i, ..)| match (r.stage, r.due) {
         (Stage::Live, Some(d)) => if d.when > r.clock { d.plan.at } else { at },
-        _ => Stroke::Serve.contact(r.bodies[i].at, r.end(i)),
+        _ => Stroke::Serve.contact(r.bodies[i].at, r.end(i), r.bodies[i].tall),
     });
     for (p, mut tr) in &mut stuff.props {
         match *p {

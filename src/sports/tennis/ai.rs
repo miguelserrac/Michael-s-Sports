@@ -59,6 +59,8 @@ pub struct Runner {
     /// Lo que tarda en reaccionar.
     pub react: f32,
     pub human: bool,
+    /// Su talla: 1 es la de `Stroke::reach`.
+    pub tall: f32,
 }
 
 /// Un golpe por venir.
@@ -94,11 +96,11 @@ pub fn plan(track: &Track, pair: &[(usize, Runner)], end: f32, gone: f32, serve:
             // Antes del bote solo se volea cerca de la red; tras un saque, nunca.
             if near > 0.6 && !(before && (serve || near > 8.2 || !good)) && !(!before && t < bounce + 0.10) {
                 for stroke in Stroke::RALLY {
-                    let (low, high) = stroke.heights();
+                    let (low, high) = stroke.heights(r.tall);
                     if p.y < low || p.y > high || stroke.volley() && !before || !before && stroke == Stroke::Smash && near > 9.0 || before && !stroke.volley() && stroke != Stroke::Smash {
                         continue;
                     }
-                    let stand = stroke.stand(p, end);
+                    let stand = stroke.stand(p, end, r.tall);
                     let far = stand.distance(r.at);
                     let spare = t - gone - r.react - need(far, r.run);
                     let tall = (p.y - stroke.reach().y).abs();
@@ -242,7 +244,7 @@ mod tests {
     use super::*;
 
     fn runner(x: f32, z: f32) -> Runner {
-        Runner { at: Vec2::new(x, z), run: 5.0, react: 0.15, human: false }
+        Runner { at: Vec2::new(x, z), run: 5.0, react: 0.15, human: false, tall: 1.0 }
     }
 
     fn incoming(to: Vec3, time: f32) -> Track {
@@ -256,7 +258,7 @@ mod tests {
         let p = plan(&t, &[(0, runner(-2.6, 11.8)), (1, runner(2.6, 11.8))], 1.0, 0.0, false).unwrap();
         assert!(p.who == 1 && p.spare > 0.0, "{p:?}");
         assert!((0.35..1.45).contains(&p.at.y) && p.t > t.bounces[0].0);
-        assert!(p.stroke.contact(p.stand, 1.0).xz().distance(p.at.xz()) < 1e-3);
+        assert!(p.stroke.contact(p.stand, 1.0, 1.0).xz().distance(p.at.xz()) < 1e-3);
     }
 
     #[test]
