@@ -17,7 +17,7 @@ use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
 /// Segundos del plano que presenta cada pista.
-const SHOW: f32 = 3.0;
+const SHOW: f32 = 3.4;
 
 /// Puntos de una pista: 20 si caen todos a la primera, 15 si caen entre las dos y, si no, los
 /// bolos que hayan caído.
@@ -91,10 +91,10 @@ fn present(h: &mut Hall, c: Course, at: usize) {
         (v(1.7, 1.5, -LANE + 3.2), v(0.0, 0.3, -LANE - 0.4), 0.72),
         (v(2.5, 2.5, -11.5), v(0.0, 0.4, -9.0), 0.80),
         (v(1.9, 3.1, -1.5), v(0.0, 0.2, -9.5), 0.78),
-        (v(0.62, 1.95, 4.35), v(0.0, 0.55, -8.0), 0.70),
+        (v(0.62, 2.15, 4.95), v(0.0, -0.35, -8.0), 0.70),
     ];
     h.rig.fly(path, SHOW);
-    fx::shout(&mut h.kit.commands, c.title(), hex(0xff7a66), 1.7);
+    fx::shout(&mut h.kit.commands, c.title(), hex(0xff7a66), 0.9);
     sfx(&mut h.kit.commands, if at == 9 { Sfx::Challenge } else { Sfx::Whoosh });
 }
 
@@ -122,7 +122,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>, mut sk
     if let Some(t) = b.show {
         stage.run(&mut h, "");
         b.show = Some(t - dt).filter(|t| *t > 0.0 && !(skipped && *t < SHOW - 0.4));
-        show(&mut h, &b, n);
+        show(&mut h, &b, n, true);
         for i in 0..n {
             h.court.watch(i, c.title(), c.hint());
         }
@@ -147,7 +147,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>, mut sk
         Some(Event::Done(r)) => score(&mut h, &mut b, me, c, r),
         None => {}
     }
-    show(&mut h, &b, n);
+    show(&mut h, &b, n, stage.aiming());
     if !stage.resting() {
         return;
     }
@@ -244,14 +244,15 @@ fn score(h: &mut Hall, b: &mut Tricks, me: usize, c: Course, r: Outcome) {
     }
 }
 
-fn show(h: &mut Hall, b: &Tricks, n: usize) {
+fn show(h: &mut Hall, b: &Tricks, n: usize, still: bool) {
     for i in 0..n {
         h.court.hud.scores[i] = b.sum(i).to_string();
         h.court.hud.notes[i] = b.marks[i].last().map_or(String::new(), |v| format!("+{v}"));
     }
     h.court.hud.clock = b.course().title().into();
     h.court.hud.subtitle = format!("Pista {} de 10", b.at + 1);
-    h.court.hud.hint = b.course().hint().into();
+    // Mientras rueda la bola, nada que la tape.
+    h.court.hud.hint = if still { b.course().hint().into() } else { String::new() };
 }
 
 #[cfg(test)]

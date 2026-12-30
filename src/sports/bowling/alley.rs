@@ -257,8 +257,8 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
 
 fn sign() -> Image {
     let mut p = Painter::sized(768, Vec2::new(4.05, 1.0), NAVY);
-    p.rect(Vec2::ZERO, Vec2::new(3.9, 0.86), 0.2, hex(0xfff3dc)).rect(Vec2::ZERO, Vec2::new(3.82, 0.78), 0.16, CORAL);
-    p.text("BOLERA DEL PASEO", Vec2::ZERO, 0.0, 0.46, hex(0xfff8ea));
+    p.rect(Vec2::ZERO, Vec2::new(3.9, 0.86), 0.2, CORAL).rect(Vec2::ZERO, Vec2::new(3.74, 0.70), 0.14, hex(0xfff3dc));
+    p.text("BOLERA DEL PASEO", Vec2::ZERO, 0.0, 0.46, hex(0xc93a35));
     p.image()
 }
 
@@ -531,7 +531,8 @@ pub fn lights(kit: &mut Kit, x: f32) -> Vec<Entity> {
 
 /// Focos que alumbran los bolos de una pista en juego, escondidos tras el panel.
 pub fn glow(kit: &mut Kit, x: f32, deep: f32) -> Entity {
-    crate::play::fx::lamp(kit, v(x, LIFT + 1.35, -deep + 1.0), hex(0xfff0d2), 95_000.0, 5.5)
+    let (z, power) = if deep > LANE { (-deep + 1.0, 95_000.0) } else { (-deep + 0.3, 48_000.0) };
+    crate::play::fx::lamp(kit, v(x, LIFT + 1.35, z), hex(0xfff0d2), power, 5.5)
 }
 
 /// Bolo de verdad, de los que caen.
@@ -638,16 +639,19 @@ pub fn wet(c: Course) -> Option<(Vec2, f32)> {
 
 /// Dibuja una pieza de la física.
 pub fn solid(g: &mut Geo, s: &Solid) {
-    let stripe = |p: Vec3| if ((p.x + p.y * 1.0) * 3.2).rem_euclid(1.0) < 0.5 { CORAL } else { PEARL };
     match (s.shape, s.kind) {
         (Shape::Box(h), Kind::Bumper) => {
-            let mut b = Geo::new();
-            let r = h.min_element().min(0.05) * 0.8;
-            b.tex(Tex::Plain).rounded_box_q(s.at, s.rot, h, r, CORAL);
-            let long = if h.x > h.z { Vec3::X } else { Vec3::Z };
-            let inv = s.rot.inverse();
-            b.paint(|p, _| { let q = inv * (p - s.at); if q.y > h.y - 0.05 { PEARL } else { stripe(v(q.dot(long), 0.0, 0.0)) } });
-            g.append(&b, Transform::IDENTITY);
+            // Tablones coral y crema, a rayas, con una tapa clara por encima.
+            let (axis, long) = if h.y > h.x && h.y > h.z { (Vec3::Y, h.y) } else if h.x > h.z { (Vec3::X, h.x) } else { (Vec3::Z, h.z) };
+            let n = ((long / 0.085).round() as i32 | 1).max(3);
+            let half = h - axis * (h - axis * long / n as f32).dot(axis);
+            for i in 0..n {
+                let at = axis * long * ((2 * i + 1) as f32 / n as f32 - 1.0);
+                g.tex(Tex::Wood).block_q(s.at + s.rot * at, s.rot, half, if i % 2 == 0 { hex(0xff6f5e) } else { hex(0xfff6e6) });
+            }
+            if axis != Vec3::Y {
+                g.tex(Tex::Plain).rounded_box_q(s.at + s.rot * (Vec3::Y * (h.y + 0.012)), s.rot, v(h.x + 0.02, 0.02, h.z + 0.02), 0.015, SEA);
+            }
             if matches!(s.motion, Motion::Turn { .. }) {
                 // Brazo del aspa hasta el buje, con su listón cruzado.
                 let hub = s.at + s.rot * v(0.0, -h.y - 0.30, 0.0);
@@ -690,7 +694,7 @@ fn extras(g: &mut Geo, c: Course) {
                 for k in [-1.0f32, 1.0] {
                     let at = s.at + v(k * (h.x - 0.05), h.y, 0.0);
                     g.tex(Tex::Metal).tube(&[at, at + Vec3::Y * 0.4], 0.012, STEEL);
-                    g.tex(Tex::Linen).prism(&[Vec2::ZERO, Vec2::new(0.22 * -k, 0.08), Vec2::new(0.0, 0.16)], 0.012, Transform::from_translation(at + Vec3::Y * 0.23), hex(0xffc857));
+                    g.tex(Tex::Linen).prism(&[Vec2::ZERO, Vec2::new(0.22, 0.08), Vec2::new(0.0, 0.16)], 0.012, Transform::from_translation(at + Vec3::Y * 0.23), hex(0xffc857));
                 }
             }
         }

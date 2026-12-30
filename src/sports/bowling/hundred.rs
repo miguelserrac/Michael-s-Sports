@@ -44,8 +44,8 @@ pub fn world() -> World {
 
 /// Cómo tira la CPU: cuanto mejor es, más fuerte y más al centro.
 pub fn aim(prowess: f32, r: [f32; 4]) -> Launch {
-    let base = Launch { x: 0.0, angle: 0.002, speed: 5.0 + 3.9 * prowess, spin: -0.15 };
-    throw::slip(Launch { angle: base.angle + 0.022 * (1.05 - prowess) * r[1], ..base }, prowess, r)
+    let base = Launch { x: 0.0, angle: 0.002, speed: 4.2 + 4.4 * prowess, spin: -0.15 };
+    throw::slip(Launch { angle: base.angle + 0.09 * (1.05 - prowess) * r[1], ..base }, prowess, r)
 }
 
 pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>, mut fixed: Query<(&Fixture, &mut Visibility)>) {
@@ -173,8 +173,8 @@ mod tests {
         let mut d = Dice(5_489);
         let mut mean = |p: f32| (0..8).map(|_| fall(aim(p, d.four()))).sum::<usize>() as f32 / 8.0;
         let [easy, hard, champion] = [0.35, 0.86, 1.0].map(&mut mean);
-        assert!((35.0..75.0).contains(&easy), "{easy}");
-        assert!(hard > easy + 6.0 && champion < 96.0 && champion > 70.0, "{easy} {hard} {champion}");
+        assert!((28.0..62.0).contains(&easy), "{easy}");
+        assert!(hard > easy + 15.0 && champion < 98.0 && champion > 80.0, "{easy} {hard} {champion}");
     }
 
     #[test]

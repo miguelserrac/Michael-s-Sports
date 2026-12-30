@@ -673,10 +673,10 @@ impl Stage {
         let o = self.origin();
         h.rig.speed = 3.2;
         let wide = if self.lanes[self.on].pins.len() > 20 { 0.35 } else { 0.0 };
-        h.rig.aim(o + Vec3::new(0.62 + self.shift * 0.4, 1.95 + wide, 4.35 + wide), o + Vec3::new(self.shift * 0.35, 0.55, -8.0), 0.70);
+        h.rig.aim(o + Vec3::new(0.62 + self.shift * 0.4, 2.15 + wide, 4.95 + wide), o + Vec3::new(self.shift * 0.35, -0.35, -8.0), 0.70);
     }
 
-    /// Detrás de la bola, bajando con ella, y quieta en cuanto llega a los bolos.
+    /// Detrás de la bola, por encima de quien ha tirado y bajando con ella, y quieta en cuanto llega a los bolos.
     fn follow(&mut self, h: &mut Hall, ball: Vec3, vel: Vec3) {
         let o = self.origin();
         let many = self.lanes[self.on].pins.len() > 20;
@@ -685,7 +685,7 @@ impl Stage {
         let k = ((ball.z + LANE) / LANE).clamp(0.0, 1.0);
         let high = if many { 1.75 } else { 1.0 };
         h.rig.speed = 5.0;
-        h.rig.aim(Vec3::new(o.x + (ball.x - o.x) * 0.5 * k + 0.35, LIFT + high + (1.75 - high) * k, z), Vec3::new(o.x + (ball.x - o.x) * 0.35 * k, LIFT + 0.22 + 0.2 * k, -LANE - 0.5), if many { 0.66 } else { 0.56 });
+        h.rig.aim(Vec3::new(o.x + (ball.x - o.x) * 0.5 * k + 0.30 + 0.45 * k, LIFT + high + (2.45 - high) * k, z), Vec3::new(o.x + (ball.x - o.x) * 0.35 * k, LIFT + 0.22 + 0.2 * k, -LANE - 0.5), if many { 0.66 } else { 0.56 });
     }
 
     /// Vuelve a pasar la última jugada, desde el lado de los bolos.
