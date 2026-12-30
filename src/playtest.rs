@@ -765,8 +765,15 @@ fn serve_phones() {
     // `PLAY=bolos-10` empieza esa actividad cuando ya ha entrado el móvil; `SPEED` la acelera.
     let mut play = std::env::var("PLAY").ok().and_then(|s| ActivityId::ALL.into_iter().find(|a| a.spec().slug == s));
     let speed: f32 = std::env::var("SPEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    // Y una actividad escrita en la entrada, en cualquier momento: así se recorren todas de una vez.
+    let (tx, orders) = std::sync::mpsc::channel();
+    std::thread::spawn(move || std::io::stdin().lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
     let start = std::time::Instant::now();
     while start.elapsed().as_secs_f32() < seconds {
+        if let Ok(order) = orders.try_recv() {
+            play = ActivityId::ALL.into_iter().find(|a| a.spec().slug == order.trim());
+            g.act(UiAction::ExitToMenu);
+        }
         if start.elapsed().as_secs_f32() > 4.0
             && let Some(id) = play.take()
         {

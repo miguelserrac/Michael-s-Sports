@@ -532,7 +532,7 @@ fn board(court: &mut Court, st: &Stage) {
     let label = if r.air > 0.0 { "¡En el aire!" } else if near > 0.62 { "¡Salta!" } else { "Cresta" };
     court.hud.pin("cresta", 0, None, Corner::Bottom, Piece::Bar(Gauge { label: label.into(), value: if r.air > 0.0 { 1.0 - r.air / r.flight.max(0.1) } else { (near * 24.0).round() / 24.0 }, color: if near > 0.62 { GOLD } else { TEAL }, sweet: Some((0.82, 1.0)) }));
     if !court.bot(i) && st.idle > NUDGE {
-        court.hud.hint = "Inclina el móvil para cruzar la estela.".into();
+        court.hud.hint = court.say(i, "Inclina el móvil para cruzar la estela.", "Desliza la palanca para cruzar la estela.").into();
     }
 }
 
@@ -549,13 +549,13 @@ fn pads(court: &mut Court, st: &Stage) {
     } else if r.down.is_some() {
         ("¡Al agua!", "Enseguida te levantas.")
     } else if up {
-        ("¡Haz un truco!", "Inclina o toca un botón.")
+        ("¡Haz un truco!", court.say(i, "Inclina o toca un botón.", "Toca un botón."))
     } else if near {
-        ("¡Tirón arriba!", "Es la cresta.")
+        (court.say(i, "¡Tirón arriba!", "¡Salta!"), "Es la cresta.")
     } else if r.x.abs() < 4.2 && r.vx.abs() < 2.0 {
-        ("Inclina a un lado", "Ábrete para coger carrera.")
+        (court.say(i, "Inclina a un lado", "Desliza a un lado"), "Ábrete para coger carrera.")
     } else {
-        ("Cruza la estela", "Tirón arriba en la cresta.")
+        ("Cruza la estela", court.say(i, "Tirón arriba en la cresta.", "Salta en la cresta."))
     };
     let keys = vec![PadKey::new("Agarre").color("turquesa"), PadKey::new("Giro").color("morado"), PadKey::new("Mortal").color("coral"), PadKey::new("Saludar").off(!up || st.waved[i])];
     let near = r.to_crest().map_or(0.0, |t| (1.0 - t / 0.9).clamp(0.0, 1.0));

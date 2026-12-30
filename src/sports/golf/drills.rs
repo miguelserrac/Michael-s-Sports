@@ -620,7 +620,7 @@ fn aim(p: &mut Practice, kit: &mut Kit, court: &mut Court, people: &mut People, 
             court.buzz(me, Haptic::Turn);
             sfx(&mut kit.commands, Sfx::Tick);
         }
-        let hint = if p.practice > 0.0 { "Era de práctica: mantén pulsado" } else if p.warned { "Se acaba el tiempo" } else { Golf.words(tool).hint };
+        let hint = if p.practice > 0.0 { "Era de práctica: mantén pulsado" } else if p.warned { "Se acaba el tiempo" } else { court.say(me, Golf.words(tool).hint, "") };
         let keys = if p.r.drill == Drill::TargetGolf { ["Isla anterior", "Isla siguiente"] } else { ["Izquierda", "Derecha"] };
         court.pad(me, "¡Te toca!", Golf.words(tool).text, true, Pad::new(Gesture::Golf).grip("Dar a la bola").keys(keys.map(PadKey::new).to_vec()).hint(hint));
     }

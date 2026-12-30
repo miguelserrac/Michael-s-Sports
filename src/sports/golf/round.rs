@@ -688,7 +688,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
             sfx(&mut kit.commands, Sfx::Tick);
         }
         let Words { text, grip, hint } = r.craft.words(r.tool);
-        let hint = if r.practice > 0.0 { "Era de práctica: mantén pulsado" } else if r.warned { "Se acaba el tiempo" } else { hint };
+        let hint = if r.practice > 0.0 { "Era de práctica: mantén pulsado" } else if r.warned { "Se acaba el tiempo" } else { court.say(i, hint, "") };
         let keys = r.craft.tools().iter().enumerate().map(|(k, t)| PadKey::new(*t).on(k == r.tool)).chain(["Izquierda", "Derecha"].map(PadKey::new)).collect();
         court.pad(i, "¡Te toca!", text, true, Pad::new(r.craft.gesture()).grip(grip).keys(keys).hint(hint));
     }

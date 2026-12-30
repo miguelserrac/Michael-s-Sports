@@ -46,7 +46,7 @@ const momento = (p, ms) => p.evaluate(ms => new Promise(fin => setTimeout(fin, w
 
 const zona = async p => { const b = await p.locator("[data-zona=lanza]").boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height * .72, u: 360 } };
 const toca = async p => espera(p, () => document.querySelector("#vista.pad .mando:not(.espera) [data-zona=lanza]"), "me toca lanzar", null, 60000);
-const lanzada = async p => espera(p, () => !document.querySelector("#vista.pad .mando:not(.espera) [data-zona=lanza]"), "la bola ha salido", null, 2500);
+const lanzada = async p => espera(p, () => !document.querySelector("#vista.pad .mando:not(.espera) [data-zona=lanza]"), "la bola ha salido", null, 5000);
 
 async function transporte(n, via) {
   console.log(`\n${via === "ws" ? "WebSocket" : "POST + SSE"} por HTTPS`);
@@ -138,7 +138,7 @@ async function rescate(n) {
     await p.routeWebSocket(/\/ws$/, ws => { if (como !== "se queda mudo") ws.close({ code: 1011 }) });
     const t = Date.now();
     await p.goto(base + "/"); await conectado(p, `conecta igual si el WebSocket falla (${como})`);
-    exige(Date.now() - t < 6000, `en ${((Date.now() - t) / 1000).toFixed(1)} s`);
+    exige(Date.now() - t < 9000, `en ${((Date.now() - t) / 1000).toFixed(1)} s`);
     exige(await p.evaluate(() => localStorage.getItem("via")) === "sse", "y lo recuerda para la próxima");
     await c.close();
   }

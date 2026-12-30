@@ -16,6 +16,8 @@ const token=()=>guarda.get("player_token")||"";
    Dos formas de hablar con el PC, con los mismos mensajes: WebSocket, o `EventSource` para oír
    y `POST` para hablar. La segunda está por Safari, que no abre un `wss` con el certificado
    propio del juego aunque se haya aceptado la página. */
+/* Dónde va el dedo mientras arrastra: solo importa lo último. Soltar, en cambio, se dice siempre. */
+const sigueIgual=o=>(o.t==="stick"||o.t==="drag")&&!!(o.x||o.y);
 function enchufeWs(oye,cae){
   const s=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/ws`);
   s.onopen=()=>oye(null);
@@ -23,7 +25,7 @@ function enchufeWs(oye,cae){
   s.onclose=e=>cae(e.code);
   return{
     abierto:()=>s.readyState===1,
-    manda(o){if(s.readyState===1)s.send(JSON.stringify(o))},
+    manda(o){if(s.readyState===1&&!(sigueIgual(o)&&s.bufferedAmount>12e3))s.send(JSON.stringify(o))},
     // Con la Wi-Fi atascada, las muestras viejas sobran: esperan aquí y no en la cola del navegador.
     muestras(l){if(s.readyState!==1||s.bufferedAmount>12e3)return false;s.send(JSON.stringify({t:"motion",s:l}));return true},
     cierra(){s.onopen=s.onmessage=s.onclose=null;try{s.close()}catch{}}
@@ -45,8 +47,8 @@ function enchufeSse(oye,cae){
     volando=true;
     while(!muerto&&(cola.length||moviendo.length)){
       const l=cola.splice(0,40);
-      if(moviendo.length)l.push(JSON.stringify({t:"motion",s:moviendo.splice(0,32)}));
-      const cuerpo=l.join("\n");n++;
+      if(moviendo.length)l.push({t:"motion",s:moviendo.splice(0,32)});
+      const cuerpo=l.map(o=>JSON.stringify(o)).join("\n");n++;
       for(let i=0;;i++){
         const c=new AbortController(),t=setTimeout(()=>c.abort(),3000);let r=0;
         try{r=(await fetch(`/post/${clave}/${n}`,{method:"POST",body:cuerpo,signal:c.signal,cache:"no-store"})).status}catch{}
@@ -61,8 +63,14 @@ function enchufeSse(oye,cae){
   }
   return{
     abierto:()=>!!clave&&!muerto,
-    // Un mensaje va siempre detrás de las muestras que se tomaron antes que él.
-    manda(o){if(moviendo.length){cola.push(JSON.stringify({t:"motion",s:moviendo.splice(0,32)}))}cola.push(JSON.stringify(o));sube()},
+    // Un mensaje va siempre detrás de las muestras que se tomaron antes que él. Con la Wi-Fi
+    // atascada, el dedo que sigue arrastrando pisa lo que aún no ha salido, y nada se acumula.
+    manda(o){
+      const u=cola[cola.length-1];
+      if(u&&u.t===o.t&&sigueIgual(o)&&sigueIgual(u))cola[cola.length-1]=o;
+      else{if(moviendo.length)cola.push({t:"motion",s:moviendo.splice(0,32)});cola.push(o)}
+      sube();
+    },
     muestras(l){moviendo=moviendo.concat(l).slice(-60);sube();return true},
     cierra
   };
@@ -73,6 +81,8 @@ function enchufeSse(oye,cae){
    quitan los avisos y se cierra: ni un cierre que llega tarde estropea la conexión nueva, ni
    quedan enchufes a medias, que en Chrome bloquean los siguientes hasta cerrar la aplicación.
    Si uno no llega a hablar se prueba con el otro en el acto. Nunca se deja de intentar. */
+const azar=()=>1+Math.floor(Math.random()*4e9);
+let pagina=azar(),apagado=0;
 const ESPERAS=[300,600,1200,2000,2500],LATIDO=3000,VIGILA=2000,ZOMBI=8000,MUDO=2600,SONDA=1500;
 let red=null,via=FORZADA||guarda.get("via")||"ws",hablado=false,cambios=0,gen=0,dentro=false,intento=0,fallos=0,vuelve=0,sonda=0,nacio=0,ultimo=0,eco=0,ida=null,caida=0,tic=Date.now(),lleno=false,otra=false;
 const abierto=()=>!!red&&red.abierto();
@@ -83,7 +93,7 @@ function conecta(){
   desenchufa();otra=hablado=false;nacio=ultimo=Date.now();sinRed();
   const g=gen,oye=d=>{
     if(g!==gen)return;ultimo=Date.now();
-    if(d===null){red.manda({t:"hello",token:token(),hidden:document.hidden,os:SISTEMA});return void late()}
+    if(d===null){red.manda({t:"hello",token:token(),hidden:document.hidden,os:SISTEMA,page:pagina});return void late()}
     let m;try{m=JSON.parse(d)}catch{return}
     if(!hablado){hablado=true;cambios=0;if(!FORZADA&&(via==="ws"||guarda.get("via")!=="ws"))guarda.set("via",via)}
     if(m.type==="pong"){eco=m.t;ida=Math.max(0,Date.now()-m.t)}else recibe(m);
@@ -111,11 +121,34 @@ function sondea(){
 function vigila(){
   const t=Date.now(),dormida=t-tic>VIGILA*3;tic=t;
   if(otra)return;
-  if(!red){if(!vuelve)conecta()}
+  if(!red){if(!vuelve&&!document.hidden)conecta()}
   else if(!hablado){if(t-nacio>MUDO)alterna()}
   // Con la página congelada no se oía nada: antes de darlo por muerto, se pregunta.
   else if(dormida)sondea();
   else if(t-ultimo>ZOMBI)renueva();
+}
+/* Con el móvil bloqueado o en otra aplicación no hay quien juegue: a los pocos segundos se suelta
+   la conexión, y el PC, pasado su margen, pone a la CPU. Al volver se recupera el sitio. */
+const AUSENTE=6000;
+function visible(e){
+  clearTimeout(apagado);
+  if(!document.hidden)return despierta(e);
+  // Los sensores paran, y al volver pueden medir desde otro cero.
+  pagina=azar();sueltaTodo();apagado=setTimeout(()=>{if(document.hidden){desenchufa();sinRed()}},AUSENTE);
+}
+/* Entró por el camino largo. Si ahora el WebSocket abre, la próxima vez se empieza por él. */
+let tanteo=0;
+function tantea(){
+  if(tanteo||FORZADA||via!=="sse")return;
+  tanteo=setTimeout(()=>{try{
+    const s=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/ws`);
+    s.onopen=()=>{guarda.set("via","ws");s.close()};
+  }catch{}},5000);
+}
+/* El juego se ha actualizado con esta página abierta: se recarga, una sola vez. */
+function caduca(v){
+  if(!v||v===VERSION||guarda.get("version")===v)return false;
+  guarda.set("version",v);recarga();return true;
 }
 /* Al volver a la pestaña, desbloquear el móvil o recuperar la Wi-Fi no se espera a nadie. */
 function despierta(e){
@@ -129,6 +162,10 @@ function despierta(e){
 function reconecta(){vibra(15);intento=0;conecta()}
 /* Página nueva, y con ella otra ocasión de aceptar el certificado. El sitio viaja en la dirección. */
 function recarga(){BUSCA.set("r",Date.now());location.replace(`${location.origin}/?${BUSCA}#t=${token()}`)}
+
+/* El gesto de atrás de Android sale de la partida en pleno golpe. Con una página de más debajo, el
+   primero solo avisa. Los navegadores piden que se ponga tras un toque. */
+function ancla(){if(!IOS&&!(history.state&&history.state.mando))try{history.pushState({mando:1},"")}catch{}}
 
 /* Píldora y aviso. Un microcorte solo cambia la píldora; el aviso grande sale a los 2 s. */
 function sinRed(){
@@ -180,9 +217,10 @@ function brindis(t){const b=$("#brindis");b.textContent=t;b.className="ver";clea
 /* ---------- Mensajes ---------- */
 function recibe(m){
   if(m.t==="welcome"){
+    if(caduca(m.version))return;
     seat=m.seat;fields=m.fields;look=m.look;seguro=m.secure||0;guarda.set("player_token",m.token);
     document.documentElement.style.setProperty("--c",m.color);
-    $("#hjug").textContent="Jugador "+(seat+1);conRed();ofreceSensores();vuelveAgarrar();
+    $("#hjug").textContent="Jugador "+(seat+1);conRed();ofreceSensores();vuelveAgarrar();tantea();
   }else if(m.t==="avatars"){mine=m.mine;library=m.library;cabecera();if(modo==="lib")biblioteca();else if(!modo)pinta()}
   else if(m.t==="full"){lleno=true;estadoRed()}
   else if(m.t==="view"){view=m.view;tools=m.tools||[];pinta()}
@@ -219,7 +257,7 @@ const PANTALLAS={
   menu:v=>`${texto(v)}${v.nav?cruz():""}${v.groups.map(grupo).join("")}${v.nav?"":`<details class="masnav"><summary>Mover el foco de la tele</summary>${cruz()}</details>`}`,
   wait:v=>`${v.edit?figura():`<div class="espera"><i></i><i></i><i></i></div>`}<div class="pila">${texto(v)}${v.edit?`<button class="btn blanco" data-act="lib">Cambiar de avatar</button>`:""}</div>`,
   lobby:v=>`${figura()}<div class="pila">${texto(v)}<button class="btn grande ${v.ready?"verde":"coral"}" data-act="listo">${v.ready?"¡Listo!":"Estoy listo"}</button><div class="fila"><button class="btn blanco" data-act="lib">Elegir avatar</button><button class="btn blanco" data-act="nuevo">Crear el mío</button></div></div>`,
-  lesson:v=>`<div class="lado"><div class="txt"><h1 id="tit">${esc(v.title)}</h1></div>${v.strap&&vivo()?CORREA:""}${pasos(v.steps)}${botones(v.buttons)}</div><div class="juego practica">${mando({gesture:v.gesture,grip:AGARRE[v.gesture]||""})}</div>`,
+  lesson:v=>`<div class="lado"><div class="txt"><h1 id="tit">${esc(v.title)}</h1></div>${v.strap&&vivo()?CORREA:""}${pasos(v.steps)}${botones(v.buttons)}</div><div class="juego practica">${mando({gesture:v.gesture,grip:/ Disparar/.test(v.steps.join())?"Disparar":AGARRE[v.gesture]||""})}</div>`,
   center:v=>`${texto(v)}${MOVIL}<button class="btn coral grande" data-act="centra">Centrar</button><p class="nota">El borde de arriba del móvil, hacia la tele.</p>`,
   pad:v=>`<div class="lado">${texto(v)}<div class="deposito" hidden><i></i></div><div class="teclas"></div><p class="nota" id="ayuda"></p></div><div class="juego">${mando(v.pad)}</div>`,
   watch:v=>`${texto(v)}<div class="risas">${RISAS.map((r,i)=>`<button data-emote="${i}" aria-label="${NOMBRES[i]}">${r}</button>`).join("")}</div>`,
@@ -399,10 +437,16 @@ const HACE={
   azar(){fields.forEach(f=>draft[f.key]=Math.floor(Math.random()*(f.names||f.colors).length));encaja();pintaEditor()},
   guarda(){draft.name=($("#nombre").value||"").trim()||"Jugador";mine=draft;send({t:"avatar",avatar:draft});vibra([30,40,30]);cierraEditor();cabecera();pinta()}
 };
+/* Repetir y Menú cortan la partida de todos, y están al lado de donde se desliza: piden dos toques. */
+function dudoso(b){
+  if(b.parentNode.id!=="pie"||!["again","menu"].includes(b.dataset.do)||b.dataset.seguro)return false;
+  const t=b.textContent;b.dataset.seguro=1;b.textContent="¿Seguro?";b.classList.add("duda");
+  setTimeout(()=>{delete b.dataset.seguro;b.textContent=t;b.classList.remove("duda")},2500);return true;
+}
 function toque(e){
   const b=e.target.closest("button");if(!b||b.disabled)return;const a=b.dataset;
   if(b.id==="pildora"){if(!mantuvo)reconecta();mantuvo=false}
-  else if(a.do){if(Date.now()<quieto)return;vibra(15);if(a.do==="avatar")biblioteca();else send({t:"action",id:a.do})}
+  else if(a.do){if(Date.now()<quieto)return;vibra(15);if(dudoso(b))return;if(a.do==="avatar")biblioteca();else send({t:"action",id:a.do})}
   else if(a.emote){const f=b.parentNode;if(f.classList.contains("frio"))return;f.classList.add("frio");setTimeout(()=>f.classList.remove("frio"),2000);vibra(15);b.classList.remove("salta");void b.offsetWidth;b.classList.add("salta");send({t:"emote",id:+a.emote})}
   else if(a.tab){tab=a.tab;pintaEditor()}
   else if(a.sexo){draft[SEXO]=+a.sexo;encaja();vibra(15);pintaEditor()}
@@ -422,9 +466,14 @@ function baja0(e){
 function sube0(){clearTimeout(aguanta);const g=$("#gagarra");if(g&&g.classList.contains("on")){g.classList.remove("on");suceso("grip",0)}}
 function arranca(){
   setInterval(late,LATIDO);setInterval(vigila,VIGILA/4);setInterval(pintaRed,1000);
-  document.addEventListener("visibilitychange",e=>{if(document.hidden)sueltaTodo();despierta(e)});["focus","pageshow","online"].forEach(n=>addEventListener(n,despierta));
+  document.addEventListener("visibilitychange",visible);["focus","pageshow","online"].forEach(n=>addEventListener(n,despierta));
   addEventListener("blur",()=>sueltaTodo());
   document.addEventListener("pointerdown",baja0);["pointerup","pointercancel"].forEach(n=>document.addEventListener(n,sube0));
+  // Para el sonido y la pantalla encendida, el iPhone no da por bueno el toque hasta que se levanta.
+  ["touchend","click"].forEach(n=>document.addEventListener(n,()=>{despiertaAudio();mantenDespierto();ancla()}));
+  addEventListener("popstate",()=>{sueltaTodo();brindis("Toca atrás otra vez para salir")});
+  // En el borde, Safari toma un arrastre por «volver a la página anterior».
+  document.addEventListener("touchstart",e=>{const x=e.changedTouches[0].clientX;if(e.target.closest("[data-zona]")&&(x<30||x>innerWidth-30)&&e.cancelable)e.preventDefault()},{passive:false});
   document.addEventListener("click",toque);document.addEventListener("contextmenu",e=>e.preventDefault());
   // Ni lupa ni zum: aquí los dedos juegan. Safari no hace caso de `user-scalable`.
   ["gesturestart","dblclick"].forEach(n=>document.addEventListener(n,e=>e.preventDefault(),{passive:false}));
