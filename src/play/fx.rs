@@ -116,6 +116,13 @@ pub fn pop_text(kit: &mut Kit, at: Vec3, text: &str, size: f32, color: Color, se
     kit.commands.entity(t).insert((Ttl(seconds), SceneRoot, DespawnOnExit(Screen::Match)));
 }
 
+/// Lo mismo pegado a algo que se mueve deprisa: le acompaña en vez de quedarse atrás. `e` tiene que
+/// ir suelto en la escena, no dentro de otro.
+pub fn pop_on(kit: &mut Kit, e: Entity, height: f32, text: &str, size: f32, color: Color, seconds: f32) {
+    let t = tag(&mut kit.commands, WorldLabel::over(e, height), text, size, color, Color::WHITE);
+    kit.commands.entity(t).insert((Ttl(seconds), SceneRoot, DespawnOnExit(Screen::Match)));
+}
+
 /// Aro de color en el suelo, a los pies de cada uno.
 pub fn halo(g: &mut Geo, at: Vec3, r: f32, i: usize) {
     g.tex(Tex::Lamp).lathe(at + Vec3::Y * 0.02, &[(r, 0.0), (r * 0.8, 0.0)], 32, PLAYER_COLORS[i]);
