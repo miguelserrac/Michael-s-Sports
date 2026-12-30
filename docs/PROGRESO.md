@@ -11,7 +11,7 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 | 3. Primeros deportes | Bolos (3 actividades), Tenis y Tiro con arco | Hecha |
 | 4. Resto | Raqueta y combate · Campo · Equipo · Agua · Ruta y aire | Hecha |
 | 5. Extras | Entrenamiento, test de forma, insignias, público | Hecha |
-| 6. Auditoría | Código, capturas, jugabilidad, reconexión; corregir y repetir | En marcha: código y conexión, terminadas; aspecto y jugabilidad, a medias |
+| 6. Auditoría | Código, capturas, jugabilidad, reconexión, rendimiento; corregir y repetir | Hecha |
 
 ## Hecho
 
@@ -33,10 +33,15 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 - **Entrenamiento**: 15 retos con medallas, y Test de forma diario.
 - **Calidad automática** (`pulse.rs`): mide los fotogramas y ajusta la imagen; `F3` los enseña y quedan en `michaels-plus.log`. En los menús no sube, para no dar vaivenes al entrar en la partida. Jugadores, público y piezas con mucho detalle proyectan la sombra de una malla sencilla.
 - **Auditoría de código**: nada se queda esperando aunque nadie toque nada (24 actividades y 15 retos), los archivos dañados o bloqueados no se pisan, y una tarde entera de partidas no acumula memoria.
+- **Auditoría de jugabilidad**, con personas simuladas (niño, normal y bueno): los turnos rotan bien, los golpes flojos responden al momento, a quien no hace nada en dos turnos se le espera poco, y los campeones se dejan ganar una de cada tres o cuatro por alguien bueno.
+- **Auditoría de aspecto**: menús, 24 actividades, 15 retos y vistas de la isla, de día, al atardecer y de noche.
 
 ## Pendiente
 
-- Terminar las auditorías de aspecto y jugabilidad.
+- **De fácil a medio hay un salto grande para un niño** en Cortes, Asalto y boxeo (de ganar siempre a ganar poco o nada, con personas simuladas). Si se confirma en el salón, haría falta un nivel intermedio o una ayuda por jugador.
+- En difícil, un adulto normal gana poco en el primer recorrido de moto de agua y en el descenso de piragua.
+- Un tiro de baloncesto muy exagerado puede contar dos veces; un tirón de tabla muy brusco, no saltar; y un pedaleo muy corto, no contar. Se afina con trazas de verdad.
+- Bolos a diez entradas con ocho personas dura unos 13 o 14 minutos.
 - Con el modo «Solo táctil» (HTTP) el navegador no deja mantener la pantalla encendida: puede apagarse entre turnos.
 - Sin medir en una gráfica de verdad: los 60 FPS a 1080p.
 - Sin escuchar: los sonidos, que solo tienen tests numéricos.
@@ -61,4 +66,38 @@ En `tests/mando/`, con el servidor de verdad: `prueba.js ws|sse|rescate` (una pa
 
 ## Qué debe probar el autor en el salón
 
-Se completa al final.
+Primero, la conexión:
+
+1. **iPhone, entrar**: escanear el QR, pasar el aviso del certificado y tocar «Activar sensores». En «Prueba de mando», mirar que llegan datos y qué pone en «Vía».
+2. **iPhone y Android a la vez**: bloquear un móvil 30 segundos a mitad de partida y volver; girarlo durante un golpe.
+3. **Windows**: cerrar y abrir el juego (el móvil no debe volver a avisar) y cambiar de Wi-Fi con el juego abierto (hay que escanear el QR nuevo).
+4. **Rendimiento**: `F3` enseña los fotogramas por segundo. Mirarlo en Ciclismo y en un deporte a cuatro vistas.
+5. **Sonido**: volumen de los golpes, el público y la música.
+
+Luego, jugar:
+
+6. **Bolos y tenis con sensores**: ¿va a la derecha o a la izquierda como se espera?, ¿se nota la fuerza?, ¿responde a un golpe flojo?
+7. **Boxeo**: ¿salen puñetazos sin querer al volver a la guardia?
+8. **Lluvia de jonrones** con un golpe plano: ¿sale alguno?
+9. **Un niño** contra la CPU fácil en tenis, piragua y moto, y en medio en Cortes y boxeo: ¿se divierte o se frustra?
+10. **Un móvil conectado y quieto** en Bolos: al tercer turno se le espera poco, y vuelve al tocar.
+
+Si los gestos quedan cortos o largos, en Opciones está la sensibilidad de cada jugador.
+
+## Trazas de movimiento que hacen falta
+
+En el móvil, con los sensores activados: mantener pulsado «Conectado» 2 segundos, elegir el gesto, «Empezar», hacerlo tantas veces como se diga y «Descargar». Los archivos van a `tests/traces/` y se vuelven tests solos. Mejor si las graban un niño y un adulto, y con los dos móviles (iPhone y Android). Por orden de importancia:
+
+| Gesto | Qué grabar |
+| --- | --- |
+| Raqueta de tenis | 10 flojos y 10 normales, con cada mano |
+| Puñetazo | 10 cortos y 10 fuertes, con cada mano |
+| Bate | 10 planos y 10 hacia arriba |
+| Bolos | 10 suaves y 10 fuertes, con cada mano |
+| Pala de tenis de mesa | 10 de derecha y 10 de revés, flojos |
+| Tiro de baloncesto | 10 normales y 5 exagerados |
+| Golf | 10 *putts* cortos y 5 golpes largos |
+| Espada | 8 cortes, uno por dirección, y 5 guardias mantenidas |
+| Tirón de wakeboard | 10, cinco de ellos bruscos |
+| Pedaleo y paladas | 20 segundos suaves y 20 fuertes de cada uno |
+| Disco y lanzamiento de béisbol | 10 de cada uno, cinco flojos |
