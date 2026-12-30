@@ -595,8 +595,8 @@ fn bowlers_take_turns() {
 fn everyone_gets_a_turn_soon() {
     let mut g = Playtest::new().coarse(FPS);
     for id in ActivityId::ALL.into_iter().filter(|a| a.spec().ready && a.spec().pace == crate::catalog::Pace::Turns && a.spec().players.1 > 2 && wanted(a.spec().slug)) {
-        // Los triples son una ronda entera cada uno.
-        if id == ActivityId::ThreePoint {
+        // En los triples y en el wakeboard, cada turno es una ronda entera.
+        if matches!(id, ActivityId::ThreePoint | ActivityId::Wakeboard) {
             continue;
         }
         g.play(id, 0, 1, 3);
