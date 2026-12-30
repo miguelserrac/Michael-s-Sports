@@ -23,6 +23,7 @@ use crate::play::intro::Skip;
 use crate::play::{Actor, Cameras, Court, Match, fx, gauss, rank, sides};
 use crate::progress::Progress;
 use crate::state::*;
+use crate::ui::world::WorldLabel;
 
 /// Segundos sin lanzar antes del aviso y antes de que se lance solo.
 const WARN: f32 = 7.0;
@@ -159,6 +160,8 @@ pub struct Stuff<'w, 's> {
     worn: Query<'w, 's, (&'static Worn, &'static mut Visibility), Without<AvatarAnim>>,
     props: Query<'w, 's, (&'static Prop, &'static mut Transform), Without<AvatarAnim>>,
     digits: Query<'w, 's, (&'static Digit, &'static mut Mesh3d)>,
+    names: Query<'w, 's, &'static mut WorldLabel>,
+    who: Query<'w, 's, &'static Who>,
 }
 
 /// Quién batea y lanza: si hay personas en el equipo, solo ellas.
@@ -199,7 +202,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         let points = if human[i] { progress.skill(&session.players[i].spec.id, Sport::Baseball) } else { 0.0 };
         dress(&mut kit, e, Who::Star(i), teams[i], Some(Look::of(PLAYER_COLORS[i], points)));
         scene::ring(&mut kit, e, i);
-        fx::name_over(&mut kit, e, i, &session, 2.05);
+        fx::name_over(&mut kit, e, i, &session, 1.95);
     }
     for (team, _) in TEAMS.iter().enumerate() {
         for k in 0..MATES {
@@ -324,6 +327,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut park: ResMut<Ballpark>, mut cams
     digits(p, &mut kit, &mut s);
     hud(p, &mut court);
     film(p, &mut cams, dt);
+    tags(p, &mut s);
     gaze.0 = Some(p.focus);
     let tense = p.game.bases.iter().filter(|b| **b).count() as f32 * 0.08 + if p.game.inning >= INNINGS { 0.12 } else { 0.0 };
     loops.hum(Loop::Murmur, 0, 0.35 + tense + mood.0.max(0.0) * 0.5, 1.0 + mood.0 * 0.1);
@@ -963,7 +967,7 @@ fn wear(p: &Ballpark, s: &mut Stuff) {
 }
 
 fn props(p: &Ballpark, s: &mut Stuff, level: Difficulty, t: f32) {
-    let duel = matches!(p.step, Step::Ready | Step::Windup(_) | Step::Flight | Step::Called);
+    let duel = dueling(p);
     let guide = p.human[p.batter] && level != Difficulty::Hard && p.step == Step::Flight && p.cut.is_none();
     let left = p.pitch.time - p.air;
     for (prop, mut tr) in &mut s.props {
@@ -1049,6 +1053,22 @@ pub fn on_mound(narrow: bool) -> (Vec3, Vec3, f32) {
     if narrow { (Vec3::new(1.15, 2.95, -18.6), Vec3::new(-0.10, 1.05, 0.0), 0.42) } else { (Vec3::new(1.7, 2.9, -18.8), Vec3::new(-0.35, 1.05, 0.0), 0.36) }
 }
 
+/// ¿Se está en el duelo entre quien lanza y quien batea, o ya en la jugada?
+fn dueling(p: &Ballpark) -> bool {
+    matches!(p.step, Step::Ready | Step::Windup(_) | Step::Flight | Step::Called) || p.step == Step::After && p.play.is_none() || p.step == Step::Live && p.t < HOLD
+}
+
+/// Con la pantalla partida, cada nombre sale en la vista de la otra persona: el propio solo taparía.
+fn tags(p: &Ballpark, s: &mut Stuff) {
+    for mut l in &mut s.names {
+        let Some(Who::Star(i)) = l.follow.and_then(|e| s.who.get(e).ok()) else { continue };
+        let view = p.views.iter().position(|v| v == i).filter(|_| dueling(p)).map(|k| 1 - k);
+        if l.view != view {
+            l.view = view;
+        }
+    }
+}
+
 fn film(p: &mut Ballpark, cams: &mut Cameras, dt: f32) {
     let duel = matches!(p.step, Step::Ready | Step::Windup(_) | Step::Flight | Step::Called) || p.step == Step::After && p.play.is_none() || p.step == Step::Live && p.t < HOLD;
     let goal = match p.step {
@@ -1095,8 +1115,10 @@ fn film(p: &mut Ballpark, cams: &mut Cameras, dt: f32) {
     let far = p.focus.xz().length();
     let eye = Vec3::new(p.focus.x * 0.32, 8.2 + p.focus.y * 0.12, 9.0 - far * 0.42);
     let look = Vec3::new(p.focus.x, p.focus.y * 0.7 + 0.4, p.focus.z.min(-3.0));
+    // Cuanto más lejos la jugada, más cerrado el plano.
+    let fov = 0.62 - 0.24 * ((far - 14.0) / 45.0).clamp(0.0, 1.0);
     // Desde detrás de quien lanza no se cruza el campo volando: se corta.
-    if first && (cams.main.eye.z < -5.0 || !p.views.is_empty()) { cams.main.cut_to(eye, look, 0.66) } else { cams.main.aim(eye, look, 0.60) }
+    if first && (cams.main.eye.z < -5.0 || !p.views.is_empty()) { cams.main.cut_to(eye, look, 0.66) } else { cams.main.aim(eye, look, fov) }
     cams.main.speed = 4.5;
 }
 

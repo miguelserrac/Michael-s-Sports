@@ -391,7 +391,7 @@ impl Street {
         let a = self.bodies[i].at;
         // Un poco por delante de quien corre.
         let time = (a.distance(self.bodies[to].at) / 11.5).clamp(0.22, 0.9);
-        let b = self.bodies[to].at + self.bodies[to].v * time * 0.7;
+        let b = (self.bodies[to].at + self.bodies[to].v * time * 0.7).clamp(Vec2::new(-HALF.x + 0.35, -HALF.y + 0.5), Vec2::new(HALF.x - 0.35, 0.0));
         self.held = Held::Pass { from: i, to, t: 0.0, time, a, b };
         self.bodies[to].cut = 0.0;
         self.news.push(News::Pass { from: i, to });
