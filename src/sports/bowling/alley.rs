@@ -655,13 +655,17 @@ pub fn wet(c: Course) -> Option<(Vec2, f32)> {
     }
 }
 
-/// Lámina de agua turquesa, más viva que la orilla del mar.
+/// Agua turquesa con crestas claras. El mar del juego se guía por el relieve de la isla y aquí
+/// arriba solo daría espuma, así que esta es una lámina ondulada.
 pub fn pond(kit: &mut Kit, half: Vec2) -> Entity {
+    let wave = |x: f32, z: f32| (z * 5.2 + (x * 3.4).sin() * 0.9).sin() * 0.6 + (x * 4.1 - z * 2.3).sin() * 0.4;
+    let at = |a: f32, b: f32| Vec2::new((a * 2.0 - 1.0) * half.x, (1.0 - 2.0 * b) * half.y);
     let mut g = Geo::new();
-    g.tex(Tex::Water).surface(24, 48, false, |a, b| v((a * 2.0 - 1.0) * half.x, 0.0, (1.0 - 2.0 * b) * half.y), |_, _| Color::WHITE);
-    g.weigh(|_, _| Vec4::new(0.42, 0.0, 0.0, 1.0));
-    let m = kit.mats.sea.clone();
-    kit.geo(g, &m, Transform::IDENTITY)
+    g.tex(Tex::Plain).surface(48, 200, false, |a, b| { let p = at(a, b); v(p.x, wave(p.x, p.y) * 0.014, p.y) }, |p, _| {
+        let k = wave(p.x, p.z);
+        if k > 0.80 { hex(0xe6fbfb) } else { mix(hex(0x0f8fb8), hex(0x45cfdc), (k * 0.5 + 0.5).clamp(0.0, 1.0)) }
+    });
+    kit.toy(g, Transform::IDENTITY)
 }
 
 /// Dibuja una pieza de la física.
