@@ -672,4 +672,46 @@ mod tests {
         assert!(child.2 >= 12 && child.3 > 60.0, "{child:?}");
         assert!(normal.2 < good.2 && best.2 > 14 && good.2 > 8 && best.3 < 420.0, "{normal:?} {good:?} {best:?}");
     }
+
+    /// Persona de mentira: para lo que ve venir a veces y corta por el hueco a veces.
+    fn person(course: usize, level: f32, react: f32, block: f32, read: f32, pause: f32, seed: u64) -> Run {
+        let mut r = Run::new(course, true, 0.5, level, seed);
+        let mut luck = Luck::new(seed + 41);
+        let mut raise: Option<(f32, f32, Vec2)> = None;
+        let mut next = 0.0;
+        // Lo que tarda en ver que hay alguien a tiro, o que ha cambiado la guardia.
+        let mut seen: (Option<(u32, Option<Vec2>)>, f32) = (None, 0.0);
+        while r.stage != Stage::Over && r.clock < 900.0 {
+            r.advance(1.0 / 60.0);
+            for e in std::mem::take(&mut r.events) {
+                if let News::Wind { dir, secs, .. } = e && luck.unit() < block { raise = Some((r.clock + react.max(secs - 0.4), r.clock + secs + 0.2, mirror(way(dir)).perp())) }
+            }
+            let now = r.clock;
+            r.block(raise.filter(|g| now > g.0 && now < g.1).map(|g| g.2));
+            if raise.is_some_and(|g| now < g.1 && now > g.0) { continue }
+            let coco = r.foes.iter().find_map(|f| if let (Kind::Thrower, Doing::Cut { at, .. }) = (f.kind, f.doing) { Some(at) } else { None });
+            let near = r.foes.iter().filter(|f| f.near()).min_by(|a, b| a.far.total_cmp(&b.far)).map(|f| (f.id, f.guard));
+            if near != seen.0 { seen = (near, now + react + 0.12 + 0.15 * luck.unit()) }
+            let near = near.filter(|_| now >= seen.1).map(|f| f.1);
+            let want = near.is_some() || coco.is_some_and(|at| at - now < 0.35);
+            if want && now > next && r.stamina > 0.2 {
+                let mut dir = (luck.unit() * 8.0) as u8 % 8;
+                if let Some(Some(g)) = near && luck.unit() < read { dir = nearest(mirror(g)) }
+                let w = way(dir);
+                r.swing(&Swing::new(0.8).side(w.x).lift(w.y));
+                next = now + pause * (0.7 + 0.6 * luck.unit());
+            }
+        }
+        r
+    }
+
+    /// Con personas: en fácil llega al final cualquiera; en difícil, quien se maneja, y a quien
+    /// empieza le cuesta.
+    #[test]
+    fn hard_is_for_who_knows() {
+        let ends = |level: f32, (react, block, read, pause): (f32, f32, f32, f32)| (0..15).filter(|s| { let r = person(*s as usize % 3, level, react, block, read, pause, s * 7 + 1); r.level == LEVELS && r.lives > 0 }).count();
+        let (child, normal, good) = ((0.60, 0.25, 0.25, 0.75), (0.45, 0.55, 0.50, 0.65), (0.33, 0.80, 0.75, 0.55));
+        let got = [ends(0.0, child), ends(0.5, child), ends(0.5, normal), ends(1.0, normal), ends(1.0, good)];
+        assert!(got[0] >= 12 && got[1] <= 5 && got[2] >= 8 && got[3] <= 7 && got[4] >= 8, "de 15: {got:?}");
+    }
 }

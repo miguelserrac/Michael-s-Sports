@@ -267,8 +267,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (tutorial::flow, advance, rest_pads).chain().before(MatchSet::Play),
-                (court::centering, results::flow, phones).chain().after(MatchSet::Play),
+                (tutorial::flow, advance, rest_pads, court::notice).chain().before(MatchSet::Play),
+                (court::warn_away, court::centering, results::flow, phones).chain().after(MatchSet::Play),
             )
                 .run_if(in_state(Screen::Match)),
         )
@@ -311,6 +311,7 @@ fn enter(
     let phase = if game.again { Phase::Center } else { Phase::Tutorial };
     *game = Match { phase, intro: !game.again, champion: game.champion, drill: game.drill, relay: std::mem::take(&mut game.relay), ..Match::new(game.id, game.option) };
     *hud = default();
+    commands.insert_resource(court::Turns::default());
     *controls = default();
     trackers.0.iter_mut().for_each(|t| t.reset());
     views.0 = default();

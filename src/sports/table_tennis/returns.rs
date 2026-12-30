@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 use super::drill::*;
+use super::rally::{CHAMPION, SKILLS};
 use super::duel::{GOLD, Stuff, action, advice, behind, bounce, facing, impact, seat, whiff};
 use super::scene::{self, Central, Lamp, Launcher, MARKS, Part, Prop, Sight};
 use super::strokes::*;
@@ -81,7 +82,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         scene::ball(&mut kit, i, &mut kids);
         scene::prizes(&mut kit, i, &mut kids);
         scene::machine(&mut kit, x, i, &mut kids);
-        let skill = if game.champion == Some(i) { 1.0 } else { level.pick(0.35, 0.62, 0.86) };
+        let skill = if game.champion == Some(i) { CHAMPION } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) };
         let lane = Lane::new(human[i], skill, level.pick(0.0, 0.5, 1.0), seed, rand::random());
         let at = Transform::from_xyz(x + lane.body.at.x, 0.0, lane.body.at.y).with_rotation(facing(Vec2::NEG_Y));
         kids.push(seat(&mut kit, &session, &progress, i, human[i], at));

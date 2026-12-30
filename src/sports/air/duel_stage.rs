@@ -477,9 +477,7 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     court.hud.subtitle = if st.rushed { "Todo vale doble".into() } else { String::new() };
     let lead = [star(st)];
     let views = if people.is_empty() { &lead[..] } else { people };
-    if people.is_empty() {
-        ["mapa", "turbo"].iter().for_each(|k| court.hud.drop(k));
-    }
+    court.hud.follow(&["mapa", "turbo"], views);
     for (k, i) in views.iter().copied().enumerate() {
         let own = (views.len() > 1).then_some(i);
         let f = &d.who[i];

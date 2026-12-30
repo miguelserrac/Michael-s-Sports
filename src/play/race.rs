@@ -301,6 +301,15 @@ impl Race {
     }
 }
 
+/// Lo que rinde una CPU con esa maña, según una tabla de cuatro niveles: fácil, medio, difícil y
+/// campeona.
+pub fn rung(skill: f32, table: [f32; 4]) -> f32 {
+    const STEPS: [f32; 4] = [0.35, 0.62, 0.86, 1.0];
+    let k = (1..3).find(|k| skill < STEPS[*k]).unwrap_or(3);
+    let t = ((skill - STEPS[k - 1]) / (STEPS[k] - STEPS[k - 1])).clamp(0.0, 1.0);
+    table[k - 1] + (table[k] - table[k - 1]) * t
+}
+
 /// «1:07,3» o «48,2».
 pub fn clock(t: f32) -> String {
     // Se redondea antes de partirlo: nunca «0:60,0».
@@ -413,6 +422,14 @@ pub fn bump(a: (&mut Vec3, &mut Vec3), b: (&mut Vec3, &mut Vec3), gap: f32) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_level_has_its_own_rung() {
+        let t = [0.5, 0.6, 0.65, 0.9];
+        for (skill, v) in [(0.35, 0.5), (0.62, 0.6), (0.86, 0.65), (1.0, 0.9), (0.0, 0.5), (0.485, 0.55)] {
+            assert!((rung(skill, t) - v).abs() < 1e-4, "{skill}: {}", rung(skill, t));
+        }
+    }
 
     fn ring(r: f32) -> Curve {
         let v: Vec<_> = (0..12).map(|i| { let a = i as f32 / 12.0 * std::f32::consts::TAU; (Vec3::new(a.cos() * r, 0.0, a.sin() * r), 8.0) }).collect();

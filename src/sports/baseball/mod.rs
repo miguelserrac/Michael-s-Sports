@@ -59,7 +59,7 @@ pub static SPORT: SportDef = SportDef {
                 Step {
                     sensors: "Al lanzar: elige la bola con los botones y haz el gesto.",
                     touch: "Al lanzar: elige la bola y desliza.",
-                    keys: "Al lanzar: elige con 1 a 4 y pulsa tu tecla.",
+                    keys: "Al lanzar: elige con 1 a 4, mantén tu tecla y suelta.",
                 },
             ],
             mark: Mark { unit: "carreras", digits: 0, lower: false },
