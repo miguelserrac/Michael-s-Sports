@@ -98,6 +98,8 @@ type Key = (&'static str, usize);
 /// Las piezas. Los jugadores van por su índice: el color, el nombre y la cara los pone el marco.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Piece {
+    /// Retos de entrenamiento: las cuatro medallas, las que ya han caído y lo que falta.
+    Medals { mark: f32, goals: [f32; 4], unit: &'static str },
     /// Tarjeta de un jugador con sus puntos (las normales salen solas de `Hud::scores`).
     Card { player: usize, score: String, note: String, lit: bool },
     /// Tarjetita de una línea: cara y puntos.
@@ -138,8 +140,6 @@ pub enum Piece {
     Rally(Vec<Side>),
     /// Tarjeta de golf completa: par de cada hoyo y golpes de cada jugador.
     Golf { pars: Vec<u8>, rows: Vec<(usize, Vec<Option<u8>>)>, hole: usize },
-    /// Retos de entrenamiento: las cuatro medallas, las que ya han caído y lo que falta.
-    Medals { mark: f32, goals: [f32; 4], unit: &'static str },
     /// Golf, en pequeño: hoyo, par, golpe que toca y metros a la bandera.
     Hole { hole: usize, par: u8, stroke: u8, meters: f32 },
 }
