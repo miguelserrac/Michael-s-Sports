@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 use super::courses::Course;
 use super::lane::{self, GUTTER, HALF, LANE};
-use super::physics::{BALL, Kind, PIN_H, Shape, Solid};
+use super::physics::{BALL, Kind, Motion, PIN_H, Shape, Solid};
 use crate::decor::{self, dice, put, xyz};
 use crate::gear::{self, Look};
 use crate::geo::*;
@@ -29,9 +29,11 @@ const END: f32 = -21.9;
 const MASK: f32 = -17.35;
 const MASK_Y: (f32, f32) = (1.02, 2.35);
 
-const MAPLE: Color = hex(0xf0cf98);
+const MAPLE: Color = hex(0xffd79a);
 const DARK: Color = hex(0x9a6238);
 const TEAK: Color = hex(0xc58a55);
+/// Ancho del murete entre dos pistas, a cada lado.
+const RIM: f32 = PITCH / 2.0 - HALF - GUTTER;
 const POST: Color = hex(0xb87a48);
 const NAVY: Color = hex(0x1f3350);
 const RED: Color = hex(0xe5484d);
@@ -90,9 +92,9 @@ fn marks(g: &mut Geo, half: f32) {
 fn gutter(g: &mut Geo, x: f32, a: f32, b: f32) {
     let r = GUTTER / 2.0;
     g.tex(Tex::Concrete).surface(14, 2, false, |u, w| {
-        let t = PI * (1.0 - u);
+        let t = PI * u;
         v(x + r * t.cos(), -0.015 - 0.085 * t.sin(), a + (b - a) * (1.0 - w))
-    }, |_, _| hex(0x5b6470));
+    }, |_, _| hex(0x8592a3));
 }
 
 /// Una pista entera de media anchura `half`, con los bolos en `front` y las tablas hasta `end`.
@@ -108,7 +110,9 @@ fn boards(g: &mut Geo, half: f32, front: f32, end: f32) {
     for k in [-1.0f32, 1.0] {
         gutter(g, k * (half + GUTTER / 2.0), 0.0, -end);
         g.tex(Tex::Wood);
-        slab(g, v(k * (half + GUTTER), -0.2, 0.0), v(k * (half + GUTTER + 0.09), 0.055, -front + 0.7), POST);
+        slab(g, v(k * (half + GUTTER), -0.2, 0.0), v(k * (half + GUTTER + RIM), 0.055, -front + 0.7), hex(0xe9a467));
+        g.tex(Tex::Plain);
+        slab(g, v(k * (half + GUTTER + RIM - 0.05), 0.04, 0.0), v(k * (half + GUTTER + RIM), 0.062, -front + 0.7), SEA);
     }
 }
 
@@ -116,15 +120,15 @@ fn boards(g: &mut Geo, half: f32, front: f32, end: f32) {
 fn pit(g: &mut Geo, half: f32, front: f32, rows: f32) {
     let (side, back) = (half + GUTTER, -front - rows - lane::PIT);
     for k in [-1.0f32, 1.0] {
-        g.tex(Tex::Wood);
-        slab(g, v(k * side, -0.35, -front + 0.7), v(k * (side + 0.09), 1.05, back), PEARL);
         g.tex(Tex::Plain);
-        slab(g, v(k * (side - 0.004), 0.30, -front + 0.72), v(k * side, 0.36, back), CORAL);
+        slab(g, v(k * side, -0.35, -front + 0.7), v(k * (side + RIM), if rows > 0.0 { 0.75 } else { 1.05 }, back), hex(0x57c1c4));
+        slab(g, v(k * (side - 0.004), 0.42, -front + 0.72), v(k * side, 0.50, back), PEARL);
+        slab(g, v(k * (side - 0.004), 0.32, -front + 0.72), v(k * side, 0.38, back), CORAL);
     }
     g.tex(Tex::Velvet);
     slab(g, v(-side, -0.38, -front - rows - lane::DECK), v(side, -0.30, back), hex(0x2a3142));
     // Cortina con sus pliegues, para que los bolos no se escapen.
-    let c = decor::curtain(side * 2.0, 1.5, NAVY);
+    let c = decor::curtain(side * 2.0, 1.5, hex(0x3f7fb0));
     g.append(&c, xyz(0.0, -0.35, back + 0.12));
 }
 
@@ -139,7 +143,7 @@ fn mask(g: &mut Geo, half: f32) {
 /// Mural de todo el ancho: olas, sol y bolos por el aire. Cada panel enseña su trozo.
 fn mural() -> Image {
     let w = SIDE / (MASK_Y.1 - MASK_Y.0) * 2.0;
-    let mut p = Painter::sized(1536, Vec2::new(w, 1.0), hex(0x8fd8e8));
+    let mut p = Painter::sized(1536, Vec2::new(w, 1.0), hex(0xb9ecf5));
     p.circle(Vec2::new(0.0, -0.25), 0.78, hex(0xffe3a1)).circle(Vec2::new(0.0, -0.25), 0.6, hex(0xffc857));
     let line = |k: f32, x: f32| -0.18 - 0.34 * k + 0.13 * (x * (1.7 - 0.2 * k) + k * 2.1).sin() + 0.05 * (x * 3.9 + k).sin();
     for (k, c) in [(0.0, hex(0x57c4d2)), (0.7, hex(0x2fa7bd)), (1.5, hex(0x1d7fa3))] {
@@ -168,6 +172,20 @@ fn mural_piece(kit: &mut Kit, x: f32, half: f32) -> Entity {
     g.tex(Tex::Own).fan(v(0.0, (MASK_Y.0 + MASK_Y.1) / 2.0, 0.0), &[v(half, MASK_Y.0, 0.0), v(half, MASK_Y.1, 0.0), v(-half, MASK_Y.1, 0.0), v(-half, MASK_Y.0, 0.0), v(half, MASK_Y.0, 0.0)], |_| Vec3::Z, Color::WHITE);
     g.map_uv(|p| Vec2::new((p.x + x + SIDE) / (2.0 * SIDE), 1.0 - (p.y - MASK_Y.0) / (MASK_Y.1 - MASK_Y.0)));
     kit.geo(g, &paint, xyz(x, 0.0, MASK - 0.012))
+}
+
+/// El centro del mural en grande, tras el foso de una pista que ocupa cuatro.
+pub fn backdrop(kit: &mut Kit) -> Entity {
+    let paint = kit.surface("mural de la bolera", 0, mural);
+    let mesh = kit.cached("fondo de pista", || {
+        let (half, low, high) = (PITCH * 2.0 - 0.02, 1.0, 3.3);
+        let mut g = Geo::new();
+        g.tex(Tex::Own).fan(v(0.0, (low + high) / 2.0, 0.0), &[v(half, low, 0.0), v(half, high, 0.0), v(-half, high, 0.0), v(-half, low, 0.0), v(half, low, 0.0)], |_| Vec3::Z, Color::WHITE);
+        // El sol queda en medio y se ven las olas de un lado a otro.
+        g.map_uv(|p| Vec2::new(0.5 + p.x / (high - low) * (MASK_Y.1 - MASK_Y.0) / (2.0 * SIDE), 1.0 - (p.y - low) / (high - low)));
+        g
+    });
+    kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), xyz(0.0, LIFT, END + 0.13))).id()
 }
 
 // ---------------------------------------------------------------- Bolos
@@ -240,7 +258,7 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
 fn sign() -> Image {
     let mut p = Painter::sized(768, Vec2::new(4.05, 1.0), NAVY);
     p.rect(Vec2::ZERO, Vec2::new(3.9, 0.86), 0.2, hex(0xfff3dc)).rect(Vec2::ZERO, Vec2::new(3.82, 0.78), 0.16, CORAL);
-    p.text("BOLERA DEL PASEO", Vec2::ZERO, 0.0, 0.62, hex(0xfff8ea));
+    p.text("BOLERA DEL PASEO", Vec2::ZERO, 0.0, 0.46, hex(0xfff8ea));
     p.image()
 }
 
@@ -293,13 +311,13 @@ fn pavilion(g: &mut Geo) {
                 continue;
             }
             let (a, b) = ((k as f32 / 3.0 - 1.0) * SIDE + 0.12, ((k + 1) as f32 / 3.0 - 1.0) * SIDE - 0.12);
-            let c = [PEARL, lighten(CORAL, 0.25), PEARL, lighten(SEA, 0.35)][(k * 2 + i) % 4];
+            let c = [hex(0xffe9b8), lighten(CORAL, 0.35), hex(0xffd37a), lighten(SEA, 0.5)][(k * 2 + i) % 4];
             for side in [1.0f32, -1.0] {
                 g.tex(Tex::Linen).surface(10, 10, false, |u, q| {
                     let u = if side > 0.0 { u } else { 1.0 - u };
                     let (x, z) = (a + (b - a) * u, w[0] + (w[1] - w[0]) * q);
-                    v(x, arch(x) + 0.12 - 0.34 * (PI * q).sin() * (PI * u).sin().sqrt() + side * 0.006, z)
-                }, |_, _| c);
+                    v(x, arch(x) + 0.12 - 0.34 * (PI * q).sin() * (PI * u).sin().max(0.0).sqrt() + side * 0.006, z)
+                }, |_, _| if side > 0.0 { c } else { through(c) });
             }
         }
     }
@@ -319,6 +337,12 @@ fn pavilion(g: &mut Geo) {
             }
         }
     }
+}
+
+/// El lino deja pasar el sol: por debajo se ve más vivo de lo que daría su sombra.
+fn through(c: Color) -> Color {
+    let c = c.to_linear();
+    Color::linear_rgb(c.red * 2.3, c.green * 2.2, c.blue * 2.0)
 }
 
 /// Lo de la zona de tiro: retorno de bolas, sofás, mesas, estantería y plantas.
@@ -505,6 +529,11 @@ pub fn lights(kit: &mut Kit, x: f32) -> Vec<Entity> {
     out
 }
 
+/// Focos que alumbran los bolos de una pista en juego, escondidos tras el panel.
+pub fn glow(kit: &mut Kit, x: f32, deep: f32) -> Entity {
+    crate::play::fx::lamp(kit, v(x, LIFT + 1.35, -deep + 1.0), hex(0xfff0d2), 95_000.0, 5.5)
+}
+
 /// Bolo de verdad, de los que caen.
 pub fn pin(kit: &mut Kit, light: bool) -> Entity {
     if light {
@@ -539,7 +568,11 @@ pub fn giant() -> Geo {
     let half = lane::WIDE;
     boards(&mut g, half, LANE, LANE + lane::DEEP + lane::DECK);
     pit(&mut g, half, LANE, lane::DEEP - lane::PIT + 1.6);
-    aprons(&mut g, half + GUTTER + 0.09);
+    aprons(&mut g, half + GUTTER + RIM);
+    // Tablero blanco que remata el mural por arriba.
+    g.tex(Tex::Wood);
+    slab(&mut g, v(-PITCH * 2.0, 3.28, END + 0.16), v(PITCH * 2.0, 3.42, END), TEAK);
+    slab(&mut g, v(-PITCH * 2.0, 2.3, END + 0.1), v(PITCH * 2.0, 3.3, END), PEARL);
     let (w, z) = (half + GUTTER + 0.2, -17.3);
     for k in [-1.0f32, 1.0] {
         g.tex(Tex::Wood).block(v(k * w, 1.45, z), v(0.12, 1.45, 0.12), POST);
@@ -566,10 +599,25 @@ pub fn course(c: Course) -> Geo {
     // Agua clara en lo que queda abierto: se ve por los huecos de la pista.
     pool(&mut g, wide);
     aprons(&mut g, wide + 0.02);
-    let back = decor::curtain(wide * 2.0, 1.6, NAVY);
+    let back = decor::curtain(wide * 2.0, 1.6, hex(0x3f7fb0));
     g.append(&back, xyz(0.0, -0.35, -LANE - lane::PIT + 0.12));
+    housing(&mut g, wide, c.deck());
     extras(&mut g, c);
     g
+}
+
+/// Caseta de la máquina que planta los bolos, sobre el final de una pista de obstáculos.
+fn housing(g: &mut Geo, wide: f32, deck: f32) {
+    let (a, b, low) = (-LANE + 0.75, -LANE - 1.6, deck + 1.25);
+    g.tex(Tex::Plain).rounded_box(v(0.0, low + 0.42, (a + b) / 2.0), v(wide + 0.05, 0.42, (a - b) / 2.0), 0.06, SEA);
+    g.rounded_box(v(0.0, low + 0.06, a + 0.01), v(wide + 0.07, 0.06, 0.03), 0.02, PEARL);
+    for i in 0..9 {
+        g.tex(Tex::Lamp).ball(v((i as f32 / 4.0 - 1.0) * (wide - 0.15), low + 0.42, a + 0.02), 0.045, hex(0xffe9a8));
+    }
+    for k in [-1.0f32, 1.0] {
+        g.tex(Tex::Plain);
+        slab(g, v(k * wide, -0.2, -LANE + 0.7), v(k * (wide + 0.08), low + 0.1, b), hex(0x57c1c4));
+    }
 }
 
 /// Fondo del estanque, con teselas claras.
@@ -600,6 +648,15 @@ pub fn solid(g: &mut Geo, s: &Solid) {
             let inv = s.rot.inverse();
             b.paint(|p, _| { let q = inv * (p - s.at); if q.y > h.y - 0.05 { PEARL } else { stripe(v(q.dot(long), 0.0, 0.0)) } });
             g.append(&b, Transform::IDENTITY);
+            if matches!(s.motion, Motion::Turn { .. }) {
+                // Brazo del aspa hasta el buje, con su listón cruzado.
+                let hub = s.at + s.rot * v(0.0, -h.y - 0.30, 0.0);
+                g.tex(Tex::Wood).tube(&[hub, s.at + s.rot * v(0.0, h.y * 0.9, 0.0)], 0.045, POST);
+                for k in -2..=2 {
+                    let y = k as f32 * h.y * 0.4;
+                    g.tex(Tex::Wood).block_q(s.at + s.rot * v(0.0, y, h.z + 0.008), s.rot, v(h.x + 0.03, 0.018, 0.012), POST);
+                }
+            }
         }
         (Shape::Box(h), k) => {
             let (tex, c) = match k {
@@ -674,5 +731,22 @@ fn extras(g: &mut Geo, c: Course) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ni un vértice perdido, en ninguna pista.
+    #[test]
+    fn every_mesh_is_sound() {
+        let made = |f: &dyn Fn(&mut Geo)| { let mut g = Geo::new(); f(&mut g); g };
+        for (name, g) in [("suelo", made(&floor)), ("pabellón", made(&pavilion)), ("muebles", made(&furniture)), ("pista", made(&|g| { boards(g, HALF, LANE, LANE + lane::DECK); pit(g, HALF, LANE, 0.0); mask(g, 0.9); })), ("cien", giant())] {
+            assert!(g.sound(), "{name}");
+        }
+        for c in Course::ALL {
+            assert!(course(c).sound(), "{c:?}");
+        }
     }
 }

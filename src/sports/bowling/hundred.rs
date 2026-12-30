@@ -50,12 +50,12 @@ pub fn aim(prowess: f32, r: [f32; 4]) -> Launch {
 
 pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>, mut fixed: Query<(&Fixture, &mut Visibility)>) {
     alley::clear(&mut fixed, Some(Fixture::Lanes));
-    let mut stage = Stage::new(&mut kit, &session, Setup { lanes: vec![Rig { x: 0.0, world: world(), light: true }], feel: Feel::GIANT, table: false, half: lane::WIDE });
+    let stage = Stage::new(&mut kit, &session, Setup { lanes: vec![Rig { x: 0.0, world: world(), light: true }], feel: Feel::GIANT, table: false, half: lane::WIDE });
     let mesh = kit.cached("pista de los cien", alley::giant);
     let toy = kit.mats.toy.clone();
     let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy), Transform::from_xyz(0.0, alley::LIFT, 0.0))).id();
-    kit.adopt(stage.root(), &[e]);
-    stage.plan = None;
+    let back = alley::backdrop(&mut kit);
+    kit.adopt(stage.root(), &[e, back]);
     alley::overview(&mut rig);
     kit.commands.insert_resource(stage);
     kit.commands.insert_resource(Hundred { balls: vec![vec![]; session.len()], since: 99, again: false, end: None });
@@ -175,5 +175,13 @@ mod tests {
         let [easy, hard, champion] = [0.35, 0.86, 1.0].map(&mut mean);
         assert!((35.0..75.0).contains(&easy), "{easy}");
         assert!(hard > easy + 6.0 && champion < 96.0 && champion > 70.0, "{easy} {hard} {champion}");
+    }
+
+    #[test]
+    fn the_badges_can_be_won() {
+        let all = Launch { x: 0.081_035_19, angle: -0.005_483_418_7, speed: 9.288_361, spin: 0.102_650_46 };
+        assert!(fall(all) >= 98, "{}", fall(all));
+        let slow = Launch { x: 0.073_043_68, angle: -0.017_465_62, speed: 5.785_8, spin: 0.107_481_48 };
+        assert!(slow.speed < SLOW && fall(slow) >= 80, "{}", fall(slow));
     }
 }

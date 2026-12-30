@@ -93,6 +93,7 @@ pub struct Run {
     /// Hasta dónde llega la barredora.
     deep: f32,
     light: bool,
+    lamp: Entity,
 }
 
 impl Run {
@@ -107,7 +108,9 @@ impl Run {
             alley::solid(&mut g, &super::physics::Solid { at: Vec3::ZERO, rot: Quat::IDENTITY, ..*s });
             (k, kit.toy(g, Transform::IDENTITY))
         }).collect::<Vec<_>>();
-        let run = Self { deep: r.world.pins.iter().map(|p| -p.spot.y).fold(LANE, f32::max), world: r.world, x: r.x, pins, movers, rake, table, lights, machine: None, light: r.light };
+        let deep = r.world.pins.iter().map(|p| -p.spot.y).fold(LANE, f32::max);
+        let lamp = alley::glow(kit, r.x, LANE.max(deep - 1.0));
+        let run = Self { deep, world: r.world, x: r.x, pins, movers, rake, table, lights, machine: None, light: r.light, lamp };
         let all = run.entities();
         for e in &all {
             kit.commands.entity(*e).insert((Prop, Visibility::Inherited));
@@ -120,7 +123,7 @@ impl Run {
     }
 
     fn entities(&self) -> Vec<Entity> {
-        self.pins.iter().chain(&self.rake).chain(&self.table).chain(&self.lights).chain(self.movers.iter().map(|m| &m.1)).copied().collect()
+        self.pins.iter().chain(&self.rake).chain(&self.table).chain(&self.lights).chain(self.movers.iter().map(|m| &m.1)).chain([&self.lamp]).copied().collect()
     }
 
     /// ¿Aún no están los bolos como van a quedar?
@@ -245,7 +248,7 @@ impl Stage {
         let spots: Vec<Vec3> = (0..n).map(|i| spot(i, n)).collect();
         for (i, at) in spots.iter().enumerate() {
             let e = fx::player(kit, session, i, Transform::from_translation(*at).with_rotation(resting(*at)), waiting(i));
-            fx::name_over(kit, e, i, session, 2.15);
+            fx::name_over(kit, e, i, session, 1.95);
             kids.push(e);
         }
         kit.adopt(root, &kids);
@@ -677,12 +680,12 @@ impl Stage {
     fn follow(&mut self, h: &mut Hall, ball: Vec3, vel: Vec3) {
         let o = self.origin();
         let many = self.lanes[self.on].pins.len() > 20;
-        let stop = if many { -LANE + 5.4 } else { -LANE + 3.3 };
+        let stop = if many { -LANE + 5.0 } else { -LANE + 2.75 };
         let z = (ball.z + 3.3 + vel.z * 0.05).max(stop);
         let k = ((ball.z + LANE) / LANE).clamp(0.0, 1.0);
         let high = if many { 1.75 } else { 1.0 };
         h.rig.speed = 5.0;
-        h.rig.aim(Vec3::new(o.x + (ball.x - o.x) * 0.5 * k + 0.35, LIFT + high + (1.75 - high) * k, z), Vec3::new(o.x + (ball.x - o.x) * 0.35 * k, LIFT + 0.22 + 0.2 * k, -LANE - 0.5), 0.62);
+        h.rig.aim(Vec3::new(o.x + (ball.x - o.x) * 0.5 * k + 0.35, LIFT + high + (1.75 - high) * k, z), Vec3::new(o.x + (ball.x - o.x) * 0.35 * k, LIFT + 0.22 + 0.2 * k, -LANE - 0.5), if many { 0.66 } else { 0.56 });
     }
 
     /// Vuelve a pasar la última jugada, desde el lado de los bolos.
@@ -727,7 +730,8 @@ impl Stage {
     fn draw(&mut self, h: &mut Hall, dt: f32) {
         for run in &self.lanes {
             let o = Vec3::new(run.x, LIFT, 0.0);
-            let m = run.machine.map(|(t, keep)| Cycle::at(t, keep, run.deep, run.table.is_some()));
+            let deck = Vec3::Y * run.world.deck;
+            let m = run.machine.map(|(t, keep)| Cycle::at(t, keep, run));
             for (e, p) in run.pins.iter().zip(&run.world.pins) {
                 let Ok((mut t, _)) = h.props.get_mut(*e) else { continue };
                 let mut to = Transform::from_translation(o + p.foot()).with_rotation(p.rot);
@@ -753,9 +757,9 @@ impl Stage {
                 let (at, rot) = run.world.solids[*i].place(run.world.t);
                 if let Ok((mut t, _)) = h.props.get_mut(*e) { *t = Transform::from_translation(o + at).with_rotation(rot) }
             }
-            let (rake, table) = m.map_or((Vec3::new(0.0, 1.35, -LANE + 0.42), 1.55), |m| (Vec3::new(0.0, m.rake_y, m.rake), m.table));
+            let (rake, table) = m.map_or((Vec3::new(0.0, if run.light { 3.6 } else { 1.35 }, -LANE + 0.42), 1.55), |m| (Vec3::new(0.0, m.rake_y, m.rake), m.table));
             for (e, at) in run.rake.iter().map(|e| (e, rake)).chain(run.table.iter().map(|e| (e, Vec3::Y * table))) {
-                if let Ok((mut t, _)) = h.props.get_mut(*e) { t.set_if_neq(Transform::from_translation(o + at)); }
+                if let Ok((mut t, _)) = h.props.get_mut(*e) { t.set_if_neq(Transform::from_translation(o + deck + at)); }
             }
             if !run.lights.is_empty() {
                 for (e, p) in run.lights.iter().zip(&run.world.pins) {
@@ -814,7 +818,8 @@ struct Cycle {
 }
 
 impl Cycle {
-    fn at(t: f32, keep: bool, deep: f32, table: bool) -> Self {
+    fn at(t: f32, keep: bool, run: &Run) -> Self {
+        let deep = run.deep;
         let ease = |a: f32, b: f32| { let k = ((t - a) / (b - a)).clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) };
         let front = -LANE + 0.42;
         // Baja la pala, la mesa levanta los que quedan, barre, vuelve y la mesa los deja.
@@ -825,7 +830,7 @@ impl Cycle {
         let place = ease(1.1, 1.45) - ease(1.5, 1.8);
         let lift = if t < SWEPT { if keep { high * ease(0.36, 0.52) } else { 0.0 } } else { high * (1.0 - ease(1.1, 1.45)) };
         Self {
-            rake: front + (-deep - lane::DECK - front) * push, rake_y: 1.35 * (1.0 - down), table: if table { high * (1.0 - reach.max(place)) } else { high },
+            rake: front + (-deep - lane::DECK - front) * push, rake_y: if run.light { 3.6 } else { 1.35 } * (1.0 - down), table: if run.table.is_some() { high * (1.0 - reach.max(place)) } else { high },
             lift, held: keep && t < SWEPT || t >= SWEPT, swept: t < SWEPT && t > 0.18,
         }
     }

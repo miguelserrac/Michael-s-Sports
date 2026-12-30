@@ -155,7 +155,7 @@ fn split(left: impl Iterator<Item = Vec2>) -> bool {
 fn show(h: &mut Hall, b: &Ten, me: usize) {
     let n = h.court.n();
     for i in 0..n {
-        h.court.hud.scores[i] = b.sheets[i].score().to_string();
+        h.court.hud.scores[i] = b.sheets[i].so_far().to_string();
         h.court.hud.notes[i] = if b.row[i] > 1 { format!("{} plenos", b.row[i]) } else { String::new() };
     }
     let who: Vec<usize> = if n < 3 { (0..n).collect() } else { vec![me] };

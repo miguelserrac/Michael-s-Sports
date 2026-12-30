@@ -62,6 +62,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>, mu
     let c = Course::ALL[0];
     let stage = Stage::new(&mut kit, &session, Setup { lanes: vec![Rig { x: 0.0, world: c.world(), light: false }], feel: Feel::TRICKS, table: true, half: super::courses::HALF });
     let scenery = build(&mut kit, &stage, c);
+    let back = alley::backdrop(&mut kit);
+    kit.adopt(stage.root(), &[back]);
     alley::overview(&mut rig);
     kit.commands.insert_resource(stage);
     let n = session.len();
@@ -133,7 +135,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>, mut sk
     if stage.aiming() && stage.plan.is_none() && h.court.bot(me) && !stage.lane().sweeping() {
         let p = h.court.prowess(me);
         let ripe = stage.ripe();
-        stage.plan = think(c, &stage.lane().world, &mut b.tried, ripe).map(|l| c.slip(l, p, std::array::from_fn(|_| gauss(0.0, 1.0))));
+        stage.plan = think(c, &stage.lane().world, &mut b.tried, ripe).map(|l| fumble(l, p, std::array::from_fn(|_| gauss(0.0, 1.0))));
     }
     match stage.run(&mut h, c.hint()) {
         Some(Event::Thrown(l)) => {
@@ -214,6 +216,11 @@ fn think(c: Course, w: &World, tried: &mut Vec<(Launch, usize)>, ripe: bool) -> 
     tried.iter().max_by_key(|t| t.1).map(|t| t.0)
 }
 
+/// Aquí se falla más que en una pista lisa, sobre todo los que empiezan.
+fn fumble(l: Launch, prowess: f32, r: [f32; 4]) -> Launch {
+    throw::slip(l, prowess - 0.55 * (1.0 - prowess), r)
+}
+
 fn score(h: &mut Hall, b: &mut Tricks, me: usize, c: Course, r: Outcome) {
     b.balls.push(r.down);
     b.bumped |= r.bumped;
@@ -245,4 +252,71 @@ fn show(h: &mut Hall, b: &Tricks, n: usize) {
     h.court.hud.clock = b.course().title().into();
     h.court.hud.subtitle = format!("Pista {} de 10", b.at + 1);
     h.court.hud.hint = b.course().hint().into();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sports::bowling::throw::tests::Dice;
+
+    #[test]
+    fn strikes_pay_double() {
+        assert_eq!([points(&[10]), points(&[6, 4]), points(&[6, 3]), points(&[0, 0]), points(&[])], [20, 15, 9, 0, 0]);
+    }
+
+    /// Lo que juega la CPU en una pista: cuántos puntos saca de media.
+    fn level(p: f32, d: &mut Dice) -> f32 {
+        Course::ALL.iter().map(|&c| {
+            let (mut w, mut balls) = (c.world(), vec![]);
+            w.t = 5.0 * d.unit();
+            while balls.len() < 2 && w.standing() > 0 {
+                let mut tried = vec![];
+                let l = loop {
+                    if let Some(l) = think(c, &w, &mut tried, true) { break l }
+                    w.t += 0.05;
+                };
+                let up = w.standing();
+                w.t += crate::sports::bowling::stage::SWING;
+                w.launch(fumble(l, p, d.four()));
+                for _ in 0..480 * 8 {
+                    w.step();
+                }
+                balls.push(up - w.standing());
+                let deck = w.deck;
+                let left: Vec<Option<Vec2>> = w.pins.iter().map(|p| p.standing(deck).then(|| Vec2::new(p.foot().x, p.foot().z))).collect();
+                w.replant(&left);
+            }
+            points(&balls) as f32
+        }).sum()
+    }
+
+    #[test]
+    fn every_lane_can_be_beaten_and_levels_show() {
+        let mut d = Dice(7_777);
+        for c in Course::ALL {
+            let mut w = c.world();
+            let best = (0..60).map(|k| { w.t = k as f32 * 0.21; c.book().iter().map(|l| throw::preview(&w, *l)).max().unwrap() }).take(if c.moves() { 60 } else { 1 }).max().unwrap();
+            assert!(best >= 8, "{c:?}: {best}");
+        }
+        let [easy, hard, champion] = [0.35, 0.86, 1.0].map(|p| (0..3).map(|_| level(p, &mut d)).sum::<f32>() / 3.0);
+        assert!((35.0..105.0).contains(&easy), "{easy}");
+        assert!(hard > easy + 30.0 && champion >= hard - 12.0, "{easy} {hard} {champion}");
+    }
+
+    /// Las insignias secretas y la última pista están al alcance de una bola posible.
+    #[test]
+    fn the_tunnel_leads_to_the_pins() {
+        let c = Course::Floors;
+        let found = [(-0.29272795, -0.1556403, 5.825314, 0.8931899), (0.36338463, 0.049286112, 8.585634, 0.45042086), (-0.08928117, -0.08544961, 6.921243, -0.6922693)].iter().any(|&(x, angle, speed, spin)| {
+            let mut w = c.world();
+            w.launch(Launch { x, angle, speed, spin });
+            let mut through = false;
+            for _ in 0..480 * 8 {
+                w.step();
+                through |= c.by_the_back(w.ball.unwrap().pos);
+            }
+            through && w.standing() <= 5
+        });
+        assert!(found);
+    }
 }

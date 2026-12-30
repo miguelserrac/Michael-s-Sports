@@ -201,4 +201,13 @@ pub mod tests {
         assert!(of(Swing::new(0.6).spin(0.1)).spin < 0.04);
         assert_eq!(of(Swing::new(0.6)).x, 0.1);
     }
+
+    /// Hay una bola que siempre es pleno: tres seguidos, los 200 y hasta los 300 se pueden hacer.
+    #[test]
+    fn a_perfect_game_is_possible() {
+        let mut w = World::new(classic());
+        w.rack(&lane::ten());
+        let l = (0..40).map(|k| Launch { angle: 0.0036 + 0.00005 * k as f32, ..pocket(false) }).find(|l| preview(&w, *l) == 10).expect("ninguna bola al bolsillo hace pleno");
+        assert_eq!(game(|_| l), 300);
+    }
 }

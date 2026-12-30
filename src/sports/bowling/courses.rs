@@ -7,7 +7,7 @@ use std::ops::Range;
 use bevy::math::{Quat, Vec2, Vec3};
 
 use super::lane::{self, GUTTER, LANE};
-use super::physics::{Kind, Motion, Shape, Solid, World};
+use super::physics::{Kind, Launch, Motion, Shape, Solid, World};
 
 /// Media anchura de estas pistas.
 pub const HALF: f32 = 1.0;
@@ -153,14 +153,32 @@ impl Course {
         s
     }
 
-    pub fn pins(self) -> Vec<Vec2> {
-        lane::ten()
+    /// Tiros que la CPU se sabe: sitio, rumbo, velocidad y efecto.
+    pub fn book(self) -> [Launch; 4] {
+        let known: [(f32, f32, f32, f32); 4] = match self {
+            Course::Barrier => [(0.07, 0.1069, 7.1, -0.99), (0.04, -0.1014, 7.1, 0.88), (-0.27, -0.1239, 6.4, 0.94), (0.38, 0.0436, 8.5, -0.75)],
+            Course::Ramp => [(0.25, -0.0247, 5.9, -0.81), (-0.26, 0.0603, 6.5, 0.98), (-0.15, 0.0131, 5.9, 0.80), (0.10, -0.0649, 8.6, -0.81)],
+            Course::Bridge => [(0.01, 0.0519, 9.0, -0.73), (-0.24, 0.0623, 8.5, -0.55), (0.26, -0.1219, 6.0, 0.55), (0.20, -0.0531, 8.3, 0.45)],
+            Course::Mill => [(0.11, -0.0979, 7.3, 0.92), (-0.35, -0.0799, 7.0, 0.70), (-0.26, -0.0316, 9.1, 0.56), (-0.27, -0.1564, 5.4, 0.87)],
+            Course::Islands => [(0.31, -0.1468, 5.3, -0.53), (-0.06, 0.1551, 7.7, 0.43), (0.37, 0.1446, 8.1, 0.41), (0.26, 0.1647, 7.6, -0.30)],
+            Course::Pinball => [(0.07, -0.0924, 6.0, 0.81), (-0.26, 0.1667, 8.7, 0.99), (-0.13, -0.0480, 6.6, 0.65), (0.34, -0.1256, 5.9, 0.79)],
+            Course::Gates => [(0.31, -0.1004, 7.2, 0.63), (0.02, 0.0423, 7.6, -0.32), (0.38, -0.0159, 9.0, -0.02), (-0.11, -0.1033, 5.2, 0.45)],
+            Course::Bank => [(-0.32, -0.1306, 9.0, 0.31), (0.37, -0.1697, 8.7, -0.02), (0.31, 0.1390, 8.9, -0.55), (-0.35, 0.1389, 7.5, 0.90)],
+            Course::Slalom => [(0.29, 0.0362, 8.5, -0.63), (-0.36, 0.1265, 7.3, -0.96), (0.12, 0.0790, 8.0, -0.94), (0.03, 0.1646, 5.6, -0.88)],
+            Course::Floors => [(-0.14, 0.0026, 5.4, -0.50), (-0.29, 0.0784, 6.1, -0.80), (0.01, 0.0490, 8.4, 0.96), (0.33, -0.0612, 6.8, -0.28)],
+        };
+        known.map(|(x, angle, speed, spin)| Launch { x, angle, speed, spin })
+    }
+
+    /// ¿Tiene algo que se mueve?
+    pub fn moves(self) -> bool {
+        matches!(self, Course::Mill | Course::Gates)
     }
 
     pub fn world(self) -> World {
         let mut w = World::new(self.solids());
         (w.deck, w.twist, w.tilt) = (self.deck(), TWIST, if self == Course::Pinball { 2.4 } else { 0.35 });
-        w.rack(&self.pins());
+        w.rack(&lane::ten());
         w
     }
 

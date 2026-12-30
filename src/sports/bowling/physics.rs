@@ -228,6 +228,10 @@ impl Body {
         Self { pin: true, asleep: true, spot: Vec2::new(at.x, at.z), ..Self::ball(at + Vec3::Y * PIN_CENTER, (0.0, 0.0)) }
     }
 
+    pub fn radius(&self) -> f32 {
+        self.size.0
+    }
+
     fn mass(&self) -> f32 {
         if self.pin { PIN_MASS } else { self.size.1 }
     }

@@ -40,6 +40,12 @@ impl Sheet {
         self.totals().last().copied().unwrap_or(0)
     }
 
+    /// Lo mismo, contando ya los bolos de las entradas a medias: lo que se enseña mientras se juega.
+    pub fn so_far(&self) -> u16 {
+        let closed = self.totals().len();
+        self.score() + self.starts().get(closed).map_or(0, |&k| self.0[k..].iter().map(|v| *v as u16).sum())
+    }
+
     /// ¿Ha tirado ya todas sus bolas?
     pub fn done(&self) -> bool {
         self.totals().len() == 10
@@ -168,6 +174,8 @@ mod tests {
         last.truncate(18);
         last.extend([10, 2, 8]);
         assert_eq!(of(&last).cells()[9], "X 2 /");
+        assert_eq!(of(&[10, 4]).so_far(), 14);
+        assert_eq!(of(&[3, 4, 9]).so_far(), 16);
         assert_eq!(of(&last).summary(), "83 puntos, 1 pleno y 1 semipleno");
     }
 }
