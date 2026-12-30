@@ -534,7 +534,7 @@ fn shoot_out(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, m
                 c.hand = Hand::Free(0.0);
                 sfx_with(&mut kit.commands, Sfx::Whoosh, 0.35, 1.3);
                 court.buzz(i, Haptic::Hit);
-                if c.next % EACH == 0 && c.next < BALLS {
+                if c.next.is_multiple_of(EACH) && c.next < BALLS {
                     c.walk = -0.32 / RUN;
                     let left = CARTS - c.next / EACH;
                     if left == 1 {

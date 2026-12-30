@@ -127,10 +127,11 @@ pub fn inside(p: Vec2) -> bool {
 }
 
 /// Dónde manda la bola un gesto de lanzar: lado y altura eligen el sitio; la fuerza, lo rápida que
-/// va, y si se pasa, se descontrola. `help` (0–1) la arrima a la zona.
+/// va, y si se pasa, se descontrola. `help` (0–1) la arrima a la zona. Quien lanza mira hacia +Z, así
+/// que su derecha, y la de su cámara, es −X.
 pub fn deliver(g: &Swing, kind: Kind, haste: f32, help: f32, noise: &mut dyn FnMut(f32) -> f32) -> Pitch {
     let wild = (g.power - 1.05).max(0.0) * 0.5;
-    let want = Vec2::new(g.side, g.lift.clamp(-1.0, 1.0)) * 1.30 * (1.0 - 0.42 * help);
+    let want = Vec2::new(-g.side, g.lift.clamp(-1.0, 1.0)) * 1.30 * (1.0 - 0.42 * help);
     let slip = 0.06 + wild + 0.05 * (1.0 - help);
     let target = ZONE + want * HALF + Vec2::new(noise(slip), noise(slip));
     Pitch::new(kind, target.clamp(Vec2::new(-0.95, 0.14), Vec2::new(0.95, 1.95)), (g.power / 0.8).min(1.1), haste)
@@ -342,7 +343,7 @@ mod tests {
     fn the_arm_chooses_where_it_goes() {
         let send = |side: f32, lift: f32, power: f32, help: f32| deliver(&Swing { power, side, lift, spin: 0.0, ago: 0.0 }, Kind::Fast, 0.84, help, &mut still);
         let (l, r) = (send(-0.8, 0.0, 0.8, 0.0), send(0.8, 0.0, 0.8, 0.0));
-        assert!(l.target.x < -0.2 && r.target.x > 0.2 && send(0.0, 0.8, 0.8, 0.0).target.y > send(0.0, -0.8, 0.8, 0.0).target.y + 0.4);
+        assert!(l.target.x > 0.2 && r.target.x < -0.2 && send(0.0, 0.8, 0.8, 0.0).target.y > send(0.0, -0.8, 0.8, 0.0).target.y + 0.4);
         assert!(send(0.0, 0.0, 1.0, 0.0).time < send(0.0, 0.0, 0.3, 0.0).time, "con más fuerza, antes");
         // La ayuda mete en la zona un tiro que se iba.
         assert!(!send(1.0, 0.0, 0.8, 0.0).strike() && send(1.0, 0.0, 0.8, 1.0).strike());

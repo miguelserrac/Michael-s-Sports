@@ -1104,6 +1104,39 @@ fn film(p: &mut Ballpark, cams: &mut Cameras, dt: f32) {
 mod tests {
     use super::*;
 
+    /// Gesto a la derecha, bola a la derecha de quien lanza y de su pantalla, con cualquier bola y
+    /// también con el dedo; quien batea la ve venir por su otro lado.
+    #[test]
+    fn a_throw_to_the_right_goes_right_on_screen() {
+        use crate::motion::touch::{Swipe, swipe};
+        let right = |(eye, look, _): (Vec3, Vec3, f32), p: Vec3| Transform::from_translation(eye).looking_at(look, Vec3::Y).to_matrix().inverse().transform_point3(p);
+        let screen = |v: (Vec3, Vec3, f32), p: Vec3| { let q = right(v, p); q.x / -q.z };
+        for kind in Kind::ALL {
+            let send = |g: Swing| deliver(&g, kind, 0.84, 0.0, &mut |_| 0.0);
+            let finger = |x: f32| {
+                let Some(Act::Throw(g)) = swipe(Gesture::Pitch, Swipe { way: Vec2::new(x, 0.45), speed: 2.6, curve: 0.0 }) else { panic!("no lanza") };
+                send(g)
+            };
+            let arm = |side: f32| send(Swing { side, ..Swing::new(0.8) });
+            for (l, r) in [(arm(-0.7), arm(0.7)), (finger(-0.3), finger(0.3))] {
+                for narrow in [false, true] {
+                    let x = |p: &Pitch| screen(on_mound(narrow), p.at(p.time));
+                    assert!(x(&r) > x(&l) + 0.01, "{kind:?}: a la derecha {} y a la izquierda {}", x(&r), x(&l));
+                    let x = |p: &Pitch| screen(at_bat(narrow), p.at(p.time));
+                    assert!(x(&r) < x(&l), "{kind:?}: quien batea lo ve al revés");
+                }
+            }
+        }
+        // La curva y la slider acaban yéndose hacia el lado del guante, a la izquierda de quien
+        // lanza: lo que se aparta de la línea recta en el último tramo.
+        let late = |kind: Kind| {
+            let p = Pitch::new(kind, ZONE, 0.8, 0.84);
+            let line = HAND.lerp(ZONE.extend(0.0), 0.75);
+            screen(on_mound(false), p.at(p.time * 0.75)) - screen(on_mound(false), line)
+        };
+        assert!(late(Kind::Slider) > late(Kind::Curve) && late(Kind::Curve) > 0.0 && late(Kind::Fast).abs() < 1e-4);
+    }
+
     #[test]
     fn only_people_bat_and_pitch_if_there_are_any() {
         assert_eq!(lineup(0, &[0, 1, 1, 0], &[true, false, false, false]), [0]);
