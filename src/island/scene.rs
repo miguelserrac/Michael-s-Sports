@@ -185,8 +185,9 @@ fn stream(kit: &mut Kit, kids: &mut Vec<Entity>) {
             let spot = r.at(i as f32 * r.length() / (r.points.len() - 1) as f32);
             let wide = (spot.half + 3.4) * side;
             let sea = smooth(0.45, 0.05, spot.pos.y).max(smooth(26.0, 9.0, i as f32 * 2.0));
-            let steep = (-spot.dir.y * 14.0).clamp(0.0, 0.5);
-            (spot.beside(wide) + Vec3::Y * 0.012, Vec2::new(wide, i as f32 * 2.0), Vec4::new(steep * (1.0 - sea), (wide.abs() / spot.half).min(1.0) * 0.8 * (1.0 - sea), sea, 1.0))
+            // Blanca solo donde de verdad hay rápidos: el resto es agua verde que corre.
+            let steep = 0.17 * smooth(0.014, 0.034, -spot.dir.y);
+            (spot.beside(wide) + Vec3::Y * 0.012, Vec2::new(wide, i as f32 * 2.0), Vec4::new(steep * (1.0 - sea), (wide.abs() / spot.half).min(1.0) * 0.74 * (1.0 - sea), sea, 1.0))
         }));
         k = end;
     }
