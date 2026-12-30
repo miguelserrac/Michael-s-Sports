@@ -1,5 +1,14 @@
 //! Ciclismo.
 
+mod ai;
+mod course;
+mod physics;
+mod run;
+mod scene;
+mod stage;
+#[cfg(test)]
+mod trial;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;
@@ -20,8 +29,8 @@ pub static SPORT: SportDef = SportDef {
             id: ActivityId::Cycling,
             slug: "ciclismo",
             title: "Ciclismo",
-            text: "Etapa por la costa o carrera hasta cuatro. Pedalea con ritmo, chupa rueda y guarda aguante para el esprint.",
-            minutes: "4-10",
+            text: "Una persona contra el pelotón, o versus de dos a cuatro. Pedalea con ritmo, chupa rueda y guarda aguante para el esprint.",
+            minutes: "2-5",
             players: (1, 4),
             humans: 4,
             pace: Pace::Together,
@@ -39,21 +48,21 @@ pub static SPORT: SportDef = SportDef {
                     keys: "A buen ritmo corres más. Demasiado deprisa, te cansas.",
                 },
                 Step {
-                    sensors: "Ponte detrás de otro para descansar.",
-                    touch: "Ponte detrás de otro para descansar.",
-                    keys: "Ponte detrás de otro para descansar.",
+                    sensors: "Inclina para girar. Detrás de otro y con los botellines, descansas.",
+                    touch: "Gira con la barra de abajo. Detrás de otro y con los botellines, descansas.",
+                    keys: "Mantén una flecha para girar. Detrás de otro y con los botellines, descansas.",
                 },
             ],
-            mark: Mark { name: "Tiempo", unit: "s", digits: 1, lower: true },
-            solo: [150.0, 120.0, 98.0],
+            mark: Mark { name: "Velocidad media", unit: "km/h", digits: 1, lower: false },
+            solo: [37.0, 41.0, 45.0],
             badges: [
-                Badge { title: "Maillot de la isla", text: "Baja de 105 segundos en la etapa del Puente.", test: Test::Stat("bridge_fast", 1.0) },
-                Badge { title: "Pelotón entero", text: "Adelanta a veinte ciclistas en una etapa.", test: Test::Stat("overtakes", 20.0) },
+                Badge { title: "Maillot de la isla", text: "Baja de 1:47 en la etapa del Puente.", test: Test::Stat("bridge_fast", 1.0) },
+                Badge { title: "Pelotón entero", text: "Adelanta a doce ciclistas en una etapa.", test: Test::Stat("overtakes", 12.0) },
                 Badge { title: "Con lo justo", text: "Llega a meta sin vaciarte ni una vez.", test: Test::Stat("never_empty", 1.0) },
                 Badge { title: "Cien kilómetros", text: "Pedalea 100 kilómetros en total.", test: Test::Total("metres", 100000.0) },
                 Badge { title: "Puerto coronado", text: "Gana a Paz Puerto.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {
@@ -66,12 +75,19 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+/// Segundos por debajo de los que la etapa del Puente da insignia.
+pub const FAST: f32 = 107.0;
+
+fn plugin(app: &mut App) {
+    crate::play::install(app, ActivityId::Cycling, stage::setup, stage::play);
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
 fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+    scene::poster(kit, kids)
 }
