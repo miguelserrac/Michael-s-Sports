@@ -54,7 +54,7 @@ pub fn strip(s: &mut Studio, name: &str, reel: Reel) {
                 kit.commands.entity(e).insert(a);
                 v.push(e);
                 let (anim, action) = match reel { Reel::Act(h, a) => (h, Some(a)), Reel::Loop(h, _) | Reel::Run(h, ..) => (h, None) };
-                v.extend(crate::gear::dressed(kit, e, i, anim, action));
+                crate::gear::dressed(kit, e, i, anim, action);
             }
         }
         v

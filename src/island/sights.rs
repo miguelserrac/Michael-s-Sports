@@ -70,9 +70,6 @@ impl Sight {
         self.at() - Vec3::Y * self.spot[1]
     }
 
-    fn flies(&self) -> bool {
-        self.spot[1] > 20.0
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -133,7 +130,7 @@ pub static SIGHTS: [Sight; 80] = [
     s("Medusas de Luz", "El alumbrado público de los peces.", [110.0, 1.0, 250.0], 28.0, Night, 0.0, Scene(jellyfish)),
     s("Serpiente de la Bahía", "Tres jorobas, dos ojos y cero ganas de fotos.", [-40.0, 2.5, 340.0], 28.0, Dusk, 0.0, Float(serpent, 0.6, 1.0)),
     s("Islote de Toallas", "Quien llega primero elige sitio.", [241.0, 1.5, 253.0], 22.0, Always, 7.0, Set(beach_day, -1.4, 1.0)),
-    s("Castillo de Arena", "Tres torres, un foso y cero hipoteca.", [252.0, 2.5, 330.0], 22.0, Always, 6.0, Set(sand_castle, -1.2, 1.0)),
+    s("Castillo de Arena", "Tres torres, un foso y cero hipoteca.", [226.0, 2.5, 325.0], 22.0, Always, 6.0, Set(sand_castle, -1.2, 1.0)),
     s("Puesto del Socorrista", "Vigila las olas para que no se cuelen.", [-262.0, 3.0, 160.0], 20.0, Always, 4.0, Set(lifeguard, 1.57, 1.0)),
     s("Tablas Clavadas", "El bosque más surfero del mundo.", [-254.0, 2.0, 232.0], 20.0, Always, 5.0, Set(surfboards, 1.4, 1.0)),
     s("Hoguera de la Playa", "Se apaga sola cuando se acaban los chistes.", [240.0, 1.5, 173.0], 24.0, Night, 5.0, Scene(bonfire)),
@@ -156,7 +153,7 @@ pub static SIGHTS: [Sight; 80] = [
     s("Furgoneta de Verano", "Se quedó sin gasolina en el mejor sitio.", [560.0, 1.5, -20.0], 20.0, Always, 4.0, Set(camper, 0.3, 1.0)),
     s("Faro de la Punta Este", "Guiña el ojo a todos los barcos.", [672.0, 22.0, 212.0], 28.0, Always, 0.0, There),
     s("Banco del Último Sol", "Reservado para parejas, abuelos y gaviotas.", [700.0, 1.5, 236.0], 20.0, Dusk, 3.0, Set(sunset_bench, -2.2, 1.0)),
-    s("Campo de Girasoles", "Miran al sol. De noche, al faro.", [440.0, 2.0, -150.0], 26.0, Always, 11.0, Set(sunflowers, 0.0, 1.0)),
+    s("Campo de Girasoles", "Miran al sol. De noche, al faro.", [440.0, 2.0, -150.0], 26.0, Always, 11.0, Set(sunflowers, -1.4, 1.0)),
     s("Charca de los Flamencos", "Solo apoyan una pata para no gastar la otra.", [352.0, 2.0, 262.0], 24.0, Dusk, 9.0, Set(flamingos, 0.0, 1.0)),
     s("Hamaca de la Cala", "Quien se tumba, no vuelve al trabajo.", [622.0, 2.0, -60.0], 22.0, Always, 5.0, Set(hammock, 1.3, 1.0)),
     // Mar abierto e islotes.
@@ -182,11 +179,16 @@ pub(super) fn spawn(kit: &mut Kit, kids: &mut Vec<Entity>) {
     for (i, s) in SIGHTS.iter().enumerate() {
         let foot = s.foot();
         let at = |yaw: f32, size: f32| Transform::from_translation(foot).with_rotation(Quat::from_rotation_y(yaw)).with_scale(Vec3::splat(size));
-        let far = if s.flies() { 2600.0 } else { 700.0 };
         let mut own = vec![];
         match s.piece {
             There => {}
-            Set(f, yaw, size) => { build::set(kit, &mut own, "rincón", i, 0.0, far, at(yaw, size), f); }
+            Set(f, yaw, size) => {
+                let g = f();
+                // Lo pequeño deja de verse antes: a 90 veces su tamaño ocupa cuatro pelos.
+                let (lo, hi) = g.bounds();
+                let far = (90.0 * (hi - lo).max_element()).clamp(170.0, 1200.0);
+                build::set(kit, &mut own, "rincón", i, 0.0, far, at(yaw, size), || g);
+            }
             Float(f, yaw, size) => {
                 let base = at(yaw, size);
                 let e = build::set(kit, &mut own, "rincón", i, 0.0, 1200.0, base, f);
@@ -231,6 +233,20 @@ mod tests {
         for t in Daytime::ALL {
             assert!(SIGHTS.iter().filter(|s| s.when.at(t)).count() >= 65, "a cualquier hora hay mucho que ver");
         }
+    }
+
+    /// Lo que cuesta cada pieza: con `--nocapture` se ve la lista.
+    #[test]
+    fn pieces_are_light() {
+        let mut worst = (0, "");
+        for s in &SIGHTS {
+            if let Set(f, ..) | Float(f, ..) | Ring(f, ..) = s.piece {
+                let n = f().triangles();
+                println!("{n:6} {}", s.name);
+                worst = worst.max((n, s.name));
+            }
+        }
+        assert!(worst.0 < 11_000, "{worst:?}");
     }
 
     /// Por qué no se puede poner ahí algo de radio `r`.

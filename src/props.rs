@@ -59,7 +59,7 @@ pub fn cloud(shape: usize) -> Geo {
         let r = 0.2 + 0.27 * bulge * (0.75 + 0.35 * (i as f32 * 2.3 + f).sin().abs());
         let z = 0.26 * (i as f32 * 2.9 + f * 1.7).sin() * bulge;
         let y = r * 0.75 + 0.3 * bulge * (i as f32 * 1.9 + f * 2.1).cos().abs();
-        g.ellipsoid_res(Vec3::new(k * 1.12, y - 0.3, z), Vec3::new(r, r * 0.9, r), Color::WHITE, 18, 11);
+        g.ellipsoid_res(Vec3::new(k * 1.12, y - 0.3, z), Vec3::new(r, r * 0.9, r), Color::WHITE, 12, 8);
     }
     g.paint(|p, _| mix(hex(0xcfdcf2), Color::WHITE, ((p.y + 0.28) / 0.5).clamp(0.0, 1.0)));
     g

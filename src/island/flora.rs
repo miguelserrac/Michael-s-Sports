@@ -20,7 +20,7 @@ use crate::textures::Tex;
 
 /// Lado de las parcelas de árboles lejanos, y hasta dónde se ve cada árbol suelto.
 const PLOT: f32 = 60.0;
-const NEAR: f32 = 135.0;
+const NEAR: f32 = 105.0;
 /// Las matas de hierba y las flores solo se ven de cerca.
 const SMALL: f32 = 62.0;
 
@@ -236,7 +236,7 @@ fn tree(c: Color, seed: f32) -> Geo {
     let bark = hex(0x9a7350);
     let limb = |g: &mut Geo, a: Vec3, b: Vec3, ra: f32, rb: f32| {
         let q = Quat::from_rotation_arc(Vec3::Y, (b - a).normalize());
-        g.tex(Tex::Bark).surface(7, 2, true, |u, v| {
+        g.tex(Tex::Bark).surface(6, 2, true, |u, v| {
             let t = u * TAU;
             a.lerp(b, v) + q * Vec3::new(t.cos(), 0.0, -t.sin()) * (ra + (rb - ra) * v.sqrt())
         }, |_, _| bark);
@@ -248,9 +248,9 @@ fn tree(c: Color, seed: f32) -> Geo {
         let a = f * 1.57 + seed;
         let out = Vec3::new(a.cos() * 0.34, 0.98 + 0.13 * (seed * 3.0 + f * 1.9).sin(), a.sin() * 0.34);
         limb(&mut g, fork - Vec3::Y * 0.05, out, 0.055, 0.03);
-        puff(&mut g, 11, out + Vec3::Y * 0.06, Vec3::new(0.34, 0.27, 0.34), mix(c, hex(0xc6dc52), 0.16 * (i % 2) as f32), seed + f);
+        puff(&mut g, 9, out + Vec3::Y * 0.06, Vec3::new(0.34, 0.27, 0.34), mix(c, hex(0xc6dc52), 0.16 * (i % 2) as f32), seed + f);
     }
-    puff(&mut g, 12, Vec3::new(0.05 * (seed * 4.0).sin(), 1.32, 0.0), Vec3::new(0.43, 0.36, 0.43), lighten(c, 0.05), seed + 7.0);
+    puff(&mut g, 11, Vec3::new(0.05 * (seed * 4.0).sin(), 1.32, 0.0), Vec3::new(0.43, 0.36, 0.43), lighten(c, 0.05), seed + 7.0);
     g
 }
 
@@ -330,8 +330,8 @@ fn far_model(kind: Kind, look: usize) -> Geo {
         _ => {
             let c = [hex(0x5fb03f), hex(0x7cc04a), hex(0x4a9a48), hex(0x93c552)][look % 4];
             g.tex(Tex::Bark).surface(4, 1, true, |u, v| { let a = u * TAU; Vec3::new(a.cos() * 0.09, v * 0.9 - 0.1, -a.sin() * 0.09) }, |_, _| hex(0x9a7350));
-            puff(&mut g, 7, Vec3::new(0.0, 1.06, 0.0), Vec3::new(0.62, 0.36, 0.60), c, f);
-            puff(&mut g, 6, Vec3::new(0.05, 1.34, 0.0), Vec3::new(0.42, 0.33, 0.42), c, f + 2.0);
+            puff(&mut g, 6, Vec3::new(0.0, 1.06, 0.0), Vec3::new(0.62, 0.36, 0.60), c, f);
+            puff(&mut g, 5, Vec3::new(0.05, 1.34, 0.0), Vec3::new(0.42, 0.33, 0.42), c, f + 2.0);
         }
     }
     g.finer(4.0);
