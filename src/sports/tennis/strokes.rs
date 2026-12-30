@@ -38,13 +38,20 @@ impl Stroke {
         }
     }
 
+    /// Lo mismo para un tenista más bajo o más alto: 1 es la talla de esas medidas. La raqueta no
+    /// crece con él.
+    fn sized(self, tall: f32) -> Vec3 {
+        self.reach() * Vec3::new(0.5 + 0.5 * tall, 0.2 + 0.8 * tall, 0.5 + 0.5 * tall)
+    }
+
     /// Alturas a las que llega sin descomponerse.
-    pub fn heights(self) -> (f32, f32) {
+    pub fn heights(self, tall: f32) -> (f32, f32) {
+        let up = self.sized(tall).y;
         match self {
             Stroke::Forehand | Stroke::Backhand => (0.35, 1.45),
             Stroke::VolleyRight | Stroke::VolleyLeft => (0.55, 1.95),
-            Stroke::Smash => (1.85, 2.50),
-            Stroke::Serve => (1.9, 2.75),
+            Stroke::Smash => (up - 0.14, up + 0.30),
+            Stroke::Serve => (up - 0.22, up + 0.30),
         }
     }
 
@@ -53,14 +60,14 @@ impl Stroke {
     }
 
     /// Los pies, para darle a una bola que va a estar en `ball`.
-    pub fn stand(self, ball: Vec3, end: f32) -> Vec2 {
-        let r = self.reach();
+    pub fn stand(self, ball: Vec3, end: f32, tall: f32) -> Vec2 {
+        let r = self.sized(tall);
         Vec2::new(ball.x - r.x * end, ball.z + r.z * end)
     }
 
     /// Y al revés: el punto de impacto de quien está ahí.
-    pub fn contact(self, feet: Vec2, end: f32) -> Vec3 {
-        let r = self.reach();
+    pub fn contact(self, feet: Vec2, end: f32, tall: f32) -> Vec3 {
+        let r = self.sized(tall);
         Vec3::new(feet.x + r.x * end, r.y, feet.y - r.z * end)
     }
 
@@ -129,9 +136,9 @@ impl Touchiness {
     }
 }
 
-/// El momento ideal va un pelín por delante del impacto, para que al brazo del avatar le dé tiempo a
+/// El momento ideal va por delante del impacto, para que al brazo del avatar le dé tiempo a
 /// bajar: es cuando se cierra el aro de la bola.
-pub const LEAD: f32 = 0.12;
+pub const LEAD: f32 = 0.18;
 /// Hasta aquí, un golpe es «perfecto»: parte de la ventana.
 pub const SWEET: f32 = 0.26;
 
@@ -293,11 +300,13 @@ mod tests {
         for end in [1.0, -1.0] {
             for s in Stroke::RALLY {
                 let ball = Vec3::new(1.5, s.reach().y, end * 9.0);
-                assert!(s.contact(s.stand(ball, end), end).distance(ball) < 1e-4);
+                assert!(s.contact(s.stand(ball, end, 1.0), end, 1.0).distance(ball) < 1e-4);
+                let small = s.contact(s.stand(ball, end, 0.84), end, 0.84);
+                assert!(small.xz().distance(ball.xz()) < 1e-4 && small.y < ball.y);
             }
         }
         // Una derecha se le da a la bola que queda a la derecha.
-        assert!(Stroke::Forehand.stand(Vec3::new(0.0, 0.9, 9.0), 1.0).x < 0.0 && Stroke::Forehand.stand(Vec3::new(0.0, 0.9, -9.0), -1.0).x > 0.0);
+        assert!(Stroke::Forehand.stand(Vec3::new(0.0, 0.9, 9.0), 1.0, 1.0).x < 0.0 && Stroke::Forehand.stand(Vec3::new(0.0, 0.9, -9.0), -1.0, 1.0).x > 0.0);
     }
 
     #[test]
