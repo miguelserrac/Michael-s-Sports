@@ -792,10 +792,12 @@ fn the_keyboard_alone_plays_every_activity() {
                 if step == 12 {
                     key(&mut g, KeyCode::Space, false);
                 }
+                // Lo que se pedía antes del fotograma: al lanzar se acaba el turno y ya no se escucha.
+                let asked = g.app.world().resource::<Listening>().0[0];
                 g.step();
                 let world = g.app.world();
                 let c = &world.resource::<crate::motion::Controls>().0[0];
-                let Some(gesture) = world.resource::<Listening>().0[0] else { continue };
+                let Some(gesture) = asked else { continue };
                 done |= cursor.read(world.resource::<Messages<Move>>()).filter(|m| m.seat == 0).any(|m| match m.act {
                     Act::Throw(_) => gesture.releases(),
                     Act::Swing(_) => gesture.strikes() || gesture == crate::motion::Gesture::Hoop,
