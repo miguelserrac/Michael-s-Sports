@@ -119,7 +119,9 @@ fn people_on_court() {
         }
     }
     for (what, v) in misses {
-        let mean = v.iter().map(|m| m.0).sum::<Vec3>() / v.len() as f32;
-        println!("{what}: {} golpes, de media {mean:.2}, distancia {:.2}, altura {:.2}", v.len(), v.iter().map(|m| m.0.length()).sum::<f32>() / v.len() as f32, v.iter().map(|m| m.1).sum::<f32>() / v.len() as f32);
+        // La mediana: los golpes al aire no cuentan para esto.
+        let mut far: Vec<f32> = v.iter().map(|m| m.0.length()).collect();
+        far.sort_by(f32::total_cmp);
+        println!("{what}: {} golpes, de la raqueta a la bola {:.2} de mediana, altura {:.2}", v.len(), far[far.len() / 2], v.iter().map(|m| m.1).sum::<f32>() / v.len() as f32);
     }
 }

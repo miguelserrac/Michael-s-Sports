@@ -400,29 +400,38 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     kids.push(kit.toy(floor(), Transform::IDENTITY));
     net(kit, kids);
     let who = crate::booth::cast(0);
-    let hit = Vec3::new(-0.75, 2.25, 4.0);
-    let e = kit.avatar_playing(&who, Transform::from_xyz(-0.6, 0.0, 3.5).with_rotation(Quat::from_rotation_y(0.15)), Anim::TennisReady, 0.3);
+    // Una derecha recién pegada: la raqueta a un lado, la cara a la vista y la bola que se viene encima.
+    let e = kit.avatar_playing(&who, Transform::from_xyz(0.62, 0.0, 3.6).with_rotation(Quat::from_rotation_y(-0.10)), Anim::TennisReady, 0.3);
     gear::hold(kit, e, gear::RIGHT, gear::Piece::Racket, gear::Look::plain(hex(0xe8745a)));
     kit.commands.queue(move |world: &mut World| {
         if let Some(mut a) = world.get_mut::<crate::avatar::AvatarAnim>(e) {
-            a.scrub(crate::avatar::Action::Smash, 0.52);
+            a.scrub(crate::avatar::Action::Forehand, 0.52);
         }
     });
     kids.push(e);
-    let to = Vec3::new(1.40, 1.15, 5.75);
-    // Estela que se ensancha hacia quien mira.
-    let path: Vec<Vec3> = (0..=16).map(|k| { let t = k as f32 / 16.0; hit.lerp(to, t) + Vec3::Y * 0.35 * t * (1.0 - t) }).collect();
+    let (hit, to) = (Vec3::new(-0.28, 1.0, 4.2), Vec3::new(-0.95, 1.62, 5.9));
+    // Estela como la del juego, que se ensancha hacia quien mira.
+    let path: Vec<Vec3> = (0..=16).map(|k| { let t = k as f32 / 16.0; hit.lerp(to, t) + Vec3::Y * 0.5 * t * (1.0 - t) }).collect();
     let mut g = Geo::new();
-    g.tex(Tex::Plain).tube_tapered(&path, |t| 0.006 + 0.10 * t * t, hex(0xffb04a));
-    g.tube_tapered(&path.iter().map(|p| *p + Vec3::new(0.02, 0.03, 0.03)).collect::<Vec<_>>(), |t| 0.004 + 0.06 * t * t, hex(0xfff1c9));
+    g.tex(Tex::Plain).tube_tapered(&path, |t| 0.01 + 0.13 * t, Color::WHITE);
+    let streak = unlit(kit, "estela", Color::srgba(1.0, 1.0, 1.0, 0.45));
+    kids.push(kit.geo(g, &streak, Transform::IDENTITY));
     let glow = kit.mats.glow.clone();
-    kids.push(kit.geo(g, &glow, Transform::IDENTITY));
-    kids.push(gear::spawn(kit, gear::Piece::TennisBall, gear::Look::plain(BALL), Transform::from_translation(to).with_scale(Vec3::splat(4.2))));
+    kids.push(gear::spawn(kit, gear::Piece::TennisBall, gear::Look::plain(BALL), Transform::from_translation(to).with_scale(Vec3::splat(3.6)).with_rotation(Quat::from_rotation_z(0.7))));
     let mut g = Geo::new();
     g.tex(Tex::Plain).block(Vec3::new(0.0, 0.9, -30.0), Vec3::new(60.0, 1.6, 0.2), hex(0x3fb6cf));
     kids.push(kit.geo(g, &glow, Transform::IDENTITY));
-    for s in [-1.0f32, 1.0] {
-        kids.push(kit.toy(props::palm(s * 0.4), put(s * 6.4, 0.0, -12.5, s, 1.0)));
+    // Playa, valla del fondo y palmeras.
+    let mut g = Geo::new();
+    g.tex(Tex::Sand).block(Vec3::new(0.0, -0.06, -24.0), Vec3::new(40.0, 0.05, 8.0), hex(0xf6e2b4));
+    g.tex(Tex::Cloth).block(Vec3::new(0.0, 0.55, -15.5), Vec3::new(16.0, 0.55, 0.06), DEEP);
+    g.tex(Tex::Wood).block(Vec3::new(0.0, 1.12, -15.5), Vec3::new(16.0, 0.06, 0.12), CREAM);
+    kids.push(kit.toy(g, Transform::IDENTITY));
+    for (k, x) in [-8.6f32, -5.0, 5.4, 9.2].into_iter().enumerate() {
+        kids.push(kit.toy(props::palm(x.signum() * 0.35), put(x, 0.0, -17.5 - (k % 2) as f32 * 2.0, k as f32, 1.35)));
     }
-    (Vec3::new(0.65, 1.35, 8.0), Vec3::new(0.12, 1.42, 0.0), 0.62, hex(0x9adcf0))
+    for (k, (x, y)) in [(-7.5f32, 7.2f32), (2.5, 8.4), (10.0, 6.6)].into_iter().enumerate() {
+        kids.push(kit.toy(props::cloud(k), put(x * 1.5, y, -28.0, 0.0, 1.6)));
+    }
+    (Vec3::new(-0.45, 1.35, 8.0), Vec3::new(-0.05, 1.32, 0.0), 0.60, hex(0x9adcf0))
 }

@@ -304,7 +304,7 @@ fn tell(e: News, duel: &mut Duel, kit: &mut Kit, court: &mut Court, cams: &mut C
             fx::shout(&mut kit.commands, "Cambio de lado", hex(0x2fa7a0), 1.8);
             let old = -duel.r.end(0);
             cams.aside(true);
-            cams.main.cut_to(Vec3::new(9.6, 5.6, old * 12.5), Vec3::new(-1.0, 0.6, old), 0.72);
+            cams.main.cut_to(Vec3::new(10.6, 5.8, old * 13.6), Vec3::new(-0.2, 0.3, old), 0.74);
             cams.main.drift(0.05, 0.10);
         }
     }
@@ -370,7 +370,7 @@ fn point(team: usize, how: How, by: usize, won: Won, duel: &mut Duel, kit: &mut 
         let side = if duel.from.x > 0.0 { -1.0 } else { 1.0 };
         let shot = match how {
             // Detrás del golpe, a ras de pista, mirando adonde va.
-            How::Winner | How::Ace => (Vec3::new(duel.from.x + side * 1.9, 1.5, duel.from.z + end * 3.4), Vec3::new(r.ball.at.x.clamp(-5.0, 5.0) * 0.5, 0.8, -end * 5.0), 0.74),
+            How::Winner | How::Ace => (Vec3::new(duel.from.x + side * 1.2, 2.0, duel.from.z + end * 4.8), Vec3::new((duel.from.x + r.ball.at.x.clamp(-5.0, 5.0)) * 0.5, 0.8, duel.from.z - end * 6.0), 0.74),
             _ => (Vec3::new(8.0, 2.0, end * 3.0), Vec3::new(0.0, 0.9, end * 1.0), 0.80),
         };
         duel.replay = Some((r.clock + if won == Won::Match { 1.4 } else { 0.9 }, 2.7, shot));

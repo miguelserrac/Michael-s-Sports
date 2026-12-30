@@ -101,7 +101,8 @@ pub fn place_labels(
         let point = base + l.at;
         let seen = cams
             .iter()
-            .filter(|(k, ..)| l.view.is_none() || k.is_none() || l.view == *k)
+            // A pantalla entera valen los de la primera vista: si no, cada nombre saldría repetido.
+            .filter(|(k, ..)| l.view.is_none_or(|v| v == k.unwrap_or(0)))
             .min_by(|a, b| a.2.translation().distance_squared(point).total_cmp(&b.2.translation().distance_squared(point)))
             // Lo que cae fuera de su vista no puede asomar en la de al lado.
             .and_then(|(_, c, t)| c.world_to_viewport(t, point).ok().filter(|p| c.logical_viewport_rect().is_none_or(|r| cams.len() == 1 || r.contains(*p))));

@@ -33,7 +33,7 @@ impl Stroke {
             Stroke::Backhand => Vec3::new(-0.59, 0.90, 0.50),
             Stroke::VolleyRight => Vec3::new(0.60, 1.40, 0.54),
             Stroke::VolleyLeft => Vec3::new(-0.48, 1.38, 0.53),
-            Stroke::Smash => Vec3::new(0.16, 2.25, 0.44),
+            Stroke::Smash => Vec3::new(0.16, 2.18, 0.44),
             Stroke::Serve => Vec3::new(0.16, 2.12, 0.44),
         }
     }
@@ -43,7 +43,8 @@ impl Stroke {
         match self {
             Stroke::Forehand | Stroke::Backhand => (0.35, 1.45),
             Stroke::VolleyRight | Stroke::VolleyLeft => (0.55, 1.95),
-            Stroke::Smash | Stroke::Serve => (1.9, 2.75),
+            Stroke::Smash => (1.85, 2.50),
+            Stroke::Serve => (1.9, 2.75),
         }
     }
 
