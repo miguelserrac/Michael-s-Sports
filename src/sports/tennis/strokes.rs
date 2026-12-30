@@ -107,34 +107,37 @@ impl Shot {
 /// Cuánto se le perdona a una persona.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touchiness {
-    /// Segundos que puede adelantarse o retrasarse.
-    pub window: f32,
+    /// Segundos que puede adelantarse y retrasarse. Retrasarse, menos: la bola ya ha pasado.
+    pub early: f32,
+    pub late: f32,
     /// Lo que más se abre una bola, en metros desde el centro. Más de `HALF`, se sale.
     pub wide: f32,
     /// Metros de más en la bola más larga.
     pub long: f32,
     /// Segundos sin poder repetir tras un golpe al aire.
     pub rest: f32,
+    /// De 0 a 1: lo a menudo que un golpe muy a destiempo se queda en la red.
+    pub strict: f32,
 }
 
 impl Touchiness {
     /// Según el nivel de la partida, de 0 a 1.
     pub fn level(k: f32) -> Self {
         let mix = |a: f32, b: f32| a + (b - a) * k;
-        Self { window: mix(0.34, 0.22), wide: mix(4.5, 6.3), long: mix(-0.9, 0.7), rest: mix(0.35, 0.8) }
+        Self { early: mix(0.36, 0.24), late: mix(0.30, 0.19), wide: mix(4.5, 6.9), long: mix(-0.9, 0.9), rest: mix(0.35, 0.8), strict: k }
     }
 }
 
-/// El golpe perfecto se ve y se oye antes de que el brazo del jugador acabe, y el móvil lo cuenta en
-/// lo más rápido del gesto: se juzga un pelín antes del impacto.
-pub const LEAD: f32 = 0.09;
+/// El momento ideal va un pelín por delante del impacto, para que al brazo del avatar le dé tiempo a
+/// bajar: es cuando se cierra el aro de la bola.
+pub const LEAD: f32 = 0.12;
 /// Hasta aquí, un golpe es «perfecto»: parte de la ventana.
 pub const SWEET: f32 = 0.26;
 
 /// Lo bien que se ha medido el momento: −1 lo más pronto, 0 clavado, 1 lo más tarde. `None`, fuera
 /// de la ventana. `late` son los segundos de retraso respecto al instante ideal.
 pub fn timing(late: f32, t: &Touchiness) -> Option<f32> {
-    let u = late / t.window;
+    let u = late / if late < 0.0 { t.early } else { t.late };
     (u.abs() <= 1.0).then_some(u)
 }
 
@@ -173,8 +176,8 @@ pub fn hit(s: &Swing, source: Source, u: f32, stroke: Stroke, from: Vec3, end: f
     let z = z.min(LONG + t.long);
     let far = (net + z) / 22.0;
     let quick = 1.72 - 0.78 * power;
-    let sweet = if u.abs() < SWEET { 0.92 } else { 1.0 + 0.16 * (u.abs() - SWEET) };
-    Shot { to: Vec3::new(x, 0.0, -end * z), time: (quick * sweet * far).max(0.42), top, side: 0.0, margin: 0.16 + 0.12 * (1.0 - power), style: Style::Drive, net: false }
+    let sweet = if u.abs() < SWEET { 0.86 } else { 1.0 + 0.16 * (u.abs() - SWEET) };
+    Shot { to: Vec3::new(x, 0.0, -end * z), time: (quick * sweet * far).max(0.42), top, side: 0.0, margin: 0.16 + 0.12 * (1.0 - power), style: Style::Drive, net: noise.y * 0.5 + 0.5 < (u.abs() - 0.5).max(0.0) * 1.7 * t.strict }
 }
 
 /// Segundos que la bola del saque pasa en el aire antes del golpe ideal.
@@ -208,7 +211,7 @@ impl Shot {
 mod tests {
     use super::*;
 
-    const EASY: Touchiness = Touchiness { window: 0.34, wide: 4.5, long: -0.9, rest: 0.35 };
+    const EASY: Touchiness = Touchiness { early: 0.36, late: 0.30, wide: 4.5, long: -0.9, rest: 0.35, strict: 0.0 };
 
     fn go(s: Swing, source: Source, u: f32, stroke: Stroke) -> Shot {
         let from = if stroke.volley() { Vec3::new(1.0, 1.3, 3.0) } else { Vec3::new(1.0, 0.9, 11.5) };
@@ -299,7 +302,7 @@ mod tests {
     #[test]
     fn the_window_is_wider_on_easy() {
         let (easy, hard) = (Touchiness::level(0.0), Touchiness::level(1.0));
-        assert!(timing(0.3, &easy).is_some() && timing(0.3, &hard).is_none() && timing(-0.5, &easy).is_none());
+        assert!(timing(0.29, &easy).is_some() && timing(0.29, &hard).is_none() && timing(-0.5, &easy).is_none());
         assert!(timing(-0.1, &hard).unwrap() < 0.0);
     }
 }

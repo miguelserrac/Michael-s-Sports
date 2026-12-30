@@ -186,11 +186,11 @@ pub fn think(s: &Scene, luck: &mut Luck) -> Shot {
     }
     let (_, style, mut to) = best;
     // Los nervios: un peloteo largo pesa.
-    let tired = 1.0 + 0.09 * (s.strokes.saturating_sub(4)) as f32;
+    let tired = 1.0 + 0.14 * (s.strokes.saturating_sub(3)) as f32;
     let sd = (mix(0.85, 0.34, s.skill) + 0.7 * s.stretch) * tired.min(2.2);
     to.x += luck.gauss() * sd * 0.62;
     to.y += luck.gauss() * sd * 0.62;
-    let blunder = (mix(0.075, 0.034, s.skill) * tired.min(3.5) + 0.20 * s.stretch) * if style == Style::Smash { 0.7 } else { 1.0 };
+    let blunder = (mix(0.15, 0.028, s.skill) * tired.min(3.5) + 0.26 * s.stretch) * if style == Style::Smash { 0.7 } else { 1.0 };
     let bad = luck.unit() < blunder;
     let mut net_ball = false;
     if bad {
@@ -205,7 +205,7 @@ pub fn think(s: &Scene, luck: &mut Luck) -> Shot {
         to = Vec2::new(to.x.clamp(-wide, wide), -s.end * (to.y * -s.end).clamp(1.8, long));
     }
     let len = (net + to.y.abs()) / 22.0;
-    let pace = mix(1.72, 1.10, s.skill) + luck.gauss() * 0.07 + 0.22 * s.stretch;
+    let pace = mix(1.66, 1.00, s.skill) + luck.gauss() * 0.07 + 0.22 * s.stretch;
     let (time, top, margin) = match style {
         Style::Lob => (mix(2.4, 2.15, s.skill), 0.15, 1.9),
         Style::Drop => (0.8 + 0.05 * net, -0.7, 0.2),
@@ -225,7 +225,7 @@ pub fn think_serve(from: Vec3, end: f32, side: f32, second: bool, skill: f32, lu
     let mut z = mix(5.2, 5.9, skill) + luck.gauss() * sd * 0.75;
     let mut net = false;
     // Fallos de saque: uno de cada cuatro o cinco primeros, y muy de vez en cuando el segundo.
-    if luck.unit() < if second { mix(0.05, 0.02, skill) } else { 0.13 } {
+    if luck.unit() < if second { mix(0.12, 0.06, skill) } else { 0.17 } {
         net = luck.unit() < 0.4;
         z = SERVICE + 0.2 + luck.unit() * 0.7;
     } else if second {
@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn at_the_net_it_is_volleyed_and_a_serve_never_is() {
-        let t = incoming(Vec3::new(2.0, 0.0, 10.0), 1.4);
+        let t = incoming(Vec3::new(2.0, 0.0, 10.0), 1.0);
         let pair = [(0, runner(0.9, 3.4)), (1, runner(-2.6, 11.8))];
         let p = plan(&t, &pair, 1.0, 0.0, false).unwrap();
         assert!(p.who == 0 && p.stroke.volley() && p.t < t.bounces[0].0, "{p:?}");
@@ -300,7 +300,7 @@ mod tests {
             (out as f32 / 3000.0, time / 3000.0)
         };
         let (easy, hard, champion) = (rate(0.35), rate(0.86), rate(1.0));
-        assert!(easy.0 > hard.0 && hard.0 >= champion.0 && champion.0 > 0.01 && easy.0 < 0.12, "{easy:?} {hard:?} {champion:?}");
+        assert!(easy.0 > hard.0 && hard.0 >= champion.0 && champion.0 > 0.01 && easy.0 < 0.2, "{easy:?} {hard:?} {champion:?}");
         assert!(easy.1 > hard.1 + 0.15 && hard.1 > champion.1);
     }
 
