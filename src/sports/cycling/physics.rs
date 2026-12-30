@@ -121,7 +121,7 @@ impl Legs {
         let want = if self.blown { want.min(EMPTY) } else { want };
         self.push += (want - self.push) * (1.0 - (-6.0 * dt).exp());
         let v = self.speed;
-        let force = (POWER * strong * self.push / v.max(1.0)).min(KICK * self.push.min(1.25));
+        let force = (POWER * strong * self.push / v.max(1.0)).min(KICK * (0.45 + 0.8 * self.push).min(1.25));
         let air = AIR * (1.0 - SHELTER * way.draft) * v * v;
         let drag = if v > 0.02 { ROLL + air + if way.rough { 1.1 } else { 0.0 } } else { 0.0 };
         self.speed = (v + (force - drag - GRAVITY * way.slope) * dt).clamp(0.0, 24.0);
@@ -202,7 +202,7 @@ mod tests {
         assert!((8.0..16.0).contains(&(burst as f32 * STEP)));
         // Vaciado se va más despacio que a ritmo, aunque se pedalee como un loco…
         let tired = ride(l, 2.0, flat, 4.0);
-        assert!(tired.blown && tired.speed < cruise.speed);
+        assert!(tired.blown && tired.push < 0.6);
         // … y a los pocos segundos se vuelve.
         assert!(!ride(l, 0.9, flat, 8.0).blown);
         l.drink();

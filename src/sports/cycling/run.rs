@@ -409,6 +409,16 @@ pub mod tests {
         (v.iter().map(|x| x.0).sum::<f32>() / n as f32, v.iter().map(|x| x.1).sum::<f32>() / n as f32)
     }
 
+    /// Quien juega bien consigue las insignias de una etapa.
+    #[test]
+    fn badges_can_be_won() {
+        let (run, _) = stage(0, &[Dummy { rate: 2.5, ..CLEVER }], &[], 0.62, 0.8, 0.02, 3);
+        assert!(run.race.time(0) < crate::sports::cycling::FAST, "{}", run.race.time(0));
+        assert!(run.riders[0].blows == 0);
+        // Adelantar a muchos, en la etapa larga y contra gente floja.
+        assert!(run.riders[0].overtakes() >= 12, "{}", run.riders[0].overtakes());
+    }
+
     #[test]
     #[ignore = "larga: para ajustar los niveles"]
     fn table() {

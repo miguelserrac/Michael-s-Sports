@@ -57,7 +57,7 @@ impl Pilot {
 
     /// Lo fuerte que es, respecto a una persona.
     pub fn strong(&self) -> f32 {
-        0.90 + 0.17 * self.skill
+        0.89 + 0.16 * self.skill + 0.10 * self.skill.powi(4)
     }
 
     /// Empuje que pide y metros a la derecha del eje a los que quiere ir.

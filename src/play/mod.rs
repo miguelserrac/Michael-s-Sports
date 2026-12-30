@@ -16,6 +16,7 @@ pub mod movers;
 pub mod race;
 pub mod replay;
 pub mod results;
+pub mod rush;
 pub mod tutorial;
 pub mod views;
 
@@ -224,6 +225,7 @@ pub fn plugin(app: &mut App) {
     tutorial::plugin(app);
     crowd::plugin(app);
     views::plugin(app);
+    rush::plugin(app);
 }
 
 fn enter(
