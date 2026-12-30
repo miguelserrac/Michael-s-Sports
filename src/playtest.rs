@@ -313,6 +313,26 @@ fn rematches_and_lessons_start_over() {
     assert_eq!(g.phase(), Phase::Tutorial);
 }
 
+/// Tras la revancha hay las mismas cosas que la primera vez: ni tenistas, ni rótulos, ni cámaras de más.
+#[test]
+fn rematches_leave_nothing_behind() {
+    for id in [ActivityId::Tennis].into_iter().filter(|a| a.spec().ready && wanted(a.spec().slug)) {
+        let (people, total) = (id.spec().humans, id.spec().players.1);
+        let mut g = Playtest::new().coarse(FPS);
+        g.play(id, 0, people, total);
+        let mut seen = vec![];
+        for _ in 0..3 {
+            g.until(12.0, "juego", |g| g.phase() == Phase::Play);
+            g.run(0.5);
+            seen.push([g.count::<crate::play::Actor>(), g.count::<crate::avatar::AvatarAnim>(), g.count::<crate::ui::world::WorldLabel>(), g.count::<Camera>(), g.count::<Mesh3d>()]);
+            g.act(UiAction::Back);
+            g.act(UiAction::Again);
+        }
+        assert_eq!(seen[0][0], total, "{id:?}");
+        assert!(seen.iter().all(|s| s == &seen[0]), "{id:?}: {seen:?}");
+    }
+}
+
 /// En el tutorial, un gesto de una persona cuenta; la CPU prueba sola y nada se cierra sin permiso.
 #[test]
 fn practice_is_recognised() {
