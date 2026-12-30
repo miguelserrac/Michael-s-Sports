@@ -513,9 +513,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 #endif
         c = mix(c, vec3(0.90, 0.96, 0.98), foam);
         albedo = vec4(c, 1.0);
-        // De lejos, los rizos que ya no caben en un píxel pasan a ser aspereza.
         // La cortina de agua deja pasar la luz: no se apaga a la sombra del risco.
-        glow = c.rgb * drop * mix(0.30, 0.0, night);
+        glow = c.rgb * drop * mix(0.55, 0.0, night);
+        // De lejos, los rizos que ya no caben en un píxel pasan a ser aspereza.
         finish = mix(vec4(mix(0.17, 0.34, smoothstep(80.0, 700.0, far)), 0.5, 0.0, 0.0), vec4(0.95, 0.1, 0.0, 0.0), max(foam, drop));
 
         // Las olas grandes inclinan la normal; las pequeñas la rizan. De lejos se calman.
