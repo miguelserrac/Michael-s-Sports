@@ -633,9 +633,12 @@ impl AvatarAnim {
         })
     }
 
-    /// Separación entre las dos manos mientras tensa el arco: el largo de la cuerda recogida.
-    pub fn nock(&self) -> Option<f32> {
-        self.doing.filter(|d| d.action == Action::Loose && d.k > 0.10 && d.k <= d.action.beat().hit).map(|_| self.fist(LEFT).translation.distance(self.fist(RIGHT).translation))
+    /// Dónde está la mano que tensa el arco, vista desde el arco (su cuerda queda hacia +X).
+    pub fn nock(&self) -> Option<Vec3> {
+        self.doing.filter(|d| d.action == Action::Loose && d.k > 0.10 && d.k <= d.action.beat().hit).map(|_| {
+            let (bow, hand) = (self.fist(LEFT), self.fist(RIGHT).translation);
+            (bow.rotation * Quat::from_rotation_x(PI / 2.0)).inverse() * (hand - bow.translation)
+        })
     }
 
     /// Velocidad a la que corre, en m/s.

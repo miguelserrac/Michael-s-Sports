@@ -401,6 +401,13 @@ fn build() -> Land {
             h[id] = lerp(h[id], pad.y, k * if pad.outside(p) < 1.0 { 1.0 } else { keep });
         });
     }
+    // Estanque entre las ruinas del tiro con arco.
+    let (site, (mid, r)) = (venue(Sport::Archery), crate::sports::archery::POND);
+    let c = site.transform().transform_point(Vec3::new(mid.x, 0.0, mid.y)).xz();
+    stamp(N, STEP, c - r.x - 2.0, c + r.x + 2.0, |id, p| {
+        let q = (Vec2::from_angle(site.yaw).rotate(p - c) / r).length_squared();
+        h[id] -= 1.9 * (1.0 - q).max(0.0).sqrt();
+    });
 
     // El suelo, más fino que las alturas.
     let gap = HALF * 2.0 / (SOIL - 1) as f32;
