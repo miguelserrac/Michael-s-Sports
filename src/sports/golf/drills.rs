@@ -57,7 +57,7 @@ pub struct Islet {
 }
 
 /// La balsa de salida, en la isla, y su media anchura.
-const RAFT: Vec3 = Vec3::new(64.0, 1.0, 300.0);
+const RAFT: Vec3 = Vec3::new(-42.0, 1.0, 266.0);
 const DECK: f32 = 3.4;
 /// A ras de agua.
 const AFLOAT: f32 = 0.42;
@@ -472,7 +472,9 @@ pub fn play(mut kit: Kit, mut court: Court, mut p: ResMut<Practice>, session: Re
     let p = &mut *p;
     let (me, dt) = (court.runner(), court.dt());
     let scale = session.players[me].spec.scale();
-    court.tally(&mut kit, p.r.mark as f32);
+    // Los puntos salen cuando la bola llega, no al golpearla.
+    let coming = if p.step == Step::Fly { p.result.points } else { 0 };
+    court.tally(&mut kit, (p.r.mark - coming) as f32);
     p.t += dt;
     p.practice -= dt;
     let moves = court.moves();
@@ -937,9 +939,12 @@ mod tests {
         // Los del wakeboard y los de las motos, en metros de la isla.
         let mut busy: Vec<(Vec2, f32)> = [(-20.0, 250.0), (22.0, 192.0), (-82.0, 122.0), (27.0, 88.0), (-26.0, 92.0)].map(|(x, z)| (Vec2::new(x, z), 12.0)).to_vec();
         busy.extend(crate::island::sights::SIGHTS.iter().map(|s| (s.at().xz(), 4.0)));
+        // Los tres veleros dan vueltas a la bahía: la escena cabe dentro del círculo del primero.
+        let sail = |k: u32| crate::island::sailboats(k as f32 * 3.0)[0].xz();
         let ours = islets().into_iter().map(|i| (i.at.xz(), i.r)).chain([(RAFT.xz(), DECK)]);
         for (p, r) in ours {
             assert!((0..16).all(|k| { let q = p + Vec2::from_angle(k as f32 * TAU / 16.0) * (r + 2.0); crate::island::height(q.x, q.y) < -0.8 }), "{p} no está en el agua");
+            assert!((0..110).all(|k| p.distance(sail(k)) > r + 4.0), "{p}: por ahí pasa un velero");
             for (q, other) in &busy {
                 assert!(p.distance(*q) > r + other, "{p} choca con {q}");
                 // Ni tapan la vista desde la balsa.
