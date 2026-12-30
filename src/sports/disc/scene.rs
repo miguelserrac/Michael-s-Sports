@@ -10,7 +10,7 @@ use super::flight::CHAINS;
 use super::rules::{BALLOON, ZONES};
 use crate::avatar::{Action, Anim, AvatarAnim, AvatarSpec, dog};
 use crate::booth::View;
-use crate::catalog::Sport;
+use crate::catalog::{ActivityId, Sport};
 use crate::decor;
 use crate::gear;
 use crate::geo::*;
@@ -20,7 +20,7 @@ use crate::props;
 use crate::sports::golf::course::Field;
 use crate::sports::golf::physics::{Lie, Tree, Turf};
 use crate::sports::golf::poster::meadow;
-use crate::sports::golf::scene::{CLOTH, Frame};
+use crate::sports::golf::scene::{CLOTH, Frame, Only};
 use crate::textures::{Painter, Tex};
 
 /// Charco en el que a Kiko le encanta meterse: centro y radio.
@@ -164,8 +164,8 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
         let paint = kit.mats.satin.clone();
         let (toy, metal) = (kit.cached_kind("cesta", k / 3, || basket(CLOTH[k / 3]).0), kit.cached_kind("cesta de acero", k / 3, || basket(CLOTH[k / 3]).1));
         let t = place(field.cup);
-        kids.push(kit.commands.spawn((Mesh3d(toy), MeshMaterial3d(kit.mats.toy.clone()), t)).id());
-        kids.push(kit.commands.spawn((Mesh3d(metal), MeshMaterial3d(paint), t)).id());
+        kids.push(kit.commands.spawn((Mesh3d(toy), MeshMaterial3d(kit.mats.toy.clone()), t, Only(ActivityId::DiscGolf))).id());
+        kids.push(kit.commands.spawn((Mesh3d(metal), MeshMaterial3d(paint), t, Only(ActivityId::DiscGolf))).id());
         // Baldosa de salida, apuntando a la cesta.
         let d = (field.cup - field.tee).with_y(0.0);
         let lie = Quat::from_rotation_arc(Vec3::Y, field.normal(field.tee.xz())) * Quat::from_rotation_y(d.x.atan2(d.z));

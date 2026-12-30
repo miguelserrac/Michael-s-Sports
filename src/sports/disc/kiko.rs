@@ -35,7 +35,7 @@ const ABSENT: f32 = 6.0;
 const PACE: f32 = 3.2;
 const DOTS: usize = 22;
 /// Boca de Kiko en pleno salto, respecto a sus patas: alto y adelante.
-const MOUTH: Vec2 = Vec2::new(0.68, 0.46);
+const MOUTH: Vec2 = Vec2::new(0.92, 0.42);
 /// Se ve más grande de lo que es.
 const SHOWN: f32 = 1.45;
 
@@ -136,7 +136,7 @@ impl Round {
     fn framing(&self) -> (Vec3, Vec3, f32) {
         let d = self.dir();
         let (d, r) = (Vec3::new(d.x, 0.0, d.y), Vec3::new(-d.y, 0.0, d.x));
-        (-d * 5.4 - r * 0.9 + Vec3::Y * 2.7, d * 11.0 + r * 0.6 + Vec3::Y * 0.6, 0.84)
+        (-d * 5.8 - r * 0.9 + Vec3::Y * 2.9, d * 9.0 + r * 0.6 - Vec3::Y * 0.1, 0.86)
     }
 
     fn spot(&self, i: usize, n: usize) -> Transform {
@@ -243,6 +243,11 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
             if r.t - dt <= 0.0 {
                 arrive(&mut kit, &mut court, r, &mut w);
             }
+            // Cuando ya se ha ido el «¡ya!» de la salida.
+            if r.t >= 0.9 && r.t - dt < 0.9 {
+                fx::shout(&mut kit.commands, "¡A por él, Kiko!", hex(0xff7a2e), 1.6);
+                sfx(&mut kit.commands, Sfx::Bark);
+            }
             if r.t > 3.4 || pressed && r.t > 0.4 {
                 next(&mut kit, &mut court, r, &mut w, &mut actors);
             }
@@ -301,7 +306,6 @@ fn arrive(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft) {
         end,
     ], 3.3);
     let c = &mut kit.commands;
-    fx::shout(c, "¡A por él, Kiko!", hex(0xff7a2e), 1.8);
     sfx(c, Sfx::Bark);
     for i in 0..court.n() {
         court.watch(i, format!("{} discos por persona", r.discs), "Kiko ya está listo. Mira la tele.");

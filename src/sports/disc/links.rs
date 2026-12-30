@@ -128,7 +128,7 @@ impl Craft for DiscGolf {
         let best = self.solve(f, p, tool, to, wind);
         let straight = (to - p).xz().normalize_or(Vec2::NEG_Y);
         let k = 1.0 - skill;
-        let (off, force) = if f.left(p) < PUTT { (0.35 + 5.0 * k, 0.016 + 0.17 * k) } else { (1.2 + 9.0 * k, 0.03 + 0.17 * k) };
+        let (off, force) = if f.left(p) < PUTT { (0.35 + 7.5 * k, 0.016 + 0.26 * k) } else { (1.2 + 12.5 * k, 0.03 + 0.24 * k) };
         let read = straight.lerp(best.dir, (0.4 + 0.7 * skill).min(1.0)).normalize_or(straight);
         Shot { dir: turn(read, dice(off.to_radians())), power: (best.power * (1.0 + dice(force))).clamp(0.02, 1.1), curve: dice(0.5 * k).clamp(-1.0, 1.0), ..best }
     }
@@ -209,7 +209,7 @@ impl Craft for DiscGolf {
 
     fn gimme(&self, _usual: f32) -> f32 {
         // Junto a la cesta se deja caer dentro.
-        1.6
+        1.3
     }
 
     fn stats(&self, court: &mut Court, i: usize, far: f32, holed: bool) {

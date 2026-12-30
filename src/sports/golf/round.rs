@@ -382,6 +382,12 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
             if r.t - dt <= 0.0 {
                 present(&mut kit, &mut court, r, &mut w);
             }
+            // El primero espera a que se vaya el «¡ya!» de la salida.
+            let when = if r.now == 0 { 0.9 } else { 0.05 };
+            if r.t >= when && r.t - dt < when {
+                let k = r.holes[r.now];
+                fx::shout(&mut kit.commands, &format!("Hoyo {}: {}", k + 1, NAMES[k]), scene::CLOTH[k / 3], if n > 4 { 1.7 } else { 2.0 });
+            }
             let long = if r.now == 0 { 3.6 } else if n > 4 { 2.4 } else { 3.0 };
             if r.t > long || pressed && r.t > 0.4 {
                 next(&mut kit, &mut court, r, &mut w, &mut actors);
@@ -486,7 +492,6 @@ fn present(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft) 
     w.rig.fly(path, if r.now == 0 { 3.4 } else if n > 4 { 2.3 } else { 2.9 });
     let c = &mut kit.commands;
     sfx(c, Sfx::Whoosh);
-    fx::shout(c, &format!("Hoyo {}: {}", k + 1, NAMES[k]), scene::CLOTH[k / 3], if n > 4 { 1.9 } else { 2.3 });
     if r.last_hole() && r.holes.len() > 1 {
         w.sky.want = later(w.lobby.daytime);
     }
@@ -791,10 +796,10 @@ fn fly(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
             let near = k * smooth(45.0, 25.0, r.field.left(end));
             let d = if flag.length() > 2.0 { d.lerp(flag.normalize(), 0.85 * near).normalize_or(d) } else { d };
             let side = Vec3::new(-d.z, 0.0, d.x);
-            let mut eye = lead - d * (8.0 - 3.6 * k) + side * 1.2 + Vec3::Y * (1.7 + 0.4 * k);
+            let mut eye = lead - d * (8.0 - 2.4 * k) + side * 1.2 + Vec3::Y * (1.7 + 0.4 * k);
             eye.y = eye.y.max(r.field.height(eye.xz()) + 1.6);
             w.rig.speed = 2.2 + 2.6 * smooth(0.3, 1.1, t);
-            w.rig.aim(r.w(eye), r.w(lead + d * (2.0 + 1.5 * near) + Vec3::Y * 0.5 * near), 0.80 - 0.08 * k);
+            w.rig.aim(r.w(eye), r.w(lead + d * (1.6 + 0.9 * near) + Vec3::Y * 0.1 * near), 0.80 - 0.08 * k);
         }
     }
     if t >= total {

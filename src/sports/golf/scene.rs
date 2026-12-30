@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use super::course::Field;
 use super::physics::{CUP, Turf};
-use crate::catalog::Sport;
+use crate::catalog::{ActivityId, Sport};
 use crate::decor::{self, dice};
 use crate::gear::{self, Look, Piece, radius};
 use crate::geo::*;
@@ -16,6 +16,7 @@ use crate::island::links::{Hole, holes, ponds};
 use crate::island::{self, venue as site};
 use crate::kit::Kit;
 use crate::props;
+use crate::state::{Lobby, Screen};
 use crate::textures::{Painter, Tex};
 
 /// La bola y la bandera se ven más grandes de lo que son, para que se sigan desde el sofá.
@@ -69,6 +70,19 @@ pub const CLOTH: [Color; 6] = [hex(0xff5a4d), hex(0xffc42e), hex(0x2f9be8), hex(
 #[derive(Component)]
 pub struct Banner(pub usize);
 
+/// Lo que solo pinta algo en una de las dos formas de jugar el campo: las banderas y las cestas se
+/// ven siempre, menos cuando se juega a la otra, que estorban.
+#[derive(Component)]
+pub struct Only(pub ActivityId);
+
+pub fn make_room(lobby: Res<Lobby>, screen: Res<State<Screen>>, mut q: Query<(&Only, &mut Visibility)>) {
+    let links = [ActivityId::Golf, ActivityId::DiscGolf];
+    let busy = *screen.get() == Screen::Match && links.contains(&lobby.activity);
+    for (o, mut v) in &mut q {
+        v.set_if_neq(if busy && o.0 != lobby.activity { Visibility::Hidden } else { Visibility::Inherited });
+    }
+}
+
 /// A dónde va la bandera del hoyo en juego.
 #[derive(Resource, Default)]
 pub struct Tended {
@@ -110,7 +124,7 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
     for (k, h) in holes().iter().enumerate() {
         let at = f.place(upright(h, h.pin)).with_scale(Vec3::splat(TALL));
         let e = gear::spawn(kit, Piece::Flag, Look::plain(CLOTH[k / 3]), at);
-        kit.commands.entity(e).insert(Banner(k));
+        kit.commands.entity(e).insert((Banner(k), Only(ActivityId::Golf)));
         kids.push(e);
         // El hoyo: borde blanco y fondo oscuro.
         let cup = f.place(Transform::from_translation(h.pin).with_rotation(lean(h.pin)));
