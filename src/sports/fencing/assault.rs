@@ -480,7 +480,7 @@ fn board(a: &mut Assault, kit: &mut Kit, court: &mut Court, hearts: &Query<Entit
                 let full = k < left;
                 heart(p, 44.0 + 54.0 * f32::from(k), 640.0, 46.0, if full { hex(0xf5465f) } else { hex(0x31434d) });
             }
-            p.spawn((crate::ui::widgets::at(44.0, 604.0, 260.0, 30.0), Text::new(if lives == 1 { "Última vida".to_string() } else { format!("{lives} vidas") }), TextFont { font_size: 24.0, ..default() }, TextColor(Color::WHITE)));
+            p.spawn((crate::ui::widgets::at(44.0, 602.0, if lives == 1 { 136.0 } else { 88.0 }, 32.0), BackgroundColor(hex(0x0b3a44).with_alpha(0.78)), Text::new(if lives == 1 { " Última vida".to_string() } else { format!(" {lives} vidas") }), TextFont { font_size: 24.0, ..default() }, TextColor(Color::WHITE)));
         });
         kit.commands.entity(e).insert((Hearts, crate::ui::scenery::SceneRoot, DespawnOnExit(Screen::Match)));
     }

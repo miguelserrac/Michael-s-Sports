@@ -387,7 +387,8 @@ fn marks(a: &Arena, stuff: &mut Stuff, level: Difficulty) {
         let Some((dir, at)) = shown else { t.scale = Vec3::splat(1e-3); continue };
         let left = (at - now).max(0.0);
         let beat = 1.0 + 0.10 * (now * 22.0).sin() * (1.0 - left).clamp(0.0, 1.0);
-        t.translation = Vec3::new(0.0, DAIS + 2.12, m.at - end(s.0) * 0.30);
+        // Al lado del rival, por la derecha de quien se defiende: ni sobre él ni bajo el marcador.
+        t.translation = Vec3::new(-end(s.0) * 0.85, DAIS + 1.45, m.at);
         t.rotation = scene::aimed(way(dir), if s.0 == 0 { 0.0 } else { PI });
         let size = 0.34 * beat * (1.0 - (-(1.4 - left).max(0.05) * 9.0).exp());
         t.scale = Vec3::splat(size.max(1e-3));
@@ -428,13 +429,13 @@ fn film(a: &mut Arena, cams: &mut Cameras, dt: f32) {
         let shot = if done {
             // Con quien gana, a pantalla entera.
             let at = a.b.men[1 - loser].at;
-            (Vec3::new(side * 1.4, DAIS + 1.5, at + e * 2.9), Vec3::new(0.0, DAIS + 1.15, at), 0.72)
+            (Vec3::new(side * 1.4, DAIS + 1.6, at + e * 3.2), Vec3::new(0.0, DAIS + 1.35, at), 0.72)
         } else {
             (Vec3::new(side * 3.6, DAIS + 1.9, e * 1.4), Vec3::new(0.0, DAIS + 0.25, e * 4.2), 0.80)
         };
         cams.aside(true);
         if a.closing { cams.main.aim(shot.0, shot.1, shot.2) } else { cams.main.cut_to(shot.0, shot.1, shot.2) }
-        (a.closing, cams.main.speed) = (true, 2.4);
+        (a.closing, cams.main.speed) = (true, if done { 6.0 } else { 2.4 });
         return;
     }
     let was = std::mem::replace(&mut a.closing, false);

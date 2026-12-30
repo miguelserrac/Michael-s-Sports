@@ -185,7 +185,7 @@ fn receive(
             // Quien vuelve conserva lo que llevaba puesto; quien estrena sitio recupera el
             // avatar que se hizo otro día.
             if !back && let Some(a) = library.avatars.iter().find(|a| a.id == own_avatar_id(&token)) {
-                seats.0[i].spec = a.clone();
+                seats.wear(i, a.clone());
             }
             info!("Jugador {} {} (conn_id={conn})", i + 1, if back { "ha vuelto con su player_token" } else { "conectado" });
             changed.write(AvatarChanged(i));
@@ -198,18 +198,12 @@ fn receive(
                 let token = seats.0[i].phone.as_ref().map(|p| p.token.clone()).unwrap_or_default();
                 avatar.id = own_avatar_id(&token);
                 avatar.sanitize();
-                // Quien ya llevara este mismo avatar también estrena los cambios.
-                let worn: Vec<usize> = (0..MAX_PLAYERS).filter(|j| *j == i || seats.0[*j].spec.id == avatar.id).collect();
-                for j in worn {
-                    seats.0[j].spec = avatar.clone();
-                    changed.write(AvatarChanged(j));
-                }
+                changed.write_batch(seats.wear(i, avatar.clone()).into_iter().map(AvatarChanged));
                 library.upsert(avatar);
             }
             ClientMsg::Choose { id } => {
                 if let Some(a) = library.avatars.iter().find(|a| a.id == id) {
-                    seats.0[i].spec = a.clone();
-                    changed.write(AvatarChanged(i));
+                    changed.write_batch(seats.wear(i, a.clone()).into_iter().map(AvatarChanged));
                 }
             }
             ClientMsg::Nav { dir } => {

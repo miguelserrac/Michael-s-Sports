@@ -208,7 +208,7 @@ impl Craft for Golf {
         if self.putts(tool) {
             Words { text: "Toca la bola con suavidad", grip: "Dar a la bola", hint: "Sin pulsar, practicas" }
         } else {
-            Words { text: "Palo atrás y golpea", grip: "Dar a la bola", hint: "Sin pulsar, practicas" }
+            Words { text: "Calcula la fuerza y golpea", grip: "Dar a la bola", hint: "Sin pulsar, practicas" }
         }
     }
 
