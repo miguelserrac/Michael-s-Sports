@@ -47,7 +47,6 @@ pub enum Shape {
     Box(Vec3),
     /// Cilindro de pie: radio y media altura.
     Post(f32, f32),
-    Ball(f32),
 }
 
 /// Lo que se mueve solo, en función del tiempo del mundo.
@@ -155,7 +154,6 @@ impl Solid {
         match self.shape {
             Shape::Box(h) => h.length(),
             Shape::Post(r, h) => r.hypot(h),
-            Shape::Ball(r) => r,
         }
     }
 
@@ -163,10 +161,6 @@ impl Solid {
     fn nearest(&self, at: Vec3, rot: Quat, p: Vec3) -> (Vec3, Vec3, f32) {
         let q = rot.inverse() * (p - at);
         let (s, n, d) = match self.shape {
-            Shape::Ball(r) => {
-                let n = q.normalize_or(Vec3::Y);
-                (n * r, n, q.length() - r)
-            }
             Shape::Post(r, h) => {
                 let flat = Vec3::new(q.x, 0.0, q.z);
                 let out = flat.normalize_or(Vec3::X);
@@ -394,6 +388,7 @@ impl World {
     }
 
     /// Bolos en pie.
+    #[cfg(test)]
     pub fn up(&self) -> Vec<bool> {
         self.pins.iter().map(|p| p.standing(self.deck)).collect()
     }

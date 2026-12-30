@@ -19,6 +19,7 @@ pub const NAMES: [&str; 18] = [
 /// Un hoyo listo para jugar.
 pub struct Field {
     /// Número de hoyo, desde 0.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub k: usize,
     pub hole: &'static Hole,
     /// De dónde se sale: en el golf con disco, más cerca.

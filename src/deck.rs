@@ -35,11 +35,13 @@ impl Remote {
     }
 
     /// Salta al punto de repetición, con su fundido.
+    #[cfg(test)]
     pub fn jump(&self) {
         self.jump.store(true, Ordering::Relaxed);
     }
 
     /// Por dónde va, en segundos.
+    #[cfg(test)]
     pub fn position(&self) -> f32 {
         self.millis.load(Ordering::Relaxed) as f32 / 1000.0
     }

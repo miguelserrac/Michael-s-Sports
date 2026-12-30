@@ -53,7 +53,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Mantén una flecha para girar. Detrás de otro y con los botellines, descansas.",
                 },
             ],
-            mark: Mark { name: "Velocidad media", unit: "km/h", digits: 1, lower: false },
+            mark: Mark { unit: "km/h", digits: 1, lower: false },
             solo: [37.0, 41.0, 45.0],
             badges: [
                 Badge { title: "Maillot de la isla", text: "Baja de 1:47 en la etapa del Puente.", test: Test::Stat("bridge_fast", 1.0) },

@@ -1,6 +1,8 @@
 //! Boxeo.
 
 pub mod bout;
+mod drills;
+pub mod gym;
 pub mod ring;
 pub mod scene;
 #[cfg(test)]
@@ -14,6 +16,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::training::Drill;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Boxing,
@@ -50,7 +53,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Mantén tu tecla para cubrirte. Aporrear cansa.",
                 },
             ],
-            mark: Mark { name: "Asaltos ganados", unit: "asaltos", digits: 0, lower: false },
+            mark: Mark { unit: "asaltos", digits: 0, lower: false },
             solo: [0.0, 2.0, 3.0],
             badges: [
                 Badge { title: "Por la vía rápida", text: "Gana sin llegar a los puntos.", test: Test::Stat("knockout", 1.0) },
@@ -74,6 +77,9 @@ pub static SPORT: SportDef = SportDef {
 
 fn plugin(app: &mut App) {
     crate::play::install(app, ActivityId::Boxing, ring::setup, ring::play);
+    for d in [Drill::HeavyBag, Drill::Dodging, Drill::Mitts] {
+        crate::play::install_drill(app, d, drills::setup, drills::play);
+    }
 }
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.

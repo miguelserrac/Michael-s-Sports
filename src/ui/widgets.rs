@@ -214,11 +214,6 @@ pub struct Stroke {
 }
 
 impl Stroke {
-    /// Título sobre un panel claro.
-    pub fn title(size: f32, fill: Color) -> Self {
-        Self { size, fill, outline: Color::WHITE, width: 0.0, shadow: None }
-    }
-
     /// Texto blanco sobre un botón o una cabecera de color.
     pub fn light(size: f32, shade: Color) -> Self {
         Self { size, fill: Color::WHITE, outline: shade, width: 0.0, shadow: Some(alpha(shade, 0.35)) }
@@ -391,10 +386,6 @@ impl Btn {
         self.icon = Some(image);
         self
     }
-    pub fn locked(mut self, l: bool) -> Self {
-        (self.locked, self.enabled) = (l, self.enabled && !l);
-        self
-    }
 
     pub fn spawn(self, p: &mut Ui) {
         let color = if self.enabled { self.color } else { mix(GREY, Color::WHITE, 0.35) };
@@ -564,29 +555,6 @@ pub fn heart(p: &mut Ui, x: f32, y: f32, s: f32, c: Color) {
         }
         p.spawn((Node { border_radius: BorderRadius::MAX, ..at(s * 0.13, s * 0.13, s * 0.2, s * 0.16) }, BackgroundColor(alpha(Color::WHITE, 0.75)), UiTransform::from_rotation(Rot2::radians(-0.6))));
     });
-}
-
-/// Iconito de persona (cabeza y cuerpo).
-pub fn person(p: &mut Ui, s: f32, color: Color) {
-    p.spawn(Node { width: px(s), height: px(s * 1.3), flex_shrink: 0.0, ..default() }).with_children(|p| {
-        p.spawn((
-            Node { border_radius: BorderRadius::MAX, ..at(s * 0.12, 0.0, s * 0.76, s * 0.76) },
-            BackgroundColor(color),
-            ZIndex(1),
-        ));
-        p.spawn((
-            Node {
-                border_radius: BorderRadius::px(s * 0.3, s * 0.3, s * 0.08, s * 0.08),
-                ..at(s * 0.24, s * 0.66, s * 0.52, s * 0.62)
-            },
-            BackgroundColor(color),
-        ));
-    });
-}
-
-pub fn people(p: &mut Ui, n: usize, s: f32, color: Color) {
-    p.spawn(Node { column_gap: px(s * 0.08), flex_shrink: 0.0, ..default() })
-        .with_children(|p| (0..n).for_each(|_| person(p, s, color)));
 }
 
 /// Icono de móvil. Encendido lleva el color del jugador en la pantalla.

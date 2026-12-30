@@ -1,6 +1,8 @@
 //! Puntuación y turnos.
 
-use super::course::{ARROWS, STAGES};
+use super::course::ARROWS;
+#[cfg(test)]
+use super::course::STAGES;
 
 /// Tarjeta de un jugador: los puntos de cada flecha, en orden.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,6 +22,7 @@ impl Card {
     }
 
     /// Puntos en un puesto.
+    #[cfg(test)]
     pub fn stage(&self, k: usize) -> u32 {
         self.arrows.iter().skip(k * ARROWS).take(ARROWS).sum()
     }
@@ -62,6 +65,7 @@ pub fn needs(cards: &[Card], me: usize, left: usize) -> Option<u32> {
     (gap <= left as u32 * 10).then_some(gap)
 }
 
+#[cfg(test)]
 pub fn over(cards: &[Card]) -> bool {
     cards.iter().all(|c| c.done(STAGES - 1))
 }

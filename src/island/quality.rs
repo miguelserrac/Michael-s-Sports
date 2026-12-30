@@ -39,6 +39,7 @@ pub enum Quality {
 }
 
 impl Quality {
+    #[cfg(test)]
     pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
 
     pub fn label(self) -> &'static str {

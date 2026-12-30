@@ -63,7 +63,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Curva el trazo para dar efecto.",
                 },
             ],
-            mark: Mark { name: "Diferencia", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [0.0, 5.0, 9.0],
             badges: [
                 Badge { title: "Paliza", text: "Gana por nueve puntos o más.", test: Test::Mark(9.0) },
@@ -102,7 +102,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Cada diez seguidas, los puntos valen más.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [30.0, 120.0, 320.0],
             badges: [
                 Badge { title: "Cincuenta", text: "Devuelve 50 bolas en un reto.", test: Test::Stat("returned", 50.0) },

@@ -79,7 +79,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Pronto va a un lado y tarde al otro.",
                 },
             ],
-            mark: Mark { name: "Diferencia", unit: "juegos", digits: 0, lower: false },
+            mark: Mark { unit: "juegos", digits: 0, lower: false },
             solo: [0.0, 1.0, 3.0],
             badges: [
                 Badge { title: "Juego en blanco", text: "Gana un juego sin que puntúen.", test: Test::Stat("love_games", 1.0) },

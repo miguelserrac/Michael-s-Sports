@@ -54,7 +54,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Mira el viento, compensa… y suelta.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [55.0, 80.0, 104.0],
             badges: [
                 Badge { title: "Pulso de piedra", text: "Suma 100 puntos en un recorrido.", test: Test::Mark(100.0) },

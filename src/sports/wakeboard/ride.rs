@@ -143,6 +143,7 @@ pub fn level(height: f32) -> u8 {
 }
 
 impl Rider {
+    #[cfg(test)]
     pub fn new(x: f32) -> Self {
         Self { x, ..Self::default() }
     }

@@ -66,11 +66,6 @@ impl Dog {
     pub fn play(&mut self, trick: Trick) {
         self.trick = trick;
     }
-
-    /// Metros por segundo a los que va.
-    pub fn pace(&self) -> f32 {
-        self.speed
-    }
 }
 
 struct Parts {

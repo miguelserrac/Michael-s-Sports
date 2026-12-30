@@ -21,7 +21,7 @@
 //! if a.struck() { /* este es el fotograma del impacto */ }
 //!
 //! // Un gesto sin prisas, a su ritmo. Devuelve los segundos que faltan para el momento clave.
-//! let secs = a.act(Action::Congratulate);
+//! let secs = a.act(Action::HighFive);
 //!
 //! // El palo sigue al mando: 0 en reposo, 1 arriba del todo. Al golpear, sale desde donde esté.
 //! a.wind(Action::GolfSwing, control.draw);
@@ -66,7 +66,6 @@ use super::gait::Gait;
 use super::moves::perform;
 use super::pose::*;
 use super::rig::*;
-pub use super::stances::golf_ball;
 use super::stances::{Ctx, bounce, stance};
 use crate::motion::Side;
 
@@ -81,14 +80,10 @@ pub enum Anim {
     ArmsCrossed,
     Wave,
     Clap,
-    /// Anima desde la banda: manos de bocina y puño en alto.
-    Root,
     /// Mano de visera, para seguir algo que se aleja.
     Watch,
     /// En el aire, brazos arriba.
     Jump,
-    /// Brazos abiertos para darse la mano.
-    HoldHands,
 
     /// Alegrías: ver `joy`.
     Cheer,
@@ -180,12 +175,12 @@ impl Anim {
     pub fn expr(self) -> Expr {
         use Anim::*;
         match self {
-            Cheer | Party | FistPump | Twirl | Flex | Clap | Root | Jump => Expr::Joy,
+            Cheer | Party | FistPump | Twirl | Flex | Clap | Jump => Expr::Joy,
             Sad | FacePalm | Kneel | Shrug | Down => Expr::Sad,
             Stomp => Expr::Sad,
             Float => Expr::Surprise,
             BikeStand => Expr::Effort,
-            Idle | Hips | ArmsCrossed | Wave | Watch | HoldHands | Freefall | Canopy | Pilot | WaterScooter | Canoe | Bike | HoldBall => Expr::Calm,
+            Idle | Hips | ArmsCrossed | Wave | Watch | Freefall | Canopy | Pilot | WaterScooter | Canoe | Bike | HoldBall => Expr::Calm,
             // A la espera de la jugada: atentos y con ganas.
             _ => Expr::Ready,
         }
@@ -232,7 +227,6 @@ pub enum Action {
     Hook(Side),
     Uppercut(Side),
     Dodge(Side),
-    Duck,
     /// Recibe un golpe que le llega por ese lado.
     Hurt(Side),
     /// Cae a la lona; acaba en `Down`.
@@ -248,22 +242,19 @@ pub enum Action {
     /// Frenada y toma de tierra con el paracaídas.
     Flare,
     HighFive,
-    /// Da la mano al rival.
-    Congratulate,
     Bow,
-    PickUp,
 }
 
 impl Action {
     /// Uno de cada, para tests y muestrarios.
     #[cfg(test)]
-    pub const ALL: [Action; 41] = {
+    pub const ALL: [Action; 38] = {
         use Action::*;
         use Side::*;
         [
             Bowl, Forehand, Backhand, Volley(Right), Serve, Smash, PaddleForehand, PaddleBackhand, PaddleServe, Loose, Cut(1), Stagger, Topple, GolfSwing, Putt, DiscThrow, Catch, JumpShot, Pass,
-            Steal(Left), Rebound, BatSwing, Pitch, Throw, Scoop, Jab(Left), Hook(Right), Uppercut(Right), Dodge(Left), Duck, Hurt(Right), Knockdown, GetUp, Paddle(Left), BoardJump, Trick(3), Wipeout,
-            Flare, HighFive, Congratulate, PickUp,
+            Steal(Left), Rebound, BatSwing, Pitch, Throw, Scoop, Jab(Left), Hook(Right), Uppercut(Right), Dodge(Left), Hurt(Right), Knockdown, GetUp, Paddle(Left), BoardJump, Trick(3), Wipeout,
+            Flare, HighFive,
         ]
     };
 
@@ -286,7 +277,7 @@ impl Action {
             BatSwing => Anim::BatReady,
             Pitch => Anim::PitchReady,
             Catch | Throw | Scoop => Anim::FieldReady,
-            Jab(_) | Hook(_) | Uppercut(_) | Dodge(_) | Duck | Hurt(_) | Knockdown | GetUp => Anim::BoxGuard,
+            Jab(_) | Hook(_) | Uppercut(_) | Dodge(_) | Hurt(_) | Knockdown | GetUp => Anim::BoxGuard,
             Paddle(_) => Anim::Canoe,
             BoardJump | Trick(_) | Wipeout => Anim::Board,
             Flare => Anim::Canopy,
@@ -307,11 +298,11 @@ impl Action {
         use Action::*;
         let b = self.beat();
         match self {
-            HighFive | Congratulate | Trick(_) => Expr::Joy,
+            HighFive | Trick(_) => Expr::Joy,
             Hurt(_) | Stagger | Topple | Wipeout | Knockdown => Expr::Surprise,
-            GetUp | Dodge(_) | Duck => Expr::Focus,
+            GetUp | Dodge(_) => Expr::Focus,
             Paddle(_) => Expr::Ready,
-            Bow | PickUp => Expr::Calm,
+            Bow => Expr::Calm,
             Putt | Loose => Expr::Focus,
             // El esfuerzo es solo el instante del golpe.
             _ if k < b.hit - 0.45 * (b.hit - b.top) => Expr::Focus,
@@ -335,8 +326,6 @@ pub enum Target {
 pub enum Limb {
     LeftHand,
     RightHand,
-    LeftFoot,
-    RightFoot,
 }
 
 #[derive(Component)]
@@ -617,6 +606,7 @@ impl AvatarAnim {
     }
 
     /// Punto a `d` metros del puño a lo largo de lo que lleva en la mano, respecto al avatar.
+    #[cfg(test)]
     pub fn tip(&self, hand: usize, d: f32) -> Vec3 {
         let f = self.fist(hand);
         f.translation + f.rotation * Vec3::Z * d
@@ -647,6 +637,7 @@ impl AvatarAnim {
     }
 
     /// Velocidad a la que corre, en m/s.
+    #[cfg(test)]
     pub fn pace(&self) -> f32 {
         self.gait.speed.length() * self.scale
     }
@@ -1023,10 +1014,10 @@ mod tests {
     const DT: f32 = 1.0 / 120.0;
 
     /// Todas las posturas de base.
-    const STANCES: [Anim; 47] = {
+    const STANCES: [Anim; 45] = {
         use Anim::*;
         [
-            Idle, Hips, ArmsCrossed, Wave, Clap, Root, Watch, Jump, HoldHands, Cheer, Party, FistPump, Twirl, Flex, Sad, FacePalm, Kneel, Shrug, Stomp, BowlReady, DiscReady, BowReady, GolfReady,
+            Idle, Hips, ArmsCrossed, Wave, Clap, Watch, Jump, Cheer, Party, FistPump, Twirl, Flex, Sad, FacePalm, Kneel, Shrug, Stomp, BowlReady, DiscReady, BowReady, GolfReady,
             PuttReady, GolfWatch, TennisReady, ServeReady, PaddleReady, SwordGuard, SwordBlock(3), HoldBall, Dribble, Defend, BatReady, PitchReady, FieldReady, BoxGuard, BoxCover, Down, Canoe, Board,
             WaterScooter, Bike, BikeStand, Freefall, Canopy, Pilot,
         ]

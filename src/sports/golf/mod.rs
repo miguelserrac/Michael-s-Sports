@@ -68,7 +68,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Suelta para golpear.",
                 },
             ],
-            mark: Mark { name: "Golpes sobre el par", unit: "golpes", digits: 0, lower: true },
+            mark: Mark { unit: "golpes", digits: 0, lower: true },
             solo: [4.0, 0.0, -3.0],
             badges: [
                 Badge { title: "Bajo par", text: "Acaba un recorrido por debajo del par.", test: Test::Mark(-1.0) },

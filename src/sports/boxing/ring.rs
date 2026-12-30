@@ -503,9 +503,9 @@ fn finish(f: &Fight, court: &mut Court) {
         let end = match how {
             How::Points => format!("{} a {} puntos", m.points, b.men[1 - i].points),
             _ if i == w => "Fuera de combate".into(),
-            _ => format!("Aguantó hasta el asalto {}", b.round),
+            _ => format!("Cae en el asalto {}", b.round),
         };
-        format!("{end} · {} golpes, {} contras", m.clean, m.counters)
+        format!("{end} · {} golpes", m.clean)
     };
     let mut reports = rank(&order, false, detail);
     reports.iter_mut().zip(&b.men).for_each(|(r, m)| r.mark = Some(f32::from(m.rounds)));

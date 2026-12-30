@@ -373,6 +373,7 @@ impl Stage {
     }
 
     /// Mejor puntuación que se puede sacar con una flecha.
+    #[cfg(test)]
     pub fn best(&self) -> u32 {
         self.marks.iter().map(|m| m.kind.points(Vec3::ZERO)).max().unwrap_or(0)
     }

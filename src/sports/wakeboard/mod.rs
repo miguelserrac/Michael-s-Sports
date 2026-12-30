@@ -51,7 +51,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Cae con la tabla recta para que valga el truco.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [900.0, 2200.0, 4200.0],
             badges: [
                 Badge { title: "Tres mil puntos", text: "Suma 3000 puntos en una pasada.", test: Test::Mark(3000.0) },

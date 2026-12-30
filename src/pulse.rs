@@ -8,7 +8,6 @@ use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::window::{Monitor, PrimaryMonitor};
 
-use crate::geo::*;
 use crate::island::quality::{Choice, Quality};
 use crate::music::Settings;
 use crate::play::views::Views;

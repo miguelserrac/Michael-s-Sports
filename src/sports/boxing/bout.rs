@@ -56,6 +56,7 @@ impl Kind {
         }
     }
 
+    #[cfg(test)]
     pub fn title(self) -> &'static str {
         match self {
             Kind::Jab => "Directo",

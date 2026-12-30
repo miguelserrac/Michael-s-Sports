@@ -6,6 +6,8 @@
 //! aros), y las cámaras `game::at_bat` y `game::on_mound`.
 
 pub mod ai;
+pub mod cage;
+mod drills;
 pub mod field;
 pub mod flight;
 pub mod game;
@@ -23,6 +25,7 @@ use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
 use crate::play;
+use crate::training::Drill;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Baseball,
@@ -59,7 +62,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Al lanzar: elige con 1 a 4 y pulsa tu tecla.",
                 },
             ],
-            mark: Mark { name: "Diferencia", unit: "carreras", digits: 0, lower: false },
+            mark: Mark { unit: "carreras", digits: 0, lower: false },
             solo: [0.0, 2.0, 6.0],
             badges: [
                 Badge { title: "Goleada en el diamante", text: "Gana por seis carreras.", test: Test::Mark(6.0) },
@@ -83,6 +86,9 @@ pub static SPORT: SportDef = SportDef {
 
 fn plugin(app: &mut App) {
     play::install(app, ActivityId::Baseball, game::setup, game::play);
+    for d in [Drill::HomeRuns, Drill::PitchControl, Drill::BatContact] {
+        play::install_drill(app, d, drills::setup, drills::play);
+    }
 }
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.

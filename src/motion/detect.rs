@@ -293,6 +293,7 @@ impl Tracker {
     }
 
     /// Orientación respecto al centro.
+    #[allow(dead_code)]
     pub fn blade(&self) -> Quat {
         self.frames.back().map_or(Quat::IDENTITY, |f| f.blade)
     }
