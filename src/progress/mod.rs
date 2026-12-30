@@ -54,9 +54,26 @@ pub struct Profile {
 pub struct Fit {
     /// Segundos Unix.
     pub when: u64,
+    /// Días desde 1970 en la hora de casa: el test cuenta una vez por día.
+    pub day: i64,
     pub balance: f32,
     pub speed: f32,
     pub stamina: f32,
+}
+
+impl Fit {
+    pub fn notes(&self) -> [f32; 3] {
+        [self.balance, self.speed, self.stamina]
+    }
+
+    /// De 0 a 100.
+    pub fn index(&self) -> f32 {
+        crate::training::checkup::index(self.notes())
+    }
+
+    pub fn day(&self) -> i64 {
+        if self.day == 0 { (self.when / 86_400) as i64 } else { self.day }
+    }
 }
 
 impl Profile {
@@ -128,6 +145,8 @@ impl Progress {
             }
             p.totals.retain(|_, v| v.is_finite());
             p.bests.retain(|_, v| v.0.is_finite());
+            p.fitness.retain(|f| f.notes().iter().all(|v| v.is_finite()));
+            p.fitness.iter_mut().for_each(|f| [&mut f.balance, &mut f.speed, &mut f.stamina].into_iter().for_each(|v| *v = v.clamp(0.0, 100.0)));
             p.medals.values_mut().for_each(|m| *m = (*m).min(4));
             let mut seen = std::collections::HashSet::new();
             p.badges.retain(|b| seen.insert(b.clone()));
@@ -261,7 +280,8 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
             .iter()
             .zip(&session.players)
             .enumerate()
-            .filter(|(_, (_, p))| !p.cpu)
+            // Ni la CPU ni quien solo miraba, que no tiene marca.
+            .filter(|(_, (r, p))| !p.cpu && r.mark.is_some())
             .map(|(player, (r, p))| {
                 let me = progress.profiles.entry(p.spec.id.clone()).or_default();
                 me.name = p.spec.name.clone();

@@ -22,6 +22,7 @@ use crate::island::quality::Quality;
 use crate::kit::Kit;
 use crate::play::{Match, Phase};
 use crate::state::*;
+use crate::training::Drill;
 use crate::textures::Tex;
 use crate::ui::scenery::MainCamera;
 use crate::ui::{Activate, UiAction};
@@ -441,10 +442,10 @@ fn history(world: &mut World) {
                 (0..5).filter(|b| (b + j + k) % 3 == 0).for_each(|b| { me.badges.push(format!("{}/{b}", a.slug)); });
             }
         }
-        for (j, d) in crate::training::Drill::ALL.into_iter().enumerate() {
+        for (j, d) in Drill::ALL.into_iter().enumerate() {
             me.medals.insert(d.info().slug.into(), (j % 5) as u8);
         }
-        me.fitness = (0..6).map(|n| Fit { when: start + n * 9 * day, balance: 40.0 + 7.0 * n as f32, speed: 62.0 + 3.0 * n as f32, stamina: 55.0 + if n % 2 == 0 { 9.0 } else { 0.0 } }).collect();
+        me.fitness = (0..6).map(|n| Fit { when: start + n * 9 * day, day: 0, balance: 40.0 + 7.0 * n as f32, speed: 62.0 + 3.0 * n as f32, stamina: 55.0 + if n % 2 == 0 { 9.0 } else { 0.0 } }).collect();
     }
     let mut records = world.resource_mut::<Records>();
     for (j, id) in ActivityId::ALL.into_iter().enumerate().filter(|(j, _)| j % 4 != 2) {
@@ -524,6 +525,18 @@ fn menus(s: &mut Studio) {
             s.snap(&name);
         }
     }
+    // El test de forma recién acabado: `menu-fitness2`.
+    if s.wants("menu-fitness2") {
+        s.act(UiAction::Goto(Screen::Sports));
+        s.act(UiAction::Goto(Screen::Fitness));
+        let world = s.app.world_mut();
+        let id = world.resource::<Seats>().0[0].spec.id.clone();
+        let fit = crate::progress::Fit { when: 1_795_000_000, day: 0, balance: 81.0, speed: 72.0, stamina: 64.0 };
+        world.resource_mut::<crate::progress::Progress>().profiles.entry(id.clone()).or_default().fitness.push(fit);
+        world.resource_mut::<crate::training::checkup::Checkup>().result = Some((id, fit, true));
+        s.run(3.0);
+        s.snap("menu-fitness2");
+    }
     for (name, overlay) in [("qr", Overlay::Qr), ("music", Overlay::Music), ("ask", Overlay::MusicPrompt), ("soon", Overlay::Soon), ("avatar", Overlay::PickAvatar(0)), ("pause", Overlay::Pause)] {
         let name = format!("win-{name}");
         if s.wants(&name) {
@@ -543,7 +556,6 @@ fn menus(s: &mut Studio) {
 fn finales(s: &mut Studio) {
     use crate::play::Report;
     use crate::progress::Gain;
-    use crate::training::Drill;
     if !s.wants("results-table") && !s.wants("results-table3") && !s.wants("results-table8") && !s.wants("results-climb") && !s.wants("results-solo") && !s.wants("results-drill") && !s.wants("intro") && !s.wants("intro-champion") && !s.wants("replay") {
         return;
     }
@@ -634,16 +646,18 @@ fn finales(s: &mut Studio) {
 }
 
 /// Cada actividad que ya se puede jugar: `play-<slug>-tutorial`, `play-<slug>-<segundo>` y
-/// `play-<slug>-final`. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan y `OPTION` y
+/// `play-<slug>-final`, y lo mismo con `drill-<slug>` para los retos. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan y `OPTION` y
 /// `LESSON=5,9` añade instantes del tutorial y `TIME` (0 día, 1 atardecer, 2 noche) lo demás. Los juega todos la CPU, para que haya acción.
 fn activities(s: &mut Studio) {
     let var = |name: &str| std::env::var(name).ok();
     let number = |name: &str| var(name).and_then(|v| v.parse::<usize>().ok());
     let times: Vec<f32> = var("AT").unwrap_or("3,9".into()).split(',').filter_map(|t| t.parse().ok()).collect();
-    for id in ActivityId::ALL {
+    // Los retos se graban igual, con el nombre `drill-<slug>`: los hace también la CPU.
+    let drills = Drill::ALL.into_iter().filter(|d| d.info().ready).map(|d| (d.info().activity, Some(d), format!("drill-{}", d.info().slug)));
+    let games = ActivityId::ALL.into_iter().filter(|a| a.spec().ready).map(|a| (a, None, format!("play-{}", a.spec().slug)));
+    for (id, drill, name) in games.chain(drills) {
         let spec = id.spec();
-        let name = format!("play-{}", spec.slug);
-        if !spec.ready || !s.only.as_ref().is_none_or(|o| o.split(',').any(|o| name.contains(o) || o.starts_with(&name))) {
+        if !s.only.as_ref().is_none_or(|o| o.split(',').any(|o| name.contains(o) || o.starts_with(&name))) {
             continue;
         }
         let (least, most) = spec.players;
@@ -661,7 +675,7 @@ fn activities(s: &mut Studio) {
             }
             lobby.daytime = Daytime::ALL[number("TIME").unwrap_or(0) % 3];
         }
-        s.act(UiAction::Start);
+        s.act(drill.map_or(UiAction::Start, UiAction::PickDrill));
         s.run(1.0);
         s.snap(&format!("{name}-tutorial"));
         // `LESSON=5,9`: más instantes del tutorial.

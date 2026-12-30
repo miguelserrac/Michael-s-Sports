@@ -90,6 +90,8 @@ pub struct Run {
     lights: Vec<Entity>,
     /// Recogida en marcha: segundos que lleva y si los bolos que quedan siguen valiendo.
     machine: Option<(f32, bool)>,
+    /// Lo que planta la máquina la próxima vez, si no son los de siempre.
+    next: Option<Vec<Option<Vec2>>>,
     /// Hasta dónde llega la barredora.
     deep: f32,
     light: bool,
@@ -110,7 +112,7 @@ impl Run {
         }).collect::<Vec<_>>();
         let deep = r.world.pins.iter().map(|p| -p.spot.y).fold(LANE, f32::max);
         let lamp = alley::glow(kit, r.x, LANE.max(deep - 1.0));
-        let run = Self { deep, world: r.world, x: r.x, pins, movers, rake, table, lights, machine: None, light: r.light, lamp };
+        let run = Self { deep, world: r.world, x: r.x, pins, movers, rake, table, lights, machine: None, next: None, light: r.light, lamp };
         let all = run.entities();
         for e in &all {
             kit.commands.entity(*e).insert((Prop, Visibility::Inherited));
@@ -326,6 +328,12 @@ impl Stage {
     /// Recoge los bolos de una pista. Con `keep`, los que siguen en pie se quedan.
     pub fn collect(&mut self, on: usize, keep: bool) {
         self.lanes[on].machine = Some((0.0, keep));
+    }
+
+    /// Recoge y deja en pie otros bolos: uno por sitio, o ninguno.
+    pub fn plant(&mut self, on: usize, spots: Vec<Option<Vec2>>) {
+        self.collect(on, false);
+        self.lanes[on].next = Some(spots);
     }
 
     /// Un paso de la partida. `tip` es lo que se lee en el mando de quien tira.
@@ -736,7 +744,7 @@ impl Stage {
         if at(SWEPT) {
             // Fuera de la vista, los bolos cambian: los que quedaban, en su sitio, o los diez.
             let deck = run.world.deck;
-            let spots: Vec<Option<Vec2>> = run.world.pins.iter().map(|p| if !keep { Some(p.spot) } else { p.standing(deck).then(|| Vec2::new(p.foot().x, p.foot().z)) }).collect();
+            let spots = run.next.take().unwrap_or_else(|| run.world.pins.iter().map(|p| if !keep { Some(p.spot) } else { p.standing(deck).then(|| Vec2::new(p.foot().x, p.foot().z)) }).collect());
             run.world.replant(&spots);
             sfx_with(&mut h.kit.commands, Sfx::Pop, 0.25, 0.6);
         }

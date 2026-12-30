@@ -13,9 +13,10 @@ use crate::catalog::{ActivityId, Badge, Sport, Test};
 use crate::geo::*;
 use crate::play::decimal;
 use crate::progress::skill::{LEGEND, Rank, rank};
-use crate::progress::{MEDALS, Profile, date};
+use crate::progress::{Fit, MEDALS, Profile, date};
 use crate::state::*;
 use crate::training::Drill;
+use crate::training::checkup::{Axis, counts, today, verdict};
 
 /// Pestañas de los perfiles.
 pub const TABS: [(&str, Icon); 3] = [("Habilidad", Icon::Chart), ("Insignias", Icon::Medal), ("Forma", Icon::Body)];
@@ -38,7 +39,9 @@ pub fn rank_name(r: Rank) -> &'static str {
 }
 
 pub fn training(p: &mut Ui, d: &mut Data) {
-    let who = d.seats.0[0].spec.clone();
+    let here = people_here(&d.seats);
+    let trainees = d.lobby.trainees(&d.seats);
+    let who = d.seats.0[trainees[0]].spec.clone();
     let me = d.progress.of(&who.id).cloned().unwrap_or_default();
     let won = me.medals.values().filter(|m| **m > 0).count();
     header(p, &mut d.photos, Icon::Dumbbell, "Entrenamiento", &format!("{won} de 15 medallas"));
@@ -83,7 +86,18 @@ pub fn training(p: &mut Ui, d: &mut Data) {
         });
     }
     back(p);
-    note(p, [230.0, 636.0, 998.0, 66.0], &format!("Entrena {}: suyas son las medallas.", who.name), 24.0);
+    let body = d.photos.icon(Icon::Body);
+    let text = if trainees.len() > 1 { format!("Vais de uno en uno. Se ven las medallas de {}.", who.name) } else { format!("Entrena {}: suyas son las medallas.", who.name) };
+    let from = if here.len() > 1 {
+        let icon = d.photos.icon(Icon::Person);
+        let label = if trainees.len() > 1 { "Todos".to_string() } else { who.name.clone() };
+        btn(label, VIOLET, UiAction::NextTrainee, at(230.0, 640.0, 220.0, 58.0)).size(24.0).round().icon(icon).spawn(p);
+        466.0
+    } else {
+        230.0
+    };
+    note(p, [from, 640.0, 962.0 - from, 58.0], &text, 22.0);
+    btn("Test de forma", CORAL, UiAction::Goto(Screen::Fitness), at(978.0, 640.0, 250.0, 58.0)).size(24.0).round().icon(body).spawn(p);
 }
 
 pub(crate) fn capital(s: &str) -> String {
@@ -91,16 +105,130 @@ pub(crate) fn capital(s: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
-/// Aún por construir: aquí irá el test de equilibrio, velocidad y resistencia.
+/// Color de cada lado del triángulo.
+fn axis_color(a: Axis) -> Color {
+    [TEAL, CORAL, AMBER][a as usize]
+}
+
+/// Test de forma: antes de empezar, los tres retos que tocan; al acabar, cómo ha ido.
 pub fn fitness(p: &mut Ui, d: &mut Data) {
-    header(p, &mut d.photos, Icon::Body, "Test de forma", "");
-    let icon = d.photos.icon(Icon::Body);
-    window(p, 290.0, 210.0, 700.0, 270.0, |p| {
-        medallion(p, 36.0, 62.0, 140.0, icon, LAGOON);
-        line(p, [206.0, 40.0, 460.0, 50.0], "Próximamente", 38.0, INK, START);
-        p.spawn(at(206.0, 104.0, 460.0, 130.0)).with_children(|p| paragraph(p, "Tres pruebas cortas de equilibrio, velocidad y resistencia para ver cómo mejoras con los días.", 24.0, INK, 450.0));
-    });
+    let seat = d.checkup.seat;
+    let spec = d.seats.0[seat].spec.clone();
+    header(p, &mut d.photos, Icon::Body, "Test de forma", &spec.name);
+    match d.checkup.result.clone() {
+        Some((id, fit, saved)) => outcome(p, &id, fit, saved, d),
+        None => trials(p, seat, d),
+    }
     back(p);
+}
+
+fn trials(p: &mut Ui, seat: usize, d: &mut Data) {
+    let spec = d.seats.0[seat].spec.clone();
+    let me = d.progress.of(&spec.id).cloned();
+    for (k, drill) in super::todays(&d.checkup, &d.seats).into_iter().enumerate() {
+        let (info, c) = (drill.info(), axis_color(drill.info().axis));
+        let icon = d.photos.icon(Icon::drill(drill));
+        let sport = d.photos.icon(Icon::Sport(info.activity.sport()));
+        window(p, 52.0 + 398.0 * k as f32, 114.0, 380.0, 286.0, |p| {
+            p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::MAX, ..centered(at(70.0, 16.0, 232.0, 44.0)) }, jelly(c), BorderColor::all(Color::WHITE))).with_children(|p| label(p, info.axis.label(), 26.0, on(c)));
+            medallion(p, 20.0, 80.0, 96.0, icon, c);
+            line(p, [130.0, 80.0, 234.0, 38.0], info.title, 26.0, INK, START);
+            p.spawn(at(130.0, 124.0, 28.0, 28.0)).with_children(|p| glyph(p, 28.0, sport, darken(c, 0.2)));
+            line(p, [166.0, 122.0, 200.0, 32.0], info.activity.sport().def().title, 21.0, DIM, START);
+            p.spawn(at(22.0, 190.0, 336.0, 76.0)).with_children(|p| paragraph(p, info.text, 22.0, INK, 334.0));
+        });
+    }
+    let face = d.photos.portrait(&spec);
+    let radar = me.as_ref().and_then(|m| m.fitness.last()).copied();
+    window(p, 52.0, 418.0, 1176.0, 194.0, |p| {
+        p.spawn(at(20.0, 22.0, 146.0, 146.0)).with_children(|p| portrait(p, 146.0, PLAYER_COLORS[seat], face));
+        let fresh = counts(me.as_ref(), today());
+        line(p, [190.0, 16.0, 560.0, 42.0], if fresh { "Tres retos cortos y un número del 0 al 100" } else { "El de hoy ya está hecho" }, 26.0, INK, START);
+        let text = if fresh { "Cuenta el primero de cada día." } else { "Puedes repetirlo para practicar: no se guarda." };
+        p.spawn(at(190.0, 62.0, 560.0, 64.0)).with_children(|p| paragraph(p, text, 22.0, DIM, 556.0));
+        line(p, [190.0, 128.0, 560.0, 32.0], "Es un juego: solo compara tus marcas de unos días y otros.", 20.0, DIM, START);
+        if let Some(f) = radar {
+            line(p, [752.0, 26.0, 130.0, 28.0], "Tu último", 20.0, DIM, MIDDLE);
+            line(p, [752.0, 54.0, 130.0, 74.0], &f.index().round().to_string(), 58.0, darken(LAGOON, 0.25), MIDDLE);
+            line(p, [742.0, 128.0, 150.0, 28.0], &date(f.when), 20.0, DIM, MIDDLE);
+        }
+        btn("¡Empezar!", CORAL, UiAction::Checkup, at(904.0, 24.0, 246.0, 76.0)).size(32.0).round().spawn(p);
+        if people_here(&d.seats).len() > 1 {
+            btn("Otra persona", VIOLET, UiAction::NextTrainee, at(904.0, 114.0, 246.0, 52.0)).size(23.0).round().spawn(p);
+        }
+    });
+}
+
+/// El resultado recién sacado: el índice, el triángulo, cuánto cambia y la evolución.
+fn outcome(p: &mut Ui, id: &str, fit: Fit, saved: bool, d: &mut Data) {
+    let me = d.progress.of(id).cloned().unwrap_or_default();
+    // Con qué se compara: el anterior si este se ha guardado, y si no, el último guardado.
+    let old = me.fitness.iter().rev().nth(usize::from(saved)).copied();
+    window(p, 52.0, 114.0, 500.0, 498.0, |p| {
+        line(p, [16.0, 14.0, 464.0, 40.0], verdict(fit.index()), 32.0, darken(LAGOON, 0.35), MIDDLE);
+        triangle(p, 90.0, 72.0, fit.notes(), &mut d.photos);
+    });
+    window(p, 570.0, 114.0, 658.0, 210.0, |p| {
+        line(p, [24.0, 16.0, 200.0, 32.0], "Tu forma de hoy", 23.0, DIM, MIDDLE);
+        counter(p, [24.0, 46.0, 200.0, 112.0], old.map_or(0.0, |f| f.index()), fit.index(), 0.6, 96.0, INK);
+        line(p, [24.0, 158.0, 200.0, 30.0], "de 100", 22.0, DIM, MIDDLE);
+        for (k, a) in Axis::ALL.into_iter().enumerate() {
+            let y = 22.0 + 56.0 * k as f32;
+            let (c, v) = (axis_color(a), fit.notes()[k]);
+            line(p, [250.0, y, 140.0, 40.0], a.label(), 22.0, INK, START);
+            meter(p, [392.0, y + 10.0, 150.0, 20.0], v / 100.0, c);
+            // Sin otro con que comparar, solo la nota.
+            let change = old.map(|o| (v.round() - o.notes()[k].round()) as i32);
+            let (text, back) = match change {
+                Some(n) if n > 0 => (format!("+{n}"), hex(0x0f8a62)),
+                Some(n) if n < 0 => (format!("−{}", -n), hex(0x6a7590)),
+                Some(_) => ("Igual".into(), hex(0x6a7590)),
+                None => (v.round().to_string(), darken(c, 0.35)),
+            };
+            p.spawn(centered(at(550.0, y, 92.0, 40.0))).with_children(|p| chip(p, text, 20.0, back, Color::WHITE));
+        }
+    });
+    window(p, 570.0, 340.0, 658.0, 272.0, |p| {
+        let text = if saved { "Tu evolución" } else { "Tu evolución (este no cuenta: hoy ya hay uno)" };
+        line(p, [20.0, 10.0, 610.0, 32.0], text, 22.0, INK, START);
+        evolution(p, [16.0, 46.0, 622.0, 206.0], &me.fitness);
+    });
+    btn("Repetir", CORAL, UiAction::Checkup, at(812.0, 640.0, 200.0, 62.0)).size(26.0).round().spawn(p);
+    btn("Mi perfil", TEAL, UiAction::Goto(Screen::Profile), at(1028.0, 640.0, 200.0, 62.0)).size(25.0).round().spawn(p);
+}
+
+/// El triángulo con sus tres notas: 320 de lado y 390 de alto con los rótulos.
+fn triangle(p: &mut Ui, x: f32, y: f32, notes: [f32; 3], photos: &mut Photos) {
+    let image = photos.radar(notes);
+    p.spawn((at(x, y + 32.0, 310.0, 310.0), ImageNode { color: lighten(LAGOON, 0.25), ..ImageNode::new(image) }));
+    for (a, (dx, dy)) in Axis::ALL.into_iter().zip([(75.0, 0.0), (182.0, 302.0), (-32.0, 302.0)]) {
+        line(p, [x + dx, y + dy, 160.0, 26.0], a.label(), 21.0, darken(axis_color(a), 0.35), MIDDLE);
+        line(p, [x + dx, y + dy + 24.0, 160.0, 28.0], &notes[a as usize].round().to_string(), 26.0, INK, MIDDLE);
+    }
+}
+
+/// Los últimos tests: el índice, en grueso, y los tres lados.
+fn evolution(p: &mut Ui, r: [f32; 4], fits: &[Fit]) {
+    let [x, y, w, h] = r;
+    p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(16.0)), ..at(x, y, w, h) }, well(hex(0xf1f7fa)))).with_children(|p| {
+        let shown = &fits[fits.len().saturating_sub(16)..];
+        let n = (shown.len().max(2) - 1) as f32;
+        let spot = |k: usize, v: f32| vec2(18.0 + (w - 44.0) * k as f32 / n, h - 24.0 - (h - 44.0) * v / 100.0);
+        for v in [25.0, 50.0, 75.0] {
+            p.spawn((at(8.0, spot(0, v).y, w - 20.0, 2.0), BackgroundColor(alpha(DIM, 0.14))));
+        }
+        let sides = Axis::ALL.map(|a| (axis_color(a), 4.0, shown.iter().map(|f| f.notes()[a as usize]).collect::<Vec<_>>()));
+        for (c, thick, line) in sides.into_iter().chain([(LAGOON, 9.0, shown.iter().map(|f| f.index()).collect())]) {
+            for k in 1..line.len() {
+                let (node, turn) = stretch(spot(k - 1, line[k - 1]), spot(k, line[k]), thick);
+                p.spawn((node, turn, BackgroundColor(c)));
+            }
+            if let Some(v) = line.last() {
+                let (e, half) = (spot(line.len() - 1, *v), 6.0 + thick / 2.0);
+                p.spawn((Node { border: UiRect::all(px(3.0)), border_radius: BorderRadius::MAX, ..at(e.x - half, e.y - half, 2.0 * half, 2.0 * half) }, BackgroundColor(c), BorderColor::all(Color::WHITE)));
+            }
+        }
+    });
 }
 
 // ---------------------------------------------------------------- Perfiles
@@ -351,34 +479,17 @@ fn showcase(p: &mut Ui, me: &Profile, sport: Sport, d: &mut Data) {
 
 /// Test de forma: el triángulo del último y cómo ha ido cambiando.
 fn shape(p: &mut Ui, me: &Profile, d: &mut Data) {
-    let names = [("Equilibrio", TEAL), ("Velocidad", CORAL), ("Resistencia", AMBER)];
-    let marks: Vec<[f32; 3]> = me.fitness.iter().map(|f| [f.balance, f.speed, f.stamina]).collect();
-    let last = marks.last().copied().unwrap_or([0.0; 3]);
-    let image = d.photos.radar(last);
-    p.spawn((at(50.0, 100.0, 310.0, 310.0), ImageNode { color: lighten(LAGOON, 0.25), ..ImageNode::new(image) }));
-    for (k, (x, y)) in [(125.0, 72.0), (232.0, 370.0), (18.0, 370.0)].into_iter().enumerate() {
-        line(p, [x, y, 160.0, 26.0], names[k].0, 21.0, darken(names[k].1, 0.35), MIDDLE);
-        if !marks.is_empty() {
-            line(p, [x, y + 24.0, 160.0, 28.0], &last[k].round().to_string(), 26.0, INK, MIDDLE);
+    let last = me.fitness.last().copied();
+    triangle(p, 50.0, 72.0, last.unwrap_or_default().notes(), &mut d.photos);
+    match last {
+        None => {
+            p.spawn(at(440.0, 140.0, 390.0, 200.0)).with_children(|p| paragraph(p, "El test de forma son tres retos cortos: equilibrio, velocidad y resistencia. Hazlo de vez en cuando y verás aquí cómo cambian tus marcas.", 23.0, INK, 390.0));
         }
-    }
-    if marks.is_empty() {
-        p.spawn(at(440.0, 140.0, 390.0, 170.0)).with_children(|p| paragraph(p, "El test de forma mide tu equilibrio, tu velocidad y tu resistencia en un par de minutos. Hazlo de vez en cuando y verás aquí cómo cambias.", 23.0, INK, 390.0));
-    } else {
-        line(p, [430.0, 72.0, 410.0, 30.0], &format!("Último test: {}", date(me.fitness.last().map_or(0, |f| f.when))), 21.0, DIM, START);
-        p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(16.0)), ..at(430.0, 108.0, 410.0, 270.0) }, well(hex(0xf1f7fa)))).with_children(|p| {
-            let shown = &marks[marks.len().saturating_sub(16)..];
-            let n = (shown.len().max(2) - 1) as f32;
-            let spot = |k: usize, v: f32| vec2(18.0 + 366.0 * k as f32 / n, 246.0 - 226.0 * v / 100.0);
-            for j in 0..3 {
-                for k in 1..shown.len() {
-                    let (node, turn) = stretch(spot(k - 1, shown[k - 1][j]), spot(k, shown[k][j]), 5.0);
-                    p.spawn((node, turn, BackgroundColor(names[j].1)));
-                }
-                let e = spot(shown.len() - 1, shown[shown.len() - 1][j]);
-                p.spawn((Node { border: UiRect::all(px(3.0)), border_radius: BorderRadius::MAX, ..at(e.x - 9.0, e.y - 9.0, 18.0, 18.0) }, BackgroundColor(names[j].1), BorderColor::all(Color::WHITE)));
-            }
-        });
+        Some(f) => {
+            line(p, [430.0, 72.0, 260.0, 30.0], &format!("Último: {}", date(f.when)), 21.0, DIM, START);
+            line(p, [640.0, 66.0, 200.0, 40.0], &format!("Forma: {}", f.index().round()), 28.0, darken(LAGOON, 0.3), END);
+            evolution(p, [430.0, 110.0, 410.0, 270.0], &me.fitness);
+        }
     }
     btn("Hacer el test", CORAL, UiAction::Goto(Screen::Fitness), at(500.0, 400.0, 280.0, 66.0)).size(27.0).round().spawn(p);
 }

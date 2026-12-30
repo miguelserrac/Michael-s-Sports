@@ -30,8 +30,10 @@ use crate::network::NetInfo;
 use crate::play::Match;
 use crate::progress::{Progress, Records, skill};
 use crate::state::*;
-use crate::training::Drill;
+use crate::training::checkup::{self, Checkup};
+use crate::training::{Drill, Relay};
 use studio::Studio;
+use screens::people_here;
 use widgets::{CANVAS, Ui};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +57,10 @@ pub enum UiAction {
     /// Jugar o no contra el campeón o la campeona del deporte.
     SetChampion(bool),
     PickDrill(Drill),
+    /// Quién entrena: cada persona o todas por turnos.
+    NextTrainee,
+    /// Test de forma: empezarlo, o pasar al siguiente reto y al resultado.
+    Checkup,
     Start,
     NextNetwork,
     /// Conexión de los móviles: normal o cifrada, que es la que da acceso a sus sensores.
@@ -118,6 +124,8 @@ pub struct UiPrefs {
     pub activity: usize,
     /// Gesto que se busca en la prueba de mando.
     pub gesture: u8,
+    /// Al test de forma se ha entrado desde un perfil.
+    pub from_profile: bool,
 }
 
 /// Todo lo que atiende a los botones y redibuja la interfaz.
@@ -191,6 +199,7 @@ pub struct Data<'w> {
     pub music: Res<'w, Music>,
     pub controls: Res<'w, crate::motion::Controls>,
     pub bench: Res<'w, padtest::Bench>,
+    pub checkup: Res<'w, Checkup>,
     pub photos: Photos<'w>,
 }
 
@@ -219,6 +228,7 @@ impl Data<'_> {
             || self.prefs.is_changed()
             || self.studio.is_changed()
             || self.settings.is_changed()
+            || self.checkup.is_changed()
     }
 }
 
@@ -348,10 +358,15 @@ struct Flow<'w> {
     game: ResMut<'w, Match>,
     settings: ResMut<'w, Settings>,
     progress: Res<'w, Progress>,
+    checkup: ResMut<'w, Checkup>,
 }
 
 impl Flow<'_> {
     fn go(&mut self, s: Screen) {
+        // Salir a otra pantalla deja a medias el test de forma.
+        if self.checkup.active() && s != Screen::Match {
+            self.checkup.quit();
+        }
         self.modal.0 = None;
         self.focus.action = None;
         self.next.set(s);
@@ -391,7 +406,9 @@ impl Flow<'_> {
             Screen::Room => self.go(Screen::Title),
             Screen::Avatars => self.go(Screen::Room),
             Screen::Sports => self.go(Screen::Avatars),
-            Screen::Activities | Screen::Training | Screen::Fitness | Screen::Profile | Screen::Records | Screen::Options => self.go(Screen::Sports),
+            Screen::Fitness if self.prefs.from_profile => self.go(Screen::Profile),
+            Screen::Fitness => self.go(Screen::Training),
+            Screen::Activities | Screen::Training | Screen::Profile | Screen::Records | Screen::Options => self.go(Screen::Sports),
             Screen::Setup => {
                 let to = self.origin();
                 self.go(to);
@@ -430,6 +447,18 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
                 f.go(Screen::Studio);
             }
             UiAction::Goto(s) => {
+                if s == Screen::Fitness {
+                    // El último resultado solo se ve al acabar.
+                    f.checkup.quit();
+                    f.prefs.from_profile = screen == Screen::Profile;
+                    // Desde un perfil, el test es de quien se está mirando.
+                    if f.prefs.from_profile {
+                        let who = people_here(&f.seats);
+                        f.checkup.seat = who[f.prefs.page % who.len()];
+                    } else {
+                        f.checkup.seat = f.lobby.solo.filter(|i| f.seats.human(*i)).unwrap_or(0);
+                    }
+                }
                 f.prefs.page = 0;
                 f.go(s);
             }
@@ -445,11 +474,32 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
             UiAction::PickActivity(id) => pick(&mut f, id),
             UiAction::PickDrill(d) => {
                 if d.info().ready {
-                    f.lobby.choose(d.info().activity);
-                    f.lobby.drill = Some(d);
-                    start(&mut f);
+                    f.checkup.quit();
+                    let who = f.lobby.trainees(&f.seats);
+                    train(&mut f, d, who);
                 } else {
                     f.modal.0 = Some(Overlay::Soon);
+                }
+            }
+            UiAction::NextTrainee if screen == Screen::Fitness => {
+                let who = people_here(&f.seats);
+                let k = who.iter().position(|i| *i == f.checkup.seat).map_or(0, |k| (k + 1) % who.len());
+                f.checkup.quit();
+                f.checkup.seat = who[k];
+            }
+            UiAction::NextTrainee => f.lobby.next_trainee(&f.seats),
+            UiAction::Checkup => {
+                if screen == Screen::Fitness {
+                    let seat = f.checkup.seat;
+                    let list = todays(&f.checkup, &f.seats);
+                    f.checkup.begin(seat, list);
+                }
+                match f.checkup.next() {
+                    Some(d) => {
+                        let seat = f.checkup.seat;
+                        train(&mut f, d, vec![seat]);
+                    }
+                    None => f.go(Screen::Fitness),
                 }
             }
             UiAction::SetOption(k) => f.lobby.option = f.lobby.activity.spec().option(k),
@@ -543,11 +593,12 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
             }
             UiAction::CycleVolume => f.settings.sound = f.settings.sound.next(),
             UiAction::ExitToMenu => {
-                let to = if f.lobby.drill.is_some() { Screen::Training } else { Screen::Sports };
+                let to = if f.checkup.active() || f.checkup.result.is_some() { Screen::Fitness } else if f.lobby.drill.is_some() { Screen::Training } else { Screen::Sports };
                 f.go(to);
             }
             a @ (UiAction::Again | UiAction::Lesson) if screen.in_game() => {
                 f.game.again = a == UiAction::Again;
+                f.game.relay.restart();
                 f.go(Screen::Match);
             }
             UiAction::Again | UiAction::Lesson => {}
@@ -571,6 +622,28 @@ fn pick(f: &mut Flow, id: ActivityId) {
     f.lobby.choose(id);
     f.fit();
     f.go(Screen::Setup);
+}
+
+/// Los tres retos que le tocan hoy a quien hace el test.
+pub fn todays(c: &Checkup, seats: &Seats) -> Vec<Drill> {
+    let ready: Vec<Drill> = Drill::ALL.into_iter().filter(|d| d.info().ready).collect();
+    checkup::trials(&seats.0[c.seat].spec.id, checkup::today(), c.round, &ready)
+}
+
+/// Empieza un reto. `who` son los asientos de quienes lo hacen; el resto de la gente mira.
+fn train(f: &mut Flow, d: Drill, who: Vec<usize>) {
+    // Al ajustar la mesa la gente se junta en los primeros sitios: cada uno se busca por su orden.
+    let order: Vec<usize> = (0..MAX_PLAYERS).filter(|i| f.seats.human(*i)).collect();
+    let place = |i: usize| order.iter().position(|k| *k == i);
+    let queue: Vec<usize> = who.into_iter().filter_map(place).collect();
+    if let Some(i) = f.lobby.solo {
+        f.lobby.solo = place(i);
+    }
+    f.checkup.seat = place(f.checkup.seat).unwrap_or(0);
+    f.lobby.choose(d.info().activity);
+    f.lobby.drill = Some(d);
+    start(f);
+    f.game.relay = Relay::new(if queue.is_empty() { vec![0] } else { queue });
 }
 
 fn start(f: &mut Flow) {
@@ -610,6 +683,7 @@ mod tests {
             .init_resource::<Match>()
             .init_resource::<Settings>()
             .init_resource::<Progress>()
+            .init_resource::<Checkup>()
             .add_message::<Activate>()
             .add_systems(Update, flow);
         app

@@ -19,6 +19,7 @@ use crate::play::court::Centered;
 use crate::play::{Match, Phase};
 use crate::progress::Progress;
 use crate::state::*;
+use crate::training::checkup::Checkup;
 use crate::ui::{Activate, UiAction, UiPrefs};
 
 /// Segundos entre dos reacciones de la misma persona.
@@ -359,7 +360,7 @@ fn menu_views(
     library: Res<AvatarLibrary>,
     prefs: Res<UiPrefs>,
     settings: Res<Settings>,
-    (music, progress, trackers): (Option<Res<Music>>, Option<Res<Progress>>, Res<Trackers>),
+    (music, progress, checkup, trackers): (Option<Res<Music>>, Option<Res<Progress>>, Option<Res<Checkup>>, Res<Trackers>),
     net: Res<NetInfo>,
     session: Res<Session>,
     modal: Res<Modal>,
@@ -367,7 +368,7 @@ fn menu_views(
 ) {
     let host = host(&seats);
     let boss = host.map_or(String::new(), |h| seats.0[h].spec.name.clone());
-    let menu = || Menu { screen: *screen.get(), overlay: modal.0, lobby: &lobby, seats: &seats, library: &library, prefs: &prefs, settings: &settings, progress: progress.as_deref(), music: music.as_ref().map_or(String::new(), |m| m.status()), secure: net.secure() }.view();
+    let menu = || Menu { screen: *screen.get(), overlay: modal.0, lobby: &lobby, seats: &seats, library: &library, prefs: &prefs, settings: &settings, progress: progress.as_deref(), checkup: checkup.as_deref(), music: music.as_ref().map_or(String::new(), |m| m.status()), secure: net.secure() }.view();
     let wait = |title: &str, text: String, edit: bool| PhoneView::Wait { title: title.into(), text, edit };
     for i in 0..MAX_PLAYERS {
         if !seats.0[i].online() {

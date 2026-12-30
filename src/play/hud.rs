@@ -29,6 +29,7 @@ use crate::geo::*;
 use crate::state::*;
 use crate::ui::icons::Icon;
 use crate::ui::nav::{Beat, Spring};
+use crate::ui::people::METALS;
 use crate::ui::scenery::SceneRoot;
 use crate::ui::widgets::*;
 use crate::ui::{canvas, swap};
@@ -135,6 +136,8 @@ pub enum Piece {
     Rally(Vec<Side>),
     /// Tarjeta de golf completa: par de cada hoyo y golpes de cada jugador.
     Golf { pars: Vec<u8>, rows: Vec<(usize, Vec<Option<u8>>)>, hole: usize },
+    /// Retos de entrenamiento: las cuatro medallas, las que ya han caído y lo que falta.
+    Medals { mark: f32, goals: [f32; 4], unit: &'static str },
     /// Golf, en pequeño: hoyo, par, golpe que toca y metros a la bandera.
     Hole { hole: usize, par: u8, stroke: u8, meters: f32 },
 }
@@ -517,6 +520,7 @@ impl Piece {
             Piece::Rally(rows) => vec2(256.0 + 40.0 * rows.iter().map(|r| r.games.len()).max().unwrap_or(0) as f32, 14.0 + 48.0 * rows.len() as f32),
             Piece::Golf { pars, rows, .. } => vec2(276.0 + 46.0 * pars.len() as f32, 86.0 + 44.0 * rows.len() as f32),
             Piece::Hole { .. } => vec2(230.0, 108.0),
+            Piece::Medals { .. } => vec2(296.0, 116.0),
         }
     }
 
@@ -647,6 +651,7 @@ impl Piece {
             Piece::Sheet(rows) => sheet(p, s, rows, cast),
             Piece::Baseball(d) => baseball(p, s, d),
             Piece::Rally(rows) => rally(p, s, rows, cast),
+            Piece::Medals { mark, goals, unit } => medals(p, s, *mark, goals, unit, cast),
             Piece::Golf { pars, rows, hole } => golf(p, s, pars, rows, *hole, cast),
             Piece::Hole { hole, par, stroke, meters } => plate(p, all, 20.0, MINT, false, |p| {
                 p.spawn((Node { border_radius: BorderRadius::all(px(15.0)), ..centered(at(6.0, 6.0, 74.0, 90.0)) }, jelly(MINT))).with_children(|p| {
@@ -836,6 +841,30 @@ fn rally(p: &mut Ui, s: Vec2, rows: &[Side], cast: &mut Cast) {
                 p.spawn((Node::default(), Beat(r.points.clone()), Spring::default())).with_children(|p| stroked(p, &r.points, Stroke::light(26.0, darken(c, 0.5))));
             });
         }
+    });
+}
+
+fn medals(p: &mut Ui, s: Vec2, mark: f32, goals: &[f32; 4], unit: &str, cast: &mut Cast) {
+    let won = goals.iter().filter(|g| mark >= **g).count();
+    plate(p, [0.0, 0.0, s.x, s.y], 20.0, METALS[won], won == 4, |p| {
+        for (k, goal) in goals.iter().enumerate() {
+            let (x, on) = (6.0 + 70.0 * k as f32, k < won);
+            p.spawn((Node { flex_direction: FlexDirection::Column, ..centered(at(x, 3.0, 70.0, 66.0)) }, Beat(on.to_string()), Spring::default())).with_children(|p| {
+                glyph(p, 38.0, cast.photos.icon(Icon::Medal), if on { METALS[k + 1] } else { hex(0xc9d2e2) });
+                label(p, goal.to_string(), 20.0, if on { INK } else { DIM });
+            });
+        }
+        // Lo recorrido desde la última medalla hasta la siguiente.
+        let from = if won == 0 { 0.0 } else { goals[won - 1] };
+        let (part, text) = match goals.get(won) {
+            Some(to) => ((mark - from) / (to - from), format!("Faltan {:.0} {unit}", to - mark)),
+            None => (1.0, "¡Platino!".into()),
+        };
+        meter(p, [14.0, 73.0, s.x - 34.0, 12.0], part.clamp(0.0, 1.0), METALS[(won + 1).min(4)]);
+        p.spawn(centered(at(0.0, 84.0, s.x - 6.0, 26.0))).with_children(|p| {
+            let (t, size) = fit(&text, s.x - 24.0, 20.0);
+            label(p, t, size, DIM);
+        });
     });
 }
 

@@ -84,7 +84,7 @@ pub struct Stuff<'w, 's> {
 }
 
 /// Cámara de siempre: detrás de los suyos y algo alta. `narrow`: media pantalla.
-fn behind(end: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
+pub fn behind(end: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     let x = focus.x;
     // Con la bola encima, se abre un poco.
     let lift = (focus.y - 3.0).clamp(0.0, 3.0);
@@ -95,7 +95,7 @@ fn behind(end: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     }
 }
 
-fn facing(yaw: f32) -> Quat {
+pub fn facing(yaw: f32) -> Quat {
     Quat::from_rotation_y(yaw)
 }
 
@@ -162,7 +162,7 @@ fn name(kit: &mut Kit, e: Entity, i: usize, session: &Session, teams: &[usize; 4
 }
 
 /// Gesto del avatar para cada golpe.
-fn action(s: Stroke) -> Action {
+pub fn action(s: Stroke) -> Action {
     match s {
         Stroke::Forehand => Action::Forehand,
         Stroke::Backhand => Action::Backhand,
@@ -495,6 +495,20 @@ fn actors(duel: &mut Duel, stuff: &mut Stuff, dt: f32) {
 /// Lo que se acerca el aro a la cámara, de 0 a 1.
 const NEARER: f32 = 0.18;
 
+/// El aro que se cierra sobre el golpe, o la diana de llegada. `left` son los segundos que faltan
+/// para el momento ideal y `early`, desde cuándo vale.
+pub fn hoop(p: Prop, spot: Vec3, end: f32, left: f32, early: f32, t: f32) -> Transform {
+    // Más cerca de la cámara y más pequeño: se ve igual, y ni el cuerpo ni el suelo lo tapan.
+    let eye = Vec3::new(spot.x * 0.4, 6.6, end * 22.0);
+    let k = (left / 0.9).clamp(0.0, 1.0);
+    let near = left < early;
+    let size = match p {
+        Prop::Goal => if left < 0.9 { 0.21 * if near { 1.12 + 0.08 * (t * 26.0).sin() } else { 0.9 } } else { 1e-3 },
+        _ => if left < 0.9 && left > -0.05 { 0.21 + 1.15 * k } else { 1e-3 },
+    };
+    Transform::from_translation(spot.lerp(eye, NEARER)).with_scale(Vec3::splat((1.0 - NEARER) * size))
+}
+
 fn props(duel: &Duel, stuff: &mut Stuff, cams: &Cameras, guide: bool, t: f32) {
     let r = &duel.r;
     let hidden = duel.picked || matches!(r.stage, Stage::Ready(_) | Stage::Change) || matches!(r.stage, Stage::Toss(t) if r.clock - t < RELEASE) || r.unplayed() && r.stage == Stage::Walk;
@@ -531,16 +545,7 @@ fn props(duel: &Duel, stuff: &mut Stuff, cams: &Cameras, guide: bool, t: f32) {
                     tr.scale = Vec3::splat(1e-3);
                     continue;
                 };
-                let end = r.end(i);
-                // Más cerca de la cámara y más pequeño: se ve igual, y ni el cuerpo ni el suelo lo tapan.
-                let eye = Vec3::new(spot.x * 0.4, 6.6, end * 22.0);
-                tr.translation = spot.lerp(eye, NEARER);
-                let k = (left / 0.9).clamp(0.0, 1.0);
-                let near = left < early;
-                tr.scale = Vec3::splat((1.0 - NEARER) * match p {
-                    Prop::Goal => if left < 0.9 { 0.21 * if near { 1.12 + 0.08 * (t * 26.0).sin() } else { 0.9 } } else { 1e-3 },
-                    _ => if left < 0.9 && left > -0.05 { 0.21 + 1.15 * k } else { 1e-3 },
-                });
+                *tr = hoop(*p, spot, r.end(i), left, early, t);
             }
         }
     }

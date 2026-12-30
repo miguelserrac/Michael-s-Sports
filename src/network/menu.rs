@@ -8,6 +8,7 @@ use crate::music::{Quality, Settings};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::training::Drill;
+use crate::training::checkup::Checkup;
 use crate::ui::padtest::TRIES;
 use crate::ui::people::{TABS, record_pages, strongest};
 use crate::ui::{UiAction, UiPrefs, champion_open};
@@ -22,6 +23,7 @@ pub struct Menu<'a> {
     pub prefs: &'a UiPrefs,
     pub settings: &'a Settings,
     pub progress: Option<&'a Progress>,
+    pub checkup: Option<&'a Checkup>,
     /// Qué hay en la carpeta de música.
     pub music: String,
     /// El QR de la tele es el de los sensores.
@@ -193,10 +195,27 @@ impl Menu<'_> {
                     .chunks(3)
                     .map(|c| group(c[0].info().activity.sport().def().title, c.iter().map(|d| Button::new(format!("drill:{}", d.info().slug), d.info().title, UiAction::PickDrill(*d)).style("verde").soon(!d.info().ready)).collect()))
                     .collect();
-                groups.push(group("", vec![back()]));
+                let mut last = vec![go(Screen::Fitness, "fitness", "Test de forma").style("coral")];
+                if self.seats.humans() > 1 {
+                    let who = self.lobby.solo.filter(|i| self.seats.human(*i)).map_or("todos, por turnos".into(), |i| self.seats.0[i].spec.name.clone());
+                    last.push(Button::new("trainee", format!("Entrena: {who}"), UiAction::NextTrainee).style("morado"));
+                }
+                last.push(back());
+                groups.push(group("", last));
                 ("Entrenamiento".into(), "Retos cortos, con medallas.".into(), groups)
             }
-            Screen::Fitness => ("Test de forma".into(), "Mira la tele.".into(), vec![group("", vec![back()])]),
+            Screen::Fitness => {
+                let (done, seat) = self.checkup.map_or((false, 0), |c| (c.result.is_some(), c.seat));
+                let mut list = vec![Button::new("checkup", if done { "Repetir" } else { "¡Empezar!" }, UiAction::Checkup).style("grande")];
+                if self.seats.humans() > 1 {
+                    list.push(Button::new("trainee", "Otra persona", UiAction::NextTrainee).style("morado"));
+                }
+                if done {
+                    list.push(go(Screen::Profile, "profile", "Mi perfil").style("azul"));
+                }
+                list.push(back());
+                ("Test de forma".into(), format!("Lo hace {}. Es un juego: tres retos cortos.", self.seats.0[seat].spec.name), vec![group("", list)])
+            }
             Screen::Records => {
                 let text = format!("Página {} de {}, en la tele.", self.prefs.page + 1, record_pages());
                 ("Récords".into(), text, vec![group("", self.pages("Anterior", "Siguiente")), group("", vec![back()])])
@@ -289,7 +308,7 @@ mod tests {
 
     fn view(screen: Screen, overlay: Option<Overlay>, lobby: &Lobby, seats: &Seats) -> PhoneView {
         let library = AvatarLibrary::default();
-        Menu { screen, overlay, lobby, seats, library: &library, prefs: &UiPrefs::default(), settings: &Settings::default(), progress: None, music: String::new(), secure: false }.view()
+        Menu { screen, overlay, lobby, seats, library: &library, prefs: &UiPrefs::default(), settings: &Settings::default(), progress: None, checkup: None, music: String::new(), secure: false }.view()
     }
 
     fn ids(screen: Screen, overlay: Option<Overlay>, lobby: &Lobby) -> Vec<String> {
@@ -324,7 +343,8 @@ mod tests {
         let t = ids(Screen::Setup, None, &tennis);
         has(&t, &["option:0", "option:2", "level:Hard"]);
         assert!(!t.iter().any(|b| b.starts_with("players:")), "en dobles son siempre cuatro");
-        assert_eq!(ids(Screen::Training, None, &l).len(), 16);
+        assert_eq!(ids(Screen::Training, None, &l).len(), 17);
+        has(&ids(Screen::Fitness, None, &l), &["checkup", "back"]);
         has(&ids(Screen::Options, None, &l), &["music", "padtest", "sense:0:1", "sense:0:-1", "quality:High", "studio", "back"]);
         has(&ids(Screen::Profile, None, &l), &["tab:0", "tab:2", "sport:golf", "back"]);
         has(&ids(Screen::Records, None, &l), &["page:prev", "page:next"]);

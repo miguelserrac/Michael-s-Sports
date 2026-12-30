@@ -150,7 +150,7 @@ fn play(
             Some(PhoneView::Pad { pad, enabled: true, .. }) => Some(pad),
             _ => None,
         };
-        let gesture = pad.map(|p| p.gesture).or(lesson.then_some(game.spec().gesture));
+        let gesture = pad.map(|p| p.gesture).or(lesson.then_some(game.gesture()));
         let Some(g) = gesture.filter(|_| !p.cpu && !seats.0[i].online()) else {
             held[i] = 0.0;
             continue;

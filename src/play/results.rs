@@ -13,6 +13,8 @@ use crate::podium;
 use crate::progress::skill::rank;
 use crate::progress::{Gain, MEDALS, Progress, Records, settle};
 use crate::state::*;
+use crate::training::Drill;
+use crate::training::checkup::{self, Checkup};
 use crate::ui::anim::{Chime, Clock, Leaving, dismiss, entrance};
 use crate::ui::icons::Icon;
 use crate::ui::nav::Spring;
@@ -67,7 +69,7 @@ pub fn flow(
     mut kit: Kit,
     mut game: ResMut<Match>,
     (session, seats, lobby): (Res<Session>, Res<Seats>, Res<Lobby>),
-    mut progress: ResMut<Progress>,
+    (mut progress, mut checkup): (ResMut<Progress>, ResMut<Checkup>),
     mut records: ResMut<Records>,
     mut rig: ResMut<CameraRig>,
     mut prefs: ResMut<UiPrefs>,
@@ -86,6 +88,7 @@ pub fn flow(
         let mut stayed = session.clone();
         (0..session.len()).for_each(|i| stayed.players[i].cpu |= session.automatic(&seats, i));
         game.gains = settle(&game, &stayed, &lobby, &mut progress, &mut records);
+        game.then = trial(&game, &session, &mut checkup, &mut progress);
         prefs.page = 0;
         sfx(&mut kit.commands, Sfx::Fanfare);
     }
@@ -93,7 +96,8 @@ pub fn flow(
         return;
     }
     if foot.is_empty() {
-        let order = ranking(&game.reports);
+        // En un reto suben al podio quienes lo han hecho.
+        let order: Vec<usize> = ranking(&game.reports).into_iter().filter(|i| game.drill.is_none() || game.reports[*i].mark.is_some()).collect();
         scene.iter().for_each(|e| kit.commands.entity(e).despawn());
         let root = super::fx::scene_root(&mut kit);
         // Los premios se dan en la bahía; la revancha y los menús ya colocan la isla en su sitio.
@@ -101,6 +105,11 @@ pub fn flow(
         let winners = game.reports.iter().filter(|r| r.place == 1).count();
         podium::spawn(&mut kit, root, &session, &order, winners, &mut rig);
         let e = canvas(&mut kit.commands, 12, |p| {
+            if let Some(text) = game.then {
+                btn(text, CORAL, UiAction::Checkup, at(700.0, 632.0, 340.0, 72.0)).size(28.0).round().spawn(p);
+                btn("Dejarlo", SKY, UiAction::ExitToMenu, at(1054.0, 632.0, 186.0, 72.0)).size(25.0).round().spawn(p);
+                return;
+            }
             let setup = if game.drill.is_some() { ("Otro reto", Screen::Training) } else { ("Cambiar ajustes", Screen::Setup) };
             btn("Revancha", CORAL, UiAction::Again, at(630.0, 632.0, 214.0, 72.0)).size(29.0).round().spawn(p);
             btn(setup.0, TEAL, UiAction::Goto(setup.1), at(856.0, 632.0, 226.0, 72.0)).size(23.0).round().spawn(p);
@@ -132,6 +141,7 @@ pub fn flow(
     let people = cast(&game, page);
     let e = canvas(&mut kit.commands, 12, |p| {
         match game.drill {
+            Some(d) if game.gains.len() > 1 => relay(p, d, &game, &session, &mut photos),
             Some(_) => drill(p, &game, &progress, &session, &mut photos),
             None if page == 0 => table(p, &game, &session, &mut photos),
             None => {
@@ -304,11 +314,60 @@ fn party(p: &mut Ui, g: &Gain, used: &mut f32, session: &Session, photos: &mut P
     }
 }
 
+/// Si el reto era del test de forma, apunta su nota. Devuelve qué toca ahora.
+fn trial(game: &Match, session: &Session, checkup: &mut ResMut<Checkup>, progress: &mut Progress) -> Option<&'static str> {
+    let d = game.drill.filter(|_| checkup.active())?;
+    let mark = game.gains.iter().find(|g| g.player == checkup.seat).and_then(|g| game.reports[g.player].mark);
+    // Quien se ha quedado sin móvil a medias puede repetir ese reto.
+    let Some(mark) = mark else { return Some("Repetir la prueba") };
+    let id = session.players[checkup.seat].spec.id.clone();
+    let me = progress.profiles.entry(id.clone()).or_default();
+    checkup.note(d, mark, &id, me, crate::progress::now(), checkup::today());
+    Some(if checkup.active() { "Siguiente prueba" } else { "Ver mi forma" })
+}
+
+/// Un reto hecho por varias personas: la marca y la medalla de cada una.
+fn relay(p: &mut Ui, d: Drill, game: &Match, session: &Session, photos: &mut Photos) {
+    let mut order: Vec<&Gain> = game.gains.iter().collect();
+    order.sort_by_key(|g| (game.reports[g.player].place, g.player));
+    let h = if order.len() > 6 { 52.0 } else { 74.0 };
+    let total = 94.0 + order.len() as f32 * (h + 6.0);
+    let icon = photos.icon(Icon::Medal);
+    window(p, 700.0, ((620.0 - total) / 2.0).max(TOP), 548.0, total, |p| {
+        topbar(p, photos, 548.0, Icon::drill(d), d.info().title);
+        for (k, g) in order.into_iter().enumerate() {
+            let (r, c) = (&game.reports[g.player], PLAYER_COLORS[g.player]);
+            let (medal, better) = g.drill.map_or((0, false), |d| (d.1 as usize, d.2));
+            let face = photos.portrait(&session.players[g.player].spec);
+            p.spawn((
+                Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::all(px(18.0)), ..at(12.0, 82.0 + k as f32 * (h + 6.0), 518.0, h) },
+                vertical(Color::WHITE, mix(c, Color::WHITE, 0.84)),
+                BorderColor::all(Color::WHITE),
+                bevel(r.place == 1),
+                raised(c, 0.55),
+                Spring::pop(0.15 * k as f32),
+            ))
+            .with_children(|p| {
+                let tall = h - 2.0 * BEVEL;
+                line(p, [2.0, 0.0, 56.0, tall], &format!("{}º", r.place), h * 0.44, hex(0x56607c), JustifyContent::Center);
+                p.spawn(at(60.0, 4.0, tall - 8.0, tall - 8.0)).with_children(|p| portrait(p, tall - 8.0, c, face));
+                line(p, [64.0 + tall, 0.0, 178.0, tall], session.name(g.player), 23.0, darken(c, 0.35), JustifyContent::Start);
+                line(p, [250.0 + tall, 0.0, 188.0 - tall, tall], &r.detail, 20.0, INK, JustifyContent::End);
+                p.spawn(at(448.0, (tall - 44.0) / 2.0, 44.0, 44.0)).with_children(|p| glyph(p, 44.0, icon.clone(), METALS[medal]));
+                if better {
+                    chime(p, 0.3 + 0.2 * k as f32, Sfx::Badge);
+                }
+            });
+        }
+    });
+}
+
 /// Un reto de entrenamiento: la medalla y lo que falta para la siguiente.
 fn drill(p: &mut Ui, game: &Match, progress: &Progress, session: &Session, photos: &mut Photos) {
     let Some((d, medal, better)) = game.gains.first().and_then(|g| g.drill).or(game.drill.map(|d| (d, 0, false))) else { return };
     let info = d.info();
-    let mark = game.reports.first().and_then(|r| r.mark);
+    let who = game.gains.first().map_or(0, |g| g.player);
+    let mark = game.reports.get(who).and_then(|r| r.mark);
     let icons = [Icon::Medal, Icon::Check, Icon::Star].map(|i| photos.icon(i));
     window(p, 700.0, TOP, 548.0, 546.0, |p| {
         topbar(p, photos, 548.0, Icon::drill(d), info.title);
@@ -316,8 +375,8 @@ fn drill(p: &mut Ui, game: &Match, progress: &Progress, session: &Session, photo
         p.spawn((at(30.0, 92.0, 150.0, 150.0), Spring::enter(0.5, vec2(0.0, -300.0)))).with_children(|p| medallion(p, 0.0, 0.0, 150.0, icons[0].clone(), METALS[m]));
         chime(p, 0.6, if m > 0 { Sfx::Badge } else { Sfx::Good });
         line(p, [200.0, 96.0, 326.0, 46.0], &if m > 0 { format!("¡{}!", capital(MEDALS[m])) } else { "¡Casi!".into() }, 40.0, INK, JustifyContent::Start);
-        line(p, [200.0, 144.0, 326.0, 36.0], game.reports.first().map_or("", |r| r.detail.as_str()), 25.0, darken(LAGOON, 0.35), JustifyContent::Start);
-        let old = session.players.first().and_then(|q| progress.of(&q.spec.id)).and_then(|me| me.bests.get(info.slug)).map(|b| b.0);
+        line(p, [200.0, 144.0, 326.0, 36.0], game.reports.get(who).map_or("", |r| r.detail.as_str()), 25.0, darken(LAGOON, 0.35), JustifyContent::Start);
+        let old = session.players.get(who).and_then(|q| progress.of(&q.spec.id)).and_then(|me| me.bests.get(info.slug)).map(|b| b.0);
         let text = match old {
             _ if better => "¡Medalla nueva!".into(),
             _ if game.gains.first().is_some_and(|g| g.personal) => "¡Tu mejor marca!".into(),
@@ -348,7 +407,10 @@ pub fn phone(game: &Match, i: usize, host: bool) -> PhoneView {
     let r = game.reports.get(i).cloned().unwrap_or_default();
     let mine: Vec<&Gain> = game.gains.iter().filter(|g| g.player == i).collect();
     let mut buttons = vec![];
-    if host {
+    if let Some(text) = game.then.filter(|_| host) {
+        buttons.push(Button::new("next", text, UiAction::Checkup).style("grande"));
+        buttons.push(Button::new("exit", "Dejarlo", UiAction::ExitToMenu).style("gris"));
+    } else if host {
         buttons.push(Button::new("again", "Revancha", UiAction::Again).style("grande"));
         if game.gains.iter().any(|g| g.challenged()) {
             buttons.push(Button::new("challenge", "Aceptar el reto", UiAction::Challenge).style("verde"));
