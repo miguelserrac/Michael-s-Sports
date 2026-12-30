@@ -18,6 +18,7 @@ use bevy::time::TimeUpdateStrategy;
 use crate::avatar::{AvatarSpec, spec};
 use crate::catalog::ActivityId;
 use crate::geo::Geo;
+use crate::island::quality::Quality;
 use crate::kit::Kit;
 use crate::play::{Match, Phase};
 use crate::state::*;
@@ -47,6 +48,14 @@ impl Studio {
         )
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 20.0)));
         crate::build(&mut app, None);
+        // Para `isla-coste`: los triángulos de cada malla solo los sabe el lado que dibuja.
+        app.sub_app_mut(bevy::render::RenderApp).add_systems(bevy::render::Render, |meshes: Res<bevy::render::render_asset::RenderAssets<bevy::render::mesh::RenderMesh>>| {
+            let count = |m: &bevy::render::mesh::RenderMesh| match m.buffer_info {
+                bevy::render::mesh::RenderMeshBufferInfo::Indexed { count, .. } => count / 3,
+                _ => m.vertex_count / 3,
+            };
+            *TRIANGLES.lock().unwrap() = meshes.iter().map(|(id, m)| (id, count(m))).collect();
+        });
         app.finish();
         app.cleanup();
         let image = Image::new_target_texture(1280, 720, TextureFormat::Rgba8UnormSrgb, None);
@@ -202,6 +211,7 @@ fn shots() {
     // Después de los menús, porque estas apagan su fondo.
     island(&mut s);
     sights(&mut s);
+    cost(&mut s);
     views(&mut s);
     pieces(&mut s);
     finales(&mut s);
@@ -292,6 +302,57 @@ fn island(s: &mut Studio) {
         world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(v.eye.into(), v.look.into(), v.fov);
         s.run(0.3);
         s.snap(&if time == 0 { name } else { format!("{name}-{time}") });
+    }
+}
+
+/// Triángulos de cada malla.
+static TRIANGLES: std::sync::Mutex<Vec<(AssetId<Mesh>, u32)>> = std::sync::Mutex::new(Vec::new());
+
+/// `isla-coste`: lo que cuesta cada vista cargada, en triángulos, lotes (malla y material
+/// distintos: las copias van juntas) y milisegundos de esta máquina, que dibuja por software.
+fn cost(s: &mut Studio) {
+    use crate::island::{self, views::VIEWS};
+    use bevy::camera::visibility::CascadesVisibleEntities;
+    if s.only.is_none() || !s.wants("isla-coste") {
+        return;
+    }
+    bare(s);
+    let which = std::env::var("VISTAS").unwrap_or("sur,bahia,pueblo,rio".into());
+    let quality = [Quality::Low, Quality::Medium, Quality::High][var_number("CALIDAD").unwrap_or(1) % 3];
+    s.app.world_mut().resource_mut::<crate::music::Settings>().quality = quality;
+    let views: Vec<_> = VIEWS.iter().filter(|v| which.split(',').any(|w| w == v.name)).collect();
+    println!("calidad {}", quality.label());
+    for (v, hidden) in views.iter().map(|v| (*v, false)).chain(views.first().map(|v| (*v, true))) {
+        let world = s.app.world_mut();
+        world.resource_mut::<crate::sky::Mood>().cut(crate::sky::Look::ISLE);
+        island::settle(world, v.at);
+        if hidden { island::hide(world) }
+        world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(v.eye.into(), v.look.into(), v.fov);
+        s.frames(4, true);
+        let clock = |s: &mut Studio, on: bool| { let t = std::time::Instant::now(); s.frames(8, on); t.elapsed().as_secs_f32() / 8.0 * 1000.0 };
+        let drawn = clock(s, true);
+        // La imagen que queda en camino no cuenta para la siguiente medida.
+        s.frames(3, false);
+        let idle = clock(s, false);
+        s.frames(3, true);
+        let sizes: std::collections::HashMap<_, _> = TRIANGLES.lock().unwrap().iter().copied().collect();
+        let world = s.app.world_mut();
+        let main: Vec<Entity> = world.query_filtered::<&bevy::camera::visibility::VisibleEntities, With<MainCamera>>().single(world).unwrap().entities.values().flatten().copied().collect();
+        let shade: Vec<Entity> = world.query::<&CascadesVisibleEntities>().iter(world).flat_map(|c| c.entities.values().flatten().flat_map(|v| v.entities.iter().copied())).collect();
+        let tally = |world: &mut World, list: &[Entity]| {
+            let mut lots: std::collections::HashMap<AssetId<Mesh>, (u32, u32, Vec3)> = default();
+            for e in list {
+                let Some(m) = world.get::<Mesh3d>(*e) else { continue };
+                let at = v.at.map_or(Transform::IDENTITY, |s| island::venue(s).transform()) * world.get::<GlobalTransform>(*e).unwrap().compute_transform();
+                let k = lots.entry(m.id()).or_default();
+                *k = (k.0 + 1, k.1 + sizes.get(&m.id()).copied().unwrap_or(0), at.translation);
+            }
+            let total: u32 = lots.values().map(|l| l.1).sum();
+            let mut top: Vec<(u32, u32, Vec3)> = lots.values().copied().collect();
+            top.sort_by_key(|l| std::cmp::Reverse(l.1));
+            (list.len(), lots.len(), total / 1000, top.into_iter().take(12).map(|(n, t, p)| format!("{n}x{} en {:.0},{:.0}", t / n, p.x, p.z)).collect::<Vec<_>>().join(" "))
+        };
+        println!("coste {}{}: imagen {:?} | sombras {:?} | {drawn:.0} ms dibujando, {idle:.1} ms sin dibujar", v.name, if hidden { " sin isla" } else { "" }, tally(world, &main), tally(world, &shade));
     }
 }
 

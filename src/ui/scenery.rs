@@ -382,7 +382,7 @@ pub fn pedestal_spots(n: usize) -> Vec<Vec3> {
         (0..count).map(move |i| Vec3::new((i as f32 - (count as f32 - 1.0) / 2.0) * gap + shift, y, z))
     };
     if n <= 5 {
-        let gap = if n == 5 { 2.05 } else { 2.5 };
+        let gap = if n == 5 { 1.8 } else { 2.5 };
         return row(n, gap, 0.0, 0.0, 0.0).collect();
     }
     let front = n.div_ceil(2);

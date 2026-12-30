@@ -524,7 +524,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.material.base_color = vec4(albedo.rgb * (1.0 - k), 1.0);
         // Camino de luz: destellos del sol en cada rizo.
         let h = pow(max(dot(reflect(v, pbr.N), sun()), 0.0), 220.0);
-        bounce += surface.air.glow.rgb * h * mirror * 2.4 * mix(1.0, 0.35, night);
+        bounce += surface.air.glow.rgb * min(h, 0.6) * mirror * 2.0 * mix(1.0, 0.35, night);
     }
     pbr.material.emissive = vec4(pbr.material.emissive.rgb + glow + bounce, 0.0);
 

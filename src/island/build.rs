@@ -50,7 +50,12 @@ pub(super) fn quad(g: &mut Geo, p: [Vec3; 4], c: Color) {
 }
 
 fn cube(g: &mut Geo, t: Tex, at: [f32; 3], half: [f32; 3], c: Color) {
-    g.tex(t).block(at.into(), half.into(), c);
+    chunk(g.tex(t), at.into(), Quat::IDENTITY, half.into(), c);
+}
+
+/// Caja con los cantos matados si es gruesa; si es un listón, de canto vivo, que nadie lo nota.
+pub(super) fn chunk(g: &mut Geo, at: Vec3, q: Quat, half: Vec3, c: Color) {
+    if half.min_element() > 0.3 { g.block_q(at, q, half, c) } else { g.slat_q(at, q, half, c) };
 }
 
 // ---------------------------------------------------------------- Pueblo
@@ -339,7 +344,7 @@ fn plaza(kit: &mut Kit, kids: &mut Kids) {
             let at = |t: f32| top(a).lerp(top(b), t) - Vec3::Y * 3.2 * t * (1.0 - t);
             if i < 14 {
                 let (p, q) = (at(t), at(t + 1.0 / 14.0));
-                g.tex(Tex::Plain).block_q((p + q) / 2.0, Quat::from_rotation_arc(Vec3::X, (q - p).normalize()), Vec3::new(p.distance(q) / 2.0, 0.015, 0.015), IRON);
+                g.tex(Tex::Plain).slat_q((p + q) / 2.0, Quat::from_rotation_arc(Vec3::X, (q - p).normalize()), Vec3::new(p.distance(q) / 2.0, 0.015, 0.015), IRON);
             }
             g.tex(Tex::Dusk).ellipsoid_res(at(t) - Vec3::Y * 0.16, Vec3::new(0.12, 0.15, 0.12), [WARM, hex(0xff9f8a), hex(0x9fe8ff)][i % 3], 8, 6);
         }
@@ -537,7 +542,7 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
         }
         for k in 0..n {
             let p = on((k as f32 + 0.5) / n as f32, side * 1.03, 0.65);
-            rail.block(p, Vec3::new(0.05, 0.5, 0.05), white);
+            rail.slat(p, Vec3::new(0.05, 0.5, 0.05), white);
         }
     }
     // Cables: parábola en el centro y tirantes rectos hasta los estribos.
@@ -548,13 +553,19 @@ fn bridge(kit: &mut Kit, kids: &mut Kids) {
     for side in [-1.0f32, 1.0] {
         let cable = |s: f32| { let p = r.at(s); p.beside(side * (p.half + 2.1)) + Vec3::Y * sag(s) };
         let pts: Vec<Vec3> = (0..=80).map(|k| cable((k as f32 / 40.0 - 1.0) * (end - 4.0))).collect();
-        rail.tex(Tex::Metal).tube(&pts, 0.24, white);
+        rail.tex(Tex::Metal).surface(6, 80, true, |u, v| {
+            let k = (v * 80.0).round() as usize;
+            let dir = (pts[(k + 1).min(80)] - pts[k.saturating_sub(1)]).normalize();
+            let across = dir.cross(Vec3::Y).normalize();
+            let a = u * TAU;
+            pts[k] + (across * a.cos() + across.cross(dir) * a.sin()) * 0.24
+        }, |_, _| white);
         let m = ((end - 8.0) * 2.0 / 6.5) as usize;
         for k in 0..=m {
             let s = (k as f32 / m as f32 * 2.0 - 1.0) * (end - 8.0);
             let (top, foot) = (cable(s), { let p = r.at(s); p.beside(side * (p.half + 1.8)) });
             if top.y - foot.y > 1.5 {
-                rail.block((top + foot) / 2.0, Vec3::new(0.055, (top.y - foot.y) / 2.0, 0.055), hex(0xe9e4da));
+                rail.slat((top + foot) / 2.0, Vec3::new(0.055, (top.y - foot.y) / 2.0, 0.055), hex(0xe9e4da));
             }
         }
     }
