@@ -105,6 +105,8 @@ pub enum Piece {
     Clock(String, String),
     /// Rótulo pequeño y su valor: «Distancia», «132 m».
     Fact(String, String),
+    /// Hallazgo: un nombre en grande y, debajo, su frase.
+    Banner(String, String),
     /// Frase de una línea sobre cristal oscuro.
     Hint(String),
     /// De quién es el turno: cara, nombre y qué toca hacer.
@@ -255,6 +257,11 @@ impl Hud {
         self.items.retain(|i| i.key.0 != name);
     }
 
+    /// Quita solo la de ese número: con la pantalla dividida, la de una vista.
+    pub fn drop_one(&mut self, name: &'static str, k: usize) {
+        self.items.retain(|i| i.key != (name, k));
+    }
+
     fn set(&mut self, item: Item) {
         match self.items.iter_mut().find(|i| i.key == item.key) {
             Some(i) => *i = item,
@@ -349,6 +356,23 @@ fn layout(hud: &Hud, t: &Table) -> Vec<(Key, Rect, Piece)> {
         }
     }
     out
+}
+
+/// Con `n` vistas, hueco de la número `k` justo encima de su tarjeta: hacia fuera, lejos de quien
+/// corre por el centro.
+pub fn over_card(n: usize, k: usize, size: Vec2) -> Rect {
+    let r = panes(n)[k];
+    let x = if r.min.x < 1.0 { r.min.x + EDGE } else { r.max.x - EDGE - size.x };
+    let y = r.max.y - 84.0 - 8.0 - size.y;
+    Rect::new(x, y, x + size.x, y + size.y)
+}
+
+/// Mapa pequeño arriba a la derecha de la vista `k`, para cuando hay tres o cuatro.
+pub fn small_map(n: usize, k: usize) -> Rect {
+    const SIDE: f32 = 112.0;
+    let r = panes(n)[k];
+    let x = if r.max.x > BUTTONS.min.x && r.min.y < 1.0 { BUTTONS.min.x - 6.0 } else { r.max.x - 12.0 };
+    Rect::new(x - SIDE, r.min.y + 10.0, x, r.min.y + 10.0 + SIDE)
 }
 
 /// Sitio libre más cercano a un rincón, hacia dentro de la pantalla. Llena la columna, sigue en
@@ -482,6 +506,15 @@ fn tube(p: &mut Ui, r: [f32; 4], g: &Gauge) {
     }
 }
 
+/// Una frase larga, en dos renglones parecidos.
+fn folded(text: &str) -> Vec<String> {
+    let half = text.len() / 2;
+    match text.match_indices(' ').map(|m| m.0).min_by_key(|i| i.abs_diff(half)) {
+        Some(i) if breadth(text, 22.0) > 440.0 => vec![text[..i].into(), text[i + 1..].into()],
+        _ => vec![text.into()],
+    }
+}
+
 fn stamina_color(v: f32) -> Color {
     if v > 0.5 { MINT } else if v > 0.25 { AMBER } else { CORAL }
 }
@@ -496,6 +529,11 @@ impl Piece {
             Piece::Tag { .. } => vec2(116.0, 42.0),
             Piece::Clock(t, s) => vec2((breadth(t, 38.0) + 56.0).max(breadth(s, 20.0) + 44.0).clamp(170.0, 460.0), if s.is_empty() { 60.0 } else { 86.0 }),
             Piece::Fact(a, b) => vec2((breadth(a, 20.0) + 34.0).max(breadth(b, 27.0) + 34.0).clamp(140.0, 300.0), 72.0),
+            Piece::Banner(a, b) => {
+                let rows = folded(b);
+                let wide = rows.iter().map(|l| breadth(l, 22.0)).fold(0.0, f32::max);
+                vec2((breadth(a, 42.0) + 60.0).max(wide + 52.0).clamp(280.0, 606.0), 74.0 + 28.0 * rows.len() as f32)
+            }
             Piece::Hint(t) => vec2((breadth(t, 24.0) + 48.0).min(1100.0), 44.0),
             Piece::Turn { player: _, text } => vec2((breadth(text, 20.0) + 100.0).clamp(250.0, 420.0), 72.0),
             Piece::Wind { .. } => vec2(168.0, 72.0),
@@ -553,6 +591,15 @@ impl Piece {
                 for (text, y, h, size, c) in [(name, 4.0, 26.0, 20.0, DIM), (value, 28.0, 34.0, 27.0, INK)] {
                     p.spawn(centered(at(0.0, y, s.x - 6.0, h))).with_children(|p| {
                         let (t, size) = fit(text, s.x - 24.0, size);
+                        label(p, t, size, c);
+                    });
+                }
+            }),
+            Piece::Banner(name, line) => plate(p, all, 26.0, GOLD, true, |p| {
+                let rows = folded(line).into_iter().enumerate().map(|(k, l)| (l, 58.0 + 28.0 * k as f32, 28.0, 22.0, DIM));
+                for (text, y, h, size, c) in std::iter::once((name.clone(), 6.0, 54.0, 42.0, INK)).chain(rows) {
+                    p.spawn(centered(at(0.0, y, s.x - 6.0, h))).with_children(|p| {
+                        let (t, size) = fit(&text, s.x - 40.0, size);
                         label(p, t, size, c);
                     });
                 }
