@@ -46,7 +46,8 @@ for (const [gesture, p] of Object.entries(MANDOS)) VISTAS["mando-" + gesture] = 
     await p.goto(j.http + "/?via=ws");
     await p.waitForFunction(() => document.querySelector("#pildora").textContent.includes("Conectado") && document.querySelector("#cara svg"));
     const mira = async nombre => {
-      await p.waitForTimeout(420);
+      // Con el reloj de la página y sin esperar a las animaciones: lo que se mira es cómo queda.
+      await p.evaluate(async () => { const paso = () => new Promise(f => setTimeout(f, 40)); await paso(); document.getAnimations().forEach(a => { try { a.finish() } catch {} }); await paso() });
       const mal = await p.evaluate(defectos);
       vistas++; malas += mal.length;
       mal.forEach(m => console.log(`  ✗ ${nombre} a ${width}×${height}: ${m}`));
