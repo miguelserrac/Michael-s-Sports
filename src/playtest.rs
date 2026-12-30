@@ -766,6 +766,54 @@ fn moving_between_sports_leaves_nothing_behind() {
     assert!(g.app.world().resource::<Progress>().profiles.is_empty(), "nada acabado, nada apuntado");
 }
 
+/// Solo con el teclado del PC se hace el gesto de cada actividad.
+#[test]
+fn the_keyboard_alone_plays_every_activity() {
+    use bevy::input::{ButtonState, keyboard::{Key, KeyboardInput}};
+    let mut g = Playtest::new().coarse(20.0);
+    for id in ActivityId::ALL {
+        if !wanted(id.spec().slug) {
+            continue;
+        }
+        g.play(id, 0, 1, id.spec().players.0.max(1));
+        let key = |g: &mut Playtest, key_code, down| {
+            let state = if down { ButtonState::Pressed } else { ButtonState::Released };
+            g.app.world_mut().write_message(KeyboardInput { key_code, logical_key: Key::Space, state, text: None, repeat: false, window: Entity::PLACEHOLDER });
+        };
+        let (end, mut k, mut done) = (g.seconds + 120.0, 0, false);
+        let mut cursor = g.app.world().resource::<Messages<Move>>().get_cursor_current();
+        while !done {
+            assert!(g.seconds < end, "{id:?}: el teclado no hace su gesto");
+            let arrow = if k % 2 == 0 { KeyCode::ArrowLeft } else { KeyCode::ArrowRight };
+            k += 1;
+            key(&mut g, KeyCode::Space, true);
+            key(&mut g, arrow, true);
+            for step in 0..16 {
+                if step == 12 {
+                    key(&mut g, KeyCode::Space, false);
+                }
+                // Lo que se pedía antes del fotograma: al lanzar se acaba el turno y ya no se escucha.
+                let asked = g.app.world().resource::<Listening>().0[0];
+                g.step();
+                let world = g.app.world();
+                let c = &world.resource::<crate::motion::Controls>().0[0];
+                let Some(gesture) = asked else { continue };
+                done |= cursor.read(world.resource::<Messages<Move>>()).filter(|m| m.seat == 0).any(|m| match m.act {
+                    Act::Throw(_) => gesture.releases(),
+                    Act::Swing(_) => gesture.strikes() || gesture == crate::motion::Gesture::Hoop,
+                    Act::Stroke(..) => gesture.alternates(),
+                    Act::Hop(_) => true,
+                    _ => false,
+                });
+                // Los volantes y las palancas no dan golpes: giran, con el botón pulsado.
+                done |= !gesture.releases() && !gesture.strikes() && !gesture.alternates() && c.grip && c.lean.x.abs() > 0.5;
+            }
+            key(&mut g, arrow, false);
+        }
+        g.act(UiAction::ExitToMenu);
+    }
+}
+
 /// Deja el juego en marcha, sin ventana, con el servidor de mandos de verdad, para probar
 /// la web con un navegador: `SERVE=60 cargo test serve_phones -- --ignored --nocapture`.
 #[test]
