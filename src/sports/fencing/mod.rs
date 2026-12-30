@@ -136,7 +136,7 @@ pub static SPORT: SportDef = SportDef {
                 },
             ],
             mark: Mark { unit: "rivales", digits: 0, lower: false },
-            solo: [20.0, 45.0, 80.0],
+            solo: [20.0, 40.0, 60.0],
             badges: [
                 Badge { title: "Sesenta de una vez", text: "Tumba a 60 rivales en un asalto.", test: Test::Mark(60.0) },
                 Badge { title: "Tres corazones", text: "Acaba un recorrido con los tres corazones.", test: Test::Stat("full_hearts", 1.0) },
@@ -211,7 +211,7 @@ mod tests {
         assert!(games.iter().any(|g| g.men[0].cuts >= 14), "{:?}", games.iter().map(|g| g.men[0].cuts).max());
         let mut best = (0, 0, false);
         for seed in 0..30 {
-            let mut r = onslaught::Run::new(seed as usize % 3, false, 1.0, 0.0, seed);
+            let mut r = onslaught::Run::new(seed as usize % 3, false, 1.0, if seed % 2 == 0 { 0.0 } else { 0.5 }, seed);
             while r.stage != onslaught::Stage::Over {
                 r.advance(1.0 / 60.0);
                 r.events.clear();

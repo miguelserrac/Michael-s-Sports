@@ -109,6 +109,18 @@ impl Seats {
         }))
     }
 
+    /// Le pone un avatar a un asiento. Dos no pueden llevar el mismo, porque sus partidas irían
+    /// al mismo perfil: si alguien lo tenía puesto, se los cambian. Devuelve quién ha cambiado.
+    pub fn wear(&mut self, i: usize, spec: AvatarSpec) -> Vec<usize> {
+        let mut changed = vec![i];
+        let old = std::mem::replace(&mut self.0[i].spec, spec);
+        if let Some(j) = (0..MAX_PLAYERS).find(|j| *j != i && self.0[*j].spec.id == self.0[i].spec.id) {
+            self.0[j].spec = old;
+            changed.push(j);
+        }
+        changed
+    }
+
     pub fn online(&self) -> usize {
         self.0.iter().filter(|s| s.online()).count()
     }
@@ -464,6 +476,19 @@ mod tests {
     #[test]
     fn seats_start_with_distinct_avatars() {
         let s = seats();
+        let ids: std::collections::HashSet<_> = s.0.iter().map(|x| &x.spec.id).collect();
+        assert_eq!(ids.len(), 8);
+    }
+
+    #[test]
+    fn nobody_shares_an_avatar() {
+        let mut s = seats();
+        let [a, b] = [0, 3].map(|i| s.0[i].spec.clone());
+        assert_eq!(s.wear(0, b.clone()), [0, 3], "se los cambian");
+        assert_eq!((&s.0[0].spec.id, &s.0[3].spec.id), (&b.id, &a.id));
+        // Retocar el que ya se lleva no mueve a nadie.
+        assert_eq!(s.wear(0, AvatarSpec { name: "Otro".into(), ..b }), [0]);
+        assert_eq!(s.wear(1, AvatarSpec { id: "nuevo".into(), ..a }), [1]);
         let ids: std::collections::HashSet<_> = s.0.iter().map(|x| &x.spec.id).collect();
         assert_eq!(ids.len(), 8);
     }
