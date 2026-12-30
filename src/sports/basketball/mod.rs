@@ -4,6 +4,8 @@ mod feel;
 mod physics;
 mod rules;
 mod scene;
+mod street;
+mod streetball;
 mod three_point;
 #[cfg(test)]
 mod trial;
@@ -73,13 +75,13 @@ pub static SPORT: SportDef = SportDef {
             players: (6, 6),
             humans: 4,
             pace: Pace::Together,
-            options: Options::NONE,
+            options: Options { title: "Personas", list: &["Enfrentadas", "En el mismo equipo"], default: 0 },
             gesture: Gesture::Hoop,
             lesson: [
                 Step {
-                    sensors: "Agita hacia abajo para robar o botar; tu jugador se mueve solo.",
-                    touch: "Desliza a un lado para regatear o pasar.",
-                    keys: "Flechas para moverte y pasar.",
+                    sensors: "Tu jugador se mueve solo. A un lado, pasas; hacia abajo, regateas.",
+                    touch: "Tu jugador se mueve solo. Desliza a un lado para pasar y abajo para regatear.",
+                    keys: "Tu jugador se mueve solo. Arrastra a un lado para pasar y abajo para regatear.",
                 },
                 Step {
                     sensors: "Con el balón: pulsa y levanta el móvil para tirar.",
@@ -87,16 +89,16 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Mantén tu tecla y suelta para tirar.",
                 },
                 Step {
-                    sensors: "Sin balón: levanta el móvil para saltar y taponar.",
-                    touch: "Desliza hacia arriba para taponar.",
-                    keys: "Pulsa tu tecla para taponar.",
+                    sensors: "Sin balón: levanta el móvil para taponar; a un lado, robas.",
+                    touch: "Sin balón: desliza hacia arriba para taponar y a un lado para robar.",
+                    keys: "Sin balón: pulsa tu tecla para saltar, o arrastra a un lado para robar.",
                 },
             ],
             mark: Mark { name: "Diferencia", unit: "puntos", digits: 0, lower: false },
             solo: [0.0, 6.0, 15.0],
             badges: [
                 Badge { title: "Paliza de barrio", text: "Gana por 15 puntos.", test: Test::Mark(15.0) },
-                Badge { title: "Candado", text: "Gana dejando al rival en diez o menos.", test: Test::Stat("lockdown", 1.0) },
+                Badge { title: "Candado", text: "Gana dejando al rival en doce o menos.", test: Test::Stat("lockdown", 1.0) },
                 Badge { title: "Tapón con saludo", text: "Pon tres tapones en un partido.", test: Test::Stat("blocks", 3.0) },
                 Badge { title: "Quinientos puntos", text: "Anota 500 puntos en total.", test: Test::Total("points", 500.0) },
                 Badge { title: "Reina de la pista", text: "Gana al equipo de Aldara Triple.", test: Test::Champion },
@@ -116,6 +118,7 @@ pub static SPORT: SportDef = SportDef {
 
 fn plugin(app: &mut App) {
     play::install(app, ActivityId::ThreePoint, three_point::setup, three_point::play);
+    play::install(app, ActivityId::Streetball, streetball::setup, streetball::play);
 }
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
@@ -126,4 +129,21 @@ fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
 /// Maqueta para la foto de la tarjeta.
 fn poster(kit: &mut Kit, id: ActivityId, kids: &mut Vec<Entity>) -> View {
     if id == ActivityId::ThreePoint { scene::poster_threes(kit, kids) } else { scene::poster_street(kit, kids) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::rules::Card;
+
+    #[test]
+    fn contest_badges_can_be_won() {
+        let card = |miss: usize| Card { shots: (0..rules::BALLS).map(|k| k % 25 >= miss).collect() };
+        let [hot, thirty, streak, total, lucky] = DEF.specs[0].badges;
+        assert_eq!((hot.test, thirty.test), (Test::Mark(22.0), Test::Mark(30.0)));
+        // Con un carro entero fallado aún hay sitio para veintidós puntos; sin fallos, treinta.
+        assert!(card(5).points() >= 22 && card(0).points() == 30);
+        assert!(matches!(streak.test, Test::Stat("streak", n) if card(20).streak().1 as f32 >= n));
+        assert!(matches!(total.test, Test::Total("threes", _)) && matches!(lucky.test, Test::Secret("lucky", _)));
+    }
 }

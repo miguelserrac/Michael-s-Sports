@@ -6,6 +6,8 @@ pub mod flight;
 pub mod game;
 pub mod rules;
 pub mod scene;
+#[cfg(test)]
+mod trial;
 
 use bevy::prelude::*;
 

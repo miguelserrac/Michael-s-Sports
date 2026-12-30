@@ -20,7 +20,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::crowd::{Gaze, Mood};
 use crate::play::hud::{Corner, Diamond, Piece as Plate};
 use crate::play::intro::Skip;
-use crate::play::{Actor, Cameras, Court, Match, fx, gauss, rank};
+use crate::play::{Actor, Cameras, Court, Match, fx, gauss, rank, sides};
 use crate::progress::Progress;
 use crate::state::*;
 
@@ -159,30 +159,6 @@ pub struct Stuff<'w, 's> {
     digits: Query<'w, 's, (&'static Digit, &'static mut Mesh3d)>,
 }
 
-/// Reparte a los jugadores: las personas, enfrentadas; contra el campeón, todas juntas.
-fn teams(n: usize, people: &[usize], champion: Option<usize>) -> Vec<usize> {
-    let room = [n.div_ceil(2), n / 2];
-    let mut out = vec![usize::MAX; n];
-    let mut count = [0; 2];
-    let mut put = |i: usize, want: usize, out: &mut Vec<usize>| {
-        let t = if count[want] < room[want] { want } else { 1 - want };
-        count[t] += 1;
-        out[i] = t;
-    };
-    if let Some(c) = champion {
-        put(c, 1, &mut out);
-    }
-    for (k, i) in people.iter().filter(|i| Some(**i) != champion).enumerate() {
-        put(*i, if champion.is_some() { 0 } else { k % 2 }, &mut out);
-    }
-    for i in 0..n {
-        if out[i] == usize::MAX {
-            put(i, 1, &mut out);
-        }
-    }
-    out
-}
-
 /// Quién batea y lanza: si hay personas en el equipo, solo ellas.
 fn lineup(team: usize, teams: &[usize], human: &[bool]) -> Vec<usize> {
     let all: Vec<usize> = (0..teams.len()).filter(|i| teams[*i] == team).collect();
@@ -194,7 +170,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let n = session.players.len();
     let human: Vec<bool> = (0..n).map(|i| !session.automatic(&seats, i)).collect();
     let people: Vec<usize> = (0..n).filter(|i| human[*i]).collect();
-    let teams = teams(n, &people, game.champion);
+    let teams = sides(n, &people, game.champion, false);
     game.teams = Some(teams.clone());
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
@@ -280,6 +256,43 @@ impl Ballpark {
     /// Segundos de jugada.
     fn live(&self) -> f32 {
         if self.step == Step::Live { self.t } else { 0.0 }
+    }
+}
+
+#[cfg(test)]
+impl Ballpark {
+    /// Cómo va el partido, para las pruebas con personas de mentira, y si es momento de batear.
+    pub fn glance(&self) -> (&'static str, bool) {
+        use field::Kind as K;
+        let ideal = self.step == Step::Flight && self.cut.is_none() && self.air > self.pitch.time - LEAD - 0.04 && self.pitch.strike();
+        let name = match self.step {
+            Step::Ready if self.t > 0.45 => "listo-ya",
+            Step::Ready if self.t > 0.2 => "listos",
+            Step::Windup(left) if left < 0.12 => "suelta",
+            Step::Windup(left) if left < 0.36 => "arma",
+            Step::Flight if self.cut.is_some_and(|c| c.at - self.air < 0.055) => "golpe",
+            Step::Flight if self.air > self.pitch.time * 0.5 => "llega",
+            Step::Called if self.t > 0.3 => "cantado",
+            Step::Switch if self.t > 1.4 => "cambio",
+            Step::Over if self.t > 1.5 => "fin",
+            Step::Live => {
+                let Some(x) = &self.play else { return ("", false) };
+                match x.kind {
+                    K::Homer if self.trot && self.t > x.path.gone.unwrap_or(0.0) + 2.2 => "vuelta",
+                    K::Homer if x.path.gone.is_some_and(|g| self.t > g - 0.1) && !self.trot => "jonron",
+                    K::FlyOut if x.pick.is_some_and(|p| self.t > p.t) => "atrapada",
+                    K::GroundOut if x.throws.first().is_some_and(|y| self.t > y.t1) => "eliminado",
+                    K::DoublePlay if x.throws.last().is_some_and(|y| self.t > y.t1) => "doble",
+                    K::GroundOut | K::DoublePlay if x.throws.first().is_some_and(|y| self.t > y.t0 + 0.15) => "tiro",
+                    K::Hit(_) if x.pick.is_some_and(|p| self.t > p.t) => "bueno",
+                    K::Walk if self.t > 1.2 => "bolas",
+                    _ if self.t > 0.5 => "vuela",
+                    _ => "",
+                }
+            }
+            _ => "",
+        };
+        (name, ideal)
     }
 }
 
@@ -1082,23 +1095,6 @@ fn film(p: &mut Ballpark, cams: &mut Cameras, dt: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn people_face_each_other_or_the_champion() {
-        assert_eq!(teams(2, &[0, 1], None), [0, 1]);
-        assert_eq!(teams(2, &[1], None), [1, 0]);
-        assert_eq!(teams(4, &[0, 1], None), [0, 1, 1, 0]);
-        assert_eq!(teams(4, &[0, 1, 2, 3], None), [0, 1, 0, 1]);
-        assert_eq!(teams(4, &[0, 1], Some(3)), [0, 0, 1, 1]);
-        let t = teams(4, &[0, 1, 2], Some(3));
-        assert_eq!((t[0], t[1], t[2], t[3]), (0, 0, 1, 1));
-        for n in 2..=4 {
-            for h in 0..=n {
-                let t = teams(n, &(0..h).collect::<Vec<_>>(), None);
-                assert_eq!(t.iter().filter(|x| **x == 0).count(), n.div_ceil(2));
-            }
-        }
-    }
 
     #[test]
     fn only_people_bat_and_pitch_if_there_are_any() {

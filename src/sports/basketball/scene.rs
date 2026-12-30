@@ -397,6 +397,13 @@ pub fn halo(kit: &mut Kit, avatar: Entity, i: usize) {
     kit.commands.entity(avatar).add_child(e);
 }
 
+/// Sombra del balón: un disco de radio 1 pegado al suelo.
+pub fn shade(kit: &mut Kit) -> Entity {
+    let m = kit.material("sombra de balón", Color::srgba(0.05, 0.08, 0.12, 0.40), |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, depth_bias: 40.0, ..default() });
+    let mesh = kit.cached("sombra de balón", || { let mut g = Geo::new(); g.disc(Vec3::ZERO, 1.0, Color::WHITE); g });
+    kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), Transform::from_scale(Vec3::splat(0.1)), NotShadowCaster)).id()
+}
+
 // ---------------------------------------------------------------- Fotos de las tarjetas
 
 /// Escena de tarjeta: la canasta a la izquierda y la playa detrás.
@@ -470,9 +477,9 @@ pub fn poster_threes(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
 pub fn poster_street(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     shore(kit, kids);
     let rim = Vec3::new(-1.75, 3.05, -0.9);
-    let at = Transform::from_xyz(-0.85, 1.30, -0.30).with_rotation(Quat::from_rotation_y(-1.25));
+    let at = Transform::from_xyz(-1.00, 1.62, -0.45).with_rotation(Quat::from_rotation_y(-1.15));
     let flyer = caught(kit, 1, at, Anim::Idle, Action::JumpShot, 0.50);
-    let ball = rim + Vec3::new(0.30, 0.30, 0.20);
+    let ball = rim + Vec3::new(0.24, 0.32, 0.16);
     let hand = at.compute_affine().inverse().transform_point3(ball + Vec3::new(0.10, 0.13, 0.04));
     kit.commands.queue(move |world: &mut World| {
         if let Some(mut a) = world.get_mut::<crate::avatar::AvatarAnim>(flyer) {

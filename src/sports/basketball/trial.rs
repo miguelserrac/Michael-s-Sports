@@ -5,72 +5,12 @@
 //!
 //! Para en cuanto tiene las tomas pedidas o a los dos minutos de reloj.
 
-use std::collections::BTreeMap;
-use std::time::Duration;
-
-use bevy::prelude::*;
-use bevy::time::TimeUpdateStrategy;
-
+use super::streetball::Scrap;
 use super::three_point::{Contest, Glance};
 use crate::catalog::ActivityId;
 use crate::motion::{Act, Move, Swing};
 use crate::play::{Match, Phase, gauss};
-use crate::shots::Studio;
-use crate::state::*;
-use crate::ui::UiAction;
-
-/// Tomas pedidas y hechas.
-struct Album {
-    wanted: Vec<String>,
-    taken: BTreeMap<String, u32>,
-    clock: std::time::Instant,
-    done: usize,
-}
-
-impl Album {
-    fn new() -> Self {
-        Self { wanted: std::env::var("ONLY").unwrap_or_default().split(',').map(String::from).collect(), taken: default(), clock: std::time::Instant::now(), done: 0 }
-    }
-
-    fn open(&self) -> bool {
-        self.done < self.wanted.len() && self.clock.elapsed().as_secs() < 130
-    }
-
-    /// Hace la foto si es de las pedidas: la primera vez que pasa es `nombre-1`.
-    fn offer(&mut self, s: &mut Studio, name: &str) {
-        let n = self.taken.entry(name.into()).or_default();
-        *n += 1;
-        let name = format!("{name}-{n}");
-        if self.wanted.contains(&name) {
-            self.done += 1;
-            s.snap(&name);
-        }
-    }
-}
-
-fn number(name: &str) -> Option<usize> {
-    std::env::var(name).ok().and_then(|v| v.parse().ok())
-}
-
-/// Una partida con las primeras `people` sillas ocupadas.
-fn open(id: ActivityId, players: usize, people: usize) -> Studio {
-    let mut s = Studio::new();
-    s.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)));
-    {
-        let world = s.app.world_mut();
-        let mut seats = world.resource_mut::<Seats>();
-        (0..8).for_each(|i| seats.0[i].keyboard = i < people);
-        let mut lobby = world.resource_mut::<Lobby>();
-        lobby.choose(id);
-        lobby.players = players;
-        lobby.option = number("OPTION").unwrap_or(0);
-        lobby.daytime = Daytime::ALL[number("TIME").unwrap_or(0) % 3];
-    }
-    s.act(UiAction::Start);
-    (0..60).for_each(|_| s.run(0.05));
-    s.act(UiAction::Begin);
-    s
-}
+use crate::sports::trial::{Album, number, open};
 
 #[test]
 #[ignore]
@@ -103,5 +43,32 @@ fn people_shoot_threes() {
         if changed && now != Glance::Other {
             album.offer(&mut s, now.name());
         }
+    }
+}
+
+/// `SHOTS=/tmp/fotos PEOPLE=2 ONLY=mate-1,pase-3,fin-1 cargo test people_play_street -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn people_play_street() {
+    let people = number("PEOPLE").unwrap_or(1).clamp(1, 4);
+    let mut s = open(ActivityId::Streetball, 6, people);
+    let mut album = Album::new();
+    let mut last = "";
+    while album.open() {
+        s.run(0.05);
+        let world = s.app.world_mut();
+        if world.resource::<Match>().phase == Phase::Results {
+            break;
+        }
+        let Some(c) = world.get_resource::<Scrap>() else { continue };
+        let now = c.glance();
+        let ready: Vec<usize> = (0..people).filter(|i| c.s.may_shoot(*i) && c.s.cover(*i) < 0.4 && c.s.keep > 0.6).collect();
+        for seat in ready {
+            world.write_message(Move { seat, act: Act::Throw(Swing { lift: 0.7, ..Swing::new(0.75 + gauss(0.0, 0.08)) }) });
+        }
+        if now != last && !now.is_empty() {
+            album.offer(&mut s, now);
+        }
+        last = now;
     }
 }

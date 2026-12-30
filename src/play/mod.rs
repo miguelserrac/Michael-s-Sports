@@ -161,6 +161,30 @@ pub fn ranking(reports: &[Report]) -> Vec<usize> {
     v
 }
 
+/// Reparte `n` jugadores en dos equipos: las personas, enfrentadas; todas en el mismo si van
+/// `together` o si enfrente está el campeón.
+pub fn sides(n: usize, people: &[usize], champion: Option<usize>, together: bool) -> Vec<usize> {
+    let room = [n.div_ceil(2), n / 2];
+    let (mut out, mut count) = (vec![usize::MAX; n], [0; 2]);
+    let mut put = |i: usize, want: usize, out: &mut Vec<usize>| {
+        let t = if count[want] < room[want] { want } else { 1 - want };
+        count[t] += 1;
+        out[i] = t;
+    };
+    if let Some(c) = champion {
+        put(c, 1, &mut out);
+    }
+    for (k, i) in people.iter().filter(|i| Some(**i) != champion).enumerate() {
+        put(*i, if champion.is_some() || together { 0 } else { k % 2 }, &mut out);
+    }
+    for i in 0..n {
+        if out[i] == usize::MAX {
+            put(i, 1, &mut out);
+        }
+    }
+    out
+}
+
 /// Número aleatorio con distribución normal aproximada.
 pub fn gauss(mean: f32, sd: f32) -> f32 {
     let s: f32 = (0..6).map(|_| rand::random::<f32>()).sum::<f32>() - 3.0;
@@ -404,6 +428,24 @@ mod tests {
             w.resource_mut::<PhoneViews>().0[0] = pad();
             w.run_system_once(rest_pads).unwrap();
             assert_eq!(awake(&w), on, "{phase:?}");
+        }
+    }
+
+    #[test]
+    fn people_face_each_other_or_the_champion() {
+        assert_eq!(sides(2, &[0, 1], None, false), [0, 1]);
+        assert_eq!(sides(2, &[1], None, false), [1, 0]);
+        assert_eq!(sides(4, &[0, 1], None, false), [0, 1, 1, 0]);
+        assert_eq!(sides(4, &[0, 1, 2, 3], None, false), [0, 1, 0, 1]);
+        assert_eq!(sides(4, &[0, 1], Some(3), false), [0, 0, 1, 1]);
+        let t = sides(4, &[0, 1, 2], Some(3), false);
+        assert_eq!((t[0], t[1], t[2], t[3]), (0, 0, 1, 1));
+        assert_eq!(sides(6, &[0, 1], None, true), [0, 0, 0, 1, 1, 1]);
+        for n in 2..=6 {
+            for h in 0..=n {
+                let t = sides(n, &(0..h).collect::<Vec<_>>(), None, false);
+                assert_eq!(t.iter().filter(|x| **x == 0).count(), n.div_ceil(2));
+            }
         }
     }
 }
