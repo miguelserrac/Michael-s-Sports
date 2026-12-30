@@ -116,6 +116,10 @@ fn chop(q: vec2<f32>, depth: f32) -> f32 {
 @vertex
 fn vertex(v: Vertex) -> VertexOutput {
     var out: VertexOutput;
+#ifdef SHADE
+    // Fuera de la imagen. Las sombras se dibujan con otro sombreador, el de Bevy.
+    out.position = vec4(2.0, 2.0, 2.0, 1.0);
+#else
     let mesh_world = mesh_functions::get_world_from_local(v.instance_index);
     var local = v.position;
 #ifdef SKINNED
@@ -178,6 +182,7 @@ fn vertex(v: Vertex) -> VertexOutput {
 #endif
 #ifdef VISIBILITY_RANGE_DITHER
     out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(v.instance_index, mesh_world[3]);
+#endif
 #endif
     return out;
 }
@@ -337,6 +342,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     visibility_range_dither(in.position, in.visibility_range_dither);
 #endif
     var out: FragmentOutput;
+#ifdef SHADE
+    return out;
+#else
     var pbr = pbr_input_from_standard_material(in, is_front);
     let p = in.world_position.xyz;
     let t = globals.time;
@@ -670,5 +678,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 #endif
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
+#endif
 #endif
 }

@@ -5,7 +5,7 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
-use bevy::camera::visibility::{NoAutoAabb, RenderLayers, VisibilityRange};
+use bevy::camera::visibility::{NoAutoAabb, VisibilityRange};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
@@ -300,7 +300,7 @@ pub(super) struct Lightened {
 }
 
 /// Lo que se acaba de poner en escena o ha cambiado de malla (un marcador, alguien que se levanta).
-type Fresh<'w, 's> = Query<'w, 's, (Entity, &'static Mesh3d, &'static MeshMaterial3d<Surface>, &'static GlobalTransform, Has<NotShadowCaster>, Option<&'static Lightened>, Option<(&'static SkinnedMesh, &'static Aabb)>), (Changed<Mesh3d>, Or<(Without<VisibilityRange>, With<Lightened>)>, Without<RenderLayers>)>;
+type Fresh<'w, 's> = Query<'w, 's, (Entity, &'static Mesh3d, &'static MeshMaterial3d<Surface>, &'static GlobalTransform, Has<NotShadowCaster>, Option<&'static Lightened>, Option<(&'static SkinnedMesh, &'static Aabb)>), (Changed<Mesh3d>, Or<(Without<VisibilityRange>, With<Lightened>)>)>;
 
 /// Lo mismo con las escenas de cada partida (público, jardineras, gradas…) según aparecen. Los
 /// jugadores se ven siempre enteros, que a ellos se los mira: solo se aligera su sombra.
@@ -342,7 +342,7 @@ pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, mut meshes: ResMu
             kids = dress(&mut commands, &mats, e, *at, &light.far, 1e5, bare);
         }
         if let Some(m) = light.gloom.as_ref().filter(|_| !bare) {
-            let mut c = commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(mats.toy.clone()), Transform::IDENTITY, *at, RenderLayers::layer(crate::sky::SHADE), ChildOf(e)));
+            let mut c = commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(mats.shade.clone()), Transform::IDENTITY, *at, ChildOf(e)));
             if let Some(f) = light.far.first() { c.insert(range(0.0, f.0)); }
             if let Some((bones, size)) = skin { c.insert((bones.clone(), *size, NoAutoAabb)); }
             kids.push(c.id());

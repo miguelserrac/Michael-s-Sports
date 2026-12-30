@@ -21,7 +21,6 @@
 
 use std::f32::consts::{PI, TAU};
 
-use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
@@ -374,7 +373,7 @@ fn crew(kit: &mut Kit, at: Transform, spots: &[Transform], points: Option<f32>) 
             kit.adopt(e, &[legs, body]);
             kit.adopt(body, &arms);
             let gloom = part(kit, "espectador: sombra", 0, &shade, Transform::IDENTITY);
-            kit.commands.entity(gloom).insert(RenderLayers::layer(crate::sky::SHADE));
+            kit.commands.entity(gloom).insert(MeshMaterial3d(kit.mats.shade.clone()));
             kit.adopt(body, &[gloom]);
             // El banderín va en la mano derecha; la pancarta, por encima de la cabeza.
             kit.adopt(if prop == Prop::Flag { arms[1] } else { body }, &[held]);

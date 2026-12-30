@@ -42,6 +42,9 @@ pub enum Kind {
     Sky,
     /// Como los objetos, pero recorta los huecos de `Tex::Net`.
     Net,
+    /// Solo da sombra: en la imagen no pinta nada. Para que algo con mucho detalle, y
+    /// `NotShadowCaster`, proyecte la de una malla sencilla.
+    Shade,
 }
 
 impl Kind {
@@ -55,6 +58,7 @@ impl Kind {
             Kind::Lava => &["MOLTEN"],
             Kind::Sky => &["SKY"],
             Kind::Net => &["PROP", "NETTING"],
+            Kind::Shade => &["SHADE"],
         }
     }
 }
