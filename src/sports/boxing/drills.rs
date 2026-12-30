@@ -115,7 +115,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
 /// Por encima del hombro, como en el combate. Con manoplas, más de lado: si no, la cabeza tapa una.
 fn behind(d: Drill) -> (Vec3, Vec3, f32) {
     if d == Drill::Mitts {
-        return (Vec3::new(2.15, FLOOR + 2.2, 2.2), Vec3::new(0.05, FLOOR + 1.26, 0.05), 0.66);
+        return (Vec3::new(2.15, FLOOR + 2.2, 2.2), Vec3::new(0.05, FLOOR + 1.40, 0.05), 0.68);
     }
     (Vec3::new(1.05, FLOOR + 1.98, 2.85), Vec3::new(0.08, FLOOR + 1.24, -0.45), 0.66)
 }

@@ -143,7 +143,7 @@ pub fn pop_beside(kit: &mut Kit, e: Entity, view: Option<usize>, at: Vec3, text:
 /// Texto enorme en el centro que rebota y desaparece.
 pub fn shout(commands: &mut Commands, text: &str, color: Color, seconds: f32) {
     let e = canvas(commands, 20, |p| {
-        p.spawn((centered(at(0.0, 190.0, 1280.0, 200.0)), Spring::from(0.35)))
+        p.spawn((centered(at(0.0, 136.0, 1280.0, 200.0)), Spring::from(0.35)))
             .with_children(|p| stroked(p, text, Stroke::hero(if text.chars().count() > 12 { 76.0 } else { 128.0 }, color)));
     });
     commands.entity(e).insert((Ttl(seconds), Shout, SceneRoot));
@@ -155,7 +155,7 @@ struct Shout;
 
 /// En una repetición sube: en medio va justo lo que se repite.
 fn lift(replay: Res<super::replay::Replay>, mut q: Query<&mut Node, With<Shout>>) {
-    let top = if replay.active() { percent(-20.0) } else { px(0.0) };
+    let top = if replay.active() { percent(-9.0) } else { px(0.0) };
     q.iter_mut().filter(|n| n.top != top && (replay.active() || n.top != Val::Auto)).for_each(|mut n| n.top = top);
 }
 

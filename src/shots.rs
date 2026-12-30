@@ -630,9 +630,15 @@ fn menus(s: &mut Studio) {
         s.act(UiAction::Goto(Screen::Setup));
         // Como lo manda la ventana: lo pulsado a mano se borra al empezar el fotograma.
         let window = s.app.world_mut().query_filtered::<Entity, With<Window>>().single(s.app.world()).unwrap();
-        s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Pressed, text: None, repeat: false, window });
+        let press = |s: &mut Studio| { s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Pressed, text: None, repeat: false, window }); };
+        press(s);
         s.run(2.0);
         s.snap("menu-f3");
+        // Y se quita, que tapa el marcador de las siguientes.
+        s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Released, text: None, repeat: false, window });
+        s.run(0.1);
+        press(s);
+        s.run(0.1);
     }
     // Una pantalla que sale y otra que entra, en tres instantes.
     for k in 0..3 {
