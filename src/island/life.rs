@@ -7,11 +7,13 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::relief::BAY;
+use super::sights::When;
 use super::{build, swell};
 use crate::decor::{self, dice};
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::sky::Mood;
+use crate::state::Daytime;
 use crate::textures::Tex;
 
 /// Flota en la bahía: sube, baja y se inclina con las olas. `base` son coordenadas de la isla.
@@ -39,7 +41,42 @@ pub(super) struct Circles {
 struct Beam;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Update, (float, circle, sweep));
+    app.add_systems(Update, (float, circle, sweep, drizzle, leap, hours));
+}
+
+/// Solo sale a su hora.
+#[derive(Component)]
+pub(super) struct Shown(pub When);
+
+fn hours(mood: Res<Mood>, mut q: Query<(&Shown, &mut Visibility)>) {
+    let t = match mood.now.night {
+        n if n > 0.6 => Daytime::Night,
+        n if n > 0.12 => Daytime::Sunset,
+        _ => Daytime::Day,
+    };
+    for (s, mut v) in &mut q {
+        v.set_if_neq(if s.0.at(t) { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// Salta fuera del agua en arco, se zambulle y vuelve a empezar.
+#[derive(Component)]
+pub(super) struct Leap {
+    pub from: Vec3,
+    /// Lo que avanza en cada vuelta: a la mitad está fuera del agua.
+    pub run: Vec3,
+    pub height: f32,
+    pub seconds: f32,
+    pub phase: f32,
+}
+
+fn leap(time: Res<Time>, mut q: Query<(&Leap, &mut Transform)>) {
+    for (l, mut at) in &mut q {
+        let k = (time.elapsed_secs_wrapped() / l.seconds + l.phase).fract();
+        let arc = |k: f32| l.from + l.run * k + Vec3::Y * (l.height * (1.0 - (k * 4.0 - 2.0).powi(2)) - 0.4).max(-3.5);
+        at.translation = arc(k);
+        at.look_to(arc(k + 0.01) - arc(k), Vec3::Y);
+    }
 }
 
 fn float(time: Res<Time>, mut q: Query<(&Afloat, &mut Transform, &InheritedVisibility)>) {
@@ -72,6 +109,39 @@ fn sweep(time: Res<Time>, mood: Res<Mood>, mut q: Query<(&mut Transform, &mut Vi
     }
 }
 
+/// Nubecilla de agua pulverizada que crece, sube y se deshace una y otra vez.
+#[derive(Component)]
+pub(super) struct Puff {
+    pub from: Vec3,
+    pub to: Vec3,
+    pub size: f32,
+    pub seconds: f32,
+    pub phase: f32,
+}
+
+fn drizzle(time: Res<Time>, mut q: Query<(&Puff, &mut Transform)>) {
+    for (p, mut at) in &mut q {
+        let k = (time.elapsed_secs_wrapped() / p.seconds + p.phase).fract();
+        at.translation = p.from.lerp(p.to, k);
+        at.scale = Vec3::splat(p.size * (k * PI).sin().max(0.01) * (0.6 + 0.8 * k));
+    }
+}
+
+/// Columna de vapor, humo o espuma: `n` nubecillas de `size` que van de `from` a `to`.
+pub(super) fn plume(kit: &mut Kit, n: usize, from: Vec3, to: Vec3, wide: f32, size: f32, seconds: f32, c: Color) -> Vec<Entity> {
+    let mesh = kit.cached("vapor", || {
+        let mut g = Geo::new();
+        g.surface(14, 9, true, |u, v| sphere_dir(u, v) * (1.0 + 0.12 * (u * TAU * 3.0).sin() * (v * PI).sin()), |_, _| Color::WHITE);
+        g
+    });
+    let m = kit.material("vapor", c, |c| StandardMaterial { base_color: c, alpha_mode: AlphaMode::Blend, perceptual_roughness: 1.0, reflectance: 0.0, diffuse_transmission: 0.6, ..default() });
+    (0..n).map(|k| {
+        let off = |s: usize| Vec3::new(dice(k * 3 + s) - 0.5, 0.3 * (dice(k * 3 + s + 1) - 0.5), dice(k * 3 + s + 2) - 0.5) * 2.0 * wide;
+        let p = Puff { from: from + off(5), to: to + off(90) * 1.4, size: size * (0.7 + 0.6 * dice(k + 7)), seconds: seconds * (0.8 + 0.4 * dice(k + 17)), phase: k as f32 / n as f32 };
+        kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(m.clone()), Transform::from_scale(Vec3::splat(0.01)), NotShadowCaster, p)).id()
+    }).collect()
+}
+
 /// Los dos haces del faro, con la linterna en `at`.
 pub(super) fn beam(kit: &mut Kit, kids: &mut Vec<Entity>, at: Vec3) {
     let light = decor::light_material(kit);
@@ -92,6 +162,9 @@ pub(super) fn beam(kit: &mut Kit, kids: &mut Vec<Entity>, at: Vec3) {
 }
 
 pub(super) fn spawn(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    // Agua pulverizada donde rompe la cascada.
+    let foot = super::scene::fall_foot();
+    kids.extend(plume(kit, 14, foot, foot + Vec3::Y * 9.0, 5.5, 3.6, 5.0, Color::srgba(0.95, 0.99, 1.0, 0.20)));
     // Gaviotas en tres bandadas: la bahía, el faro y el embarcadero.
     let toy = kit.mats.toy.clone();
     let gull = kit.cached("gaviota de la isla", gull);
