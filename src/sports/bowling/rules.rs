@@ -72,6 +72,36 @@ impl Sheet {
         self.starts().len() == 10
     }
 
+    /// Lo que se escribe en cada entrada: «X», «7 /», «9 –».
+    pub fn cells(&self) -> Vec<String> {
+        let mark = |v: u8| if v == 0 { "–".to_string() } else { v.to_string() };
+        let starts = self.starts();
+        starts.iter().enumerate().map(|(i, &k)| {
+            let here = &self.0[k..starts.get(i + 1).copied().unwrap_or(self.0.len())];
+            // En la décima puede haber tres bolas, y tras un pleno se cuenta de nuevo.
+            let mut up = 10;
+            here.iter().map(|&v| {
+                let text = if v == up && up == 10 { "X".into() } else if v == up { "/".into() } else { mark(v) };
+                up = if v == up || up < 10 { 10 } else { up - v };
+                text
+            }).collect::<Vec<_>>().join(" ")
+        }).collect()
+    }
+
+    /// Plenos y semiplenos de toda la hoja.
+    pub fn marks(&self) -> (usize, usize) {
+        let cells = self.cells();
+        let count = |c: char| cells.iter().flat_map(|s| s.chars()).filter(|x| *x == c).count();
+        (count('X'), count('/'))
+    }
+
+    /// «168 puntos, 3 plenos y 4 semiplenos».
+    pub fn summary(&self) -> String {
+        let some = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+        let (x, s) = self.marks();
+        format!("{} puntos, {} y {}", self.score(), some(x, "pleno", "plenos"), some(s, "semipleno", "semiplenos"))
+    }
+
     pub fn roll(&mut self, pins: u8) {
         debug_assert!(!self.done());
         self.0.push(pins.min(self.next().1));
@@ -123,5 +153,21 @@ mod tests {
         open.roll(3);
         open.roll(4);
         assert!(open.done(), "sin pleno ni semipleno no hay tercera bola");
+    }
+
+    #[test]
+    fn the_sheet_is_written_like_on_paper() {
+        let of = |v: &[u8]| { let mut s = Sheet::default(); v.iter().for_each(|p| s.roll(*p)); s };
+        assert_eq!(of(&[10, 7, 3, 9, 0, 0, 0, 4]).cells(), ["X", "7 /", "9 –", "– –", "4"]);
+        let mut last = [[3, 4]; 9].concat();
+        last.extend([10, 10, 10]);
+        assert_eq!(of(&last).cells()[9], "X X X");
+        last.truncate(18);
+        last.extend([6, 4, 10]);
+        assert_eq!(of(&last).cells()[9], "6 / X");
+        last.truncate(18);
+        last.extend([10, 2, 8]);
+        assert_eq!(of(&last).cells()[9], "X 2 /");
+        assert_eq!(of(&last).summary(), "83 puntos, 1 pleno y 1 semipleno");
     }
 }

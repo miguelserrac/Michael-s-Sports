@@ -55,3 +55,23 @@ pub fn finish(half: f32, front: f32) -> Vec<Solid> {
     }
     s
 }
+
+/// Media anchura de la pista de los cien bolos.
+pub const WIDE: f32 = 1.85;
+
+/// Cien bolos, más juntos que los de siempre para que caigan en cascada: trece filas en
+/// triángulo y una última de nueve.
+pub fn hundred() -> Vec<Vec2> {
+    let row = |r: usize, n: usize| (0..n).map(move |i| Vec2::new((i as f32 - (n - 1) as f32 / 2.0) * TIGHT.0, -LANE - r as f32 * TIGHT.1));
+    (0..13).flat_map(|r| row(r, r + 1)).chain(row(13, 9)).collect()
+}
+
+const TIGHT: (f32, f32) = (0.255, 0.221);
+
+/// Metros del primer bolo al fondo de los cien.
+pub const DEEP: f32 = 13.0 * TIGHT.1;
+
+/// La pista de los cien, entera.
+pub fn hundred_solids() -> Vec<Solid> {
+    solids(WIDE, Kind::Lane, -1.0..LANE + DEEP)
+}

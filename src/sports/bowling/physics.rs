@@ -19,6 +19,8 @@ const ROUNDS: usize = 6;
 /// Bola: radio y peso.
 pub const BALL: f32 = 0.108;
 const BALL_MASS: f32 = 6.4;
+/// La de los cien bolos: más gorda y mucho más pesada.
+pub const BIG: (f32, f32) = (0.17, 24.0);
 /// Bolo: altura, centro de gravedad, peso y radios de giro al cuadrado (de pie y volcando),
 /// calculados con su perfil.
 pub const PIN_H: f32 = 0.385;
@@ -74,7 +76,7 @@ pub struct Solid {
 pub enum Kind {
     /// Pista encerada: aceite al principio, seca al final.
     Lane,
-    /// Pista seca entera, para que el efecto muerda desde el principio.
+    /// Pista a medio encerar: el efecto trabaja todo el camino y la bola dibuja una curva.
     Dry,
     Gutter,
     /// Paredes que guardan los bolos.
@@ -88,9 +90,11 @@ pub enum Kind {
 impl Kind {
     fn grip(self) -> f32 {
         match self {
-            Kind::Lane | Kind::Dry => 0.20,
+            Kind::Lane => 0.20,
+            Kind::Dry => 0.075,
             Kind::Gutter => 0.12,
-            Kind::Wall | Kind::Bumper => 0.12,
+            Kind::Wall => 0.12,
+            Kind::Bumper => 0.05,
             Kind::Pit => 0.7,
         }
     }
@@ -100,7 +104,7 @@ impl Kind {
             Kind::Lane | Kind::Dry => 0.28,
             Kind::Gutter => 0.15,
             Kind::Wall => 0.45,
-            Kind::Bumper => 0.55,
+            Kind::Bumper => 0.80,
             Kind::Pit => 0.02,
         }
     }
@@ -206,6 +210,8 @@ pub struct Body {
     /// Velocidad angular, en los ejes del mundo.
     pub spin: Vec3,
     pin: bool,
+    /// Radio y peso de una bola.
+    size: (f32, f32),
     /// Quieto: no cuesta nada hasta que algo lo toca.
     pub asleep: bool,
     calm: f32,
@@ -214,16 +220,16 @@ pub struct Body {
 }
 
 impl Body {
-    fn ball(pos: Vec3) -> Self {
-        Self { pos, rot: Quat::IDENTITY, vel: Vec3::ZERO, spin: Vec3::ZERO, pin: false, asleep: false, calm: 0.0, spot: Vec2::ZERO }
+    fn ball(pos: Vec3, size: (f32, f32)) -> Self {
+        Self { size, pos, rot: Quat::IDENTITY, vel: Vec3::ZERO, spin: Vec3::ZERO, pin: false, asleep: false, calm: 0.0, spot: Vec2::ZERO }
     }
 
     fn pin(at: Vec3) -> Self {
-        Self { pin: true, asleep: true, spot: Vec2::new(at.x, at.z), ..Self::ball(at + Vec3::Y * PIN_CENTER) }
+        Self { pin: true, asleep: true, spot: Vec2::new(at.x, at.z), ..Self::ball(at + Vec3::Y * PIN_CENTER, (0.0, 0.0)) }
     }
 
     fn mass(&self) -> f32 {
-        if self.pin { PIN_MASS } else { BALL_MASS }
+        if self.pin { PIN_MASS } else { self.size.1 }
     }
 
     pub fn up(&self) -> Vec3 {
@@ -246,7 +252,7 @@ impl Body {
             let (ax, tr) = (1.0 / (PIN_MASS * PIN_K.0), 1.0 / (PIN_MASS * PIN_K.1));
             l * tr + up * (up.dot(l) * (ax - tr))
         } else {
-            l * (2.5 / (BALL_MASS * BALL * BALL))
+            l * (2.5 / (self.size.1 * self.size.0 * self.size.0))
         }
     }
 
@@ -258,6 +264,11 @@ impl Body {
     /// Resistencia a un impulso en la dirección `n`.
     fn give(&self, r: Vec3, n: Vec3) -> f32 {
         1.0 / self.mass() + self.yields(r.cross(n)).cross(r).dot(n)
+    }
+
+    /// Ya lo han retirado.
+    pub fn gone(&self) -> bool {
+        self.pos.y < -50.0
     }
 
     /// De pie en su sitio, aunque se haya desplazado un poco.
@@ -330,6 +341,12 @@ pub struct World {
     pub deck: f32,
     /// Metros de aceite desde la línea de falta.
     pub oil: f32,
+    /// Cuánto gira la bola con todo el efecto; 1 en una pista de siempre.
+    pub twist: f32,
+    /// Cuesta abajo suave (en m/s²): ninguna bola se queda parada a medio camino.
+    pub tilt: f32,
+    /// Radio y peso de la bola.
+    pub size: (f32, f32),
     pub t: f32,
     left: f32,
     pub knocks: Vec<Knock>,
@@ -339,7 +356,7 @@ pub struct World {
 impl World {
     pub fn new(solids: Vec<Solid>) -> Self {
         let boxes = solids.iter().map(|s| (s.at, if s.motion == Motion::Still { s.reach() } else { f32::MAX })).collect();
-        Self { solids, boxes, ball: None, pins: vec![], deck: 0.0, oil: 11.0, t: 0.0, left: 0.0, knocks: vec![], touches: vec![] }
+        Self { solids, boxes, ball: None, pins: vec![], deck: 0.0, oil: 11.0, twist: 1.0, tilt: 0.0, size: (BALL, BALL_MASS), t: 0.0, left: 0.0, knocks: vec![], touches: vec![] }
     }
 
     /// Planta un bolo en cada sitio.
@@ -347,17 +364,28 @@ impl World {
         self.pins = spots.iter().map(|p| Body::pin(Vec3::new(p.x, self.deck, p.y))).collect();
     }
 
+    /// Vuelve a plantar cada bolo donde se dice, o lo retira. Conserva los sitios de origen.
+    pub fn replant(&mut self, at: &[Option<Vec2>]) {
+        let deck = self.deck;
+        for (p, to) in self.pins.iter_mut().zip(at) {
+            let spot = p.spot;
+            let y = if to.is_some() { deck } else { -100.0 };
+            let q = to.unwrap_or(spot);
+            *p = Body { spot, ..Body::pin(Vec3::new(q.x, y, q.y)) };
+        }
+    }
+
     pub fn launch(&mut self, l: Launch) {
-        self.launch_from(l, Vec3::new(l.x, BALL, -0.05));
+        self.launch_from(l, Vec3::new(l.x, self.size.0, -0.05));
     }
 
     pub fn launch_from(&mut self, l: Launch, at: Vec3) {
         let way = Vec3::new(l.angle.sin(), 0.0, -l.angle.cos());
         let right = Vec3::new(-way.z, 0.0, way.x);
-        let mut b = Body::ball(at);
+        let mut b = Body::ball(at, self.size);
         b.vel = way * l.speed;
         // Sale medio rodando, con el giro lateral de la muñeca alrededor de su rumbo.
-        b.spin = right * (-0.45 * l.speed / BALL) + way * (l.spin * HOOK);
+        b.spin = right * (-0.45 * l.speed / self.size.0) + way * (l.spin * HOOK * self.twist);
         self.ball = Some(b);
     }
 
@@ -372,7 +400,7 @@ impl World {
 
     /// Ya no va a caer ninguno más: todos quietos, o tumbados y lejos de los que siguen en pie.
     pub fn settled(&self) -> bool {
-        self.pins.iter().all(|p| p.asleep || p.foot().y < self.deck - 0.06 || p.up().y < 0.75 && p.vel.length() < 0.9 && p.spin.length() < 9.0)
+        self.pins.iter().all(|p| p.asleep || p.foot().y < self.deck - 0.06 || p.up().y < 0.75 && p.vel.length() < 0.9 && p.spin.length() < 9.0 || p.up().y > 0.99 && p.vel.length() < 0.1 && p.spin.length() < 0.5)
     }
 
     /// Avanza en pasos fijos; lo que sobra, para la próxima.
@@ -389,6 +417,9 @@ impl World {
         self.t += h;
         for b in self.ball.iter_mut().chain(self.pins.iter_mut()).filter(|b| !b.asleep) {
             b.vel.y -= GRAVITY * h;
+        }
+        if let Some(b) = &mut self.ball {
+            b.vel.z -= self.tilt * h;
         }
         self.find();
         self.solve();
@@ -407,13 +438,13 @@ impl World {
         if let Some(ball) = &self.ball {
             for (k, p) in self.pins.iter().enumerate() {
                 let gap = p.pos - ball.pos;
-                if gap.length_squared() > 0.13 {
+                if gap.length_squared() > (ball.size.0 + 0.25).powi(2) {
                     continue;
                 }
                 let deep = |back: f32| {
                     let (c, foot, rot) = (ball.pos - ball.vel * back, p.foot() - p.vel * back, p.rot);
                     let (n, d) = pin_gap(rot.inverse() * (c - foot));
-                    (rot * n, BALL - d)
+                    (rot * n, ball.size.0 - d)
                 };
                 let (mut n, depth) = deep(0.0);
                 if depth <= 0.0 {
@@ -425,7 +456,7 @@ impl World {
                 if u > 0.5 {
                     n = deep((depth / u).min(STEP)).0;
                 }
-                let ra = -n * BALL;
+                let ra = -n * ball.size.0;
                 self.knocks.extend((u > 0.35 && self.knocks.len() < 64).then_some(Knock { hit: Hit::BallPin, at: ball.pos + ra, speed: u }));
                 touches.push(Touch::new(0, Some(k + 1), ra, ball.pos + ra - p.pos, n, depth));
                 if p.asleep {
@@ -471,15 +502,15 @@ impl World {
             let mut on: Vec<(usize, Vec3, f32)> = vec![];
             for (k, s) in self.solids.iter().enumerate() {
                 let (c, r) = self.boxes[k];
-                if r != f32::MAX && c.distance_squared(ball.pos) > (r + BALL).powi(2) {
+                if r != f32::MAX && c.distance_squared(ball.pos) > (r + ball.size.0).powi(2) {
                     continue;
                 }
                 let (at, rot) = s.place(t);
                 let (p, n, d) = s.nearest(at, rot, ball.pos);
-                if d >= BALL {
+                if d >= ball.size.0 {
                     continue;
                 }
-                let mut c = Touch::new(0, None, p - ball.pos, Vec3::ZERO, n, BALL - d);
+                let mut c = Touch::new(0, None, p - ball.pos, Vec3::ZERO, n, ball.size.0 - d);
                 (c.grip, c.target) = (self.hold(s.kind, ball.pos.z), s.kind.bounce());
                 c.drift = s.velocity(t, p);
                 on.push((k, p, d));
@@ -621,7 +652,9 @@ impl World {
             if b.pin {
                 // Un bolo tumbado rueda poco: la madera y su forma lo paran.
                 let lying = held[i] && b.up().y < 0.6;
-                let drag = if lying { 1.6 } else { 0.12 };
+                // Y uno que solo se tambalea acaba plantándose.
+                let wobbling = held[i] && b.up().y > 0.985 && b.vel.length_squared() < 0.04 && b.spin.length_squared() < 1.0;
+                let drag = if lying { 1.6 } else if wobbling { 7.0 } else { 0.12 };
                 b.spin *= 1.0 - drag * h;
                 b.vel *= 1.0 - drag * 0.4 * h;
                 b.calm = if held[i] && still { b.calm + h } else { 0.0 };
@@ -702,4 +735,118 @@ fn pins_touch(a: &Body, b: &Body) -> Option<(Vec3, f32, Vec3)> {
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sports::bowling::{lane, throw};
+
+    fn alley() -> World {
+        let mut w = World::new(throw::classic());
+        w.rack(&lane::ten());
+        w
+    }
+
+    /// Bolos que caen y sitio por el que la bola llega a ellos.
+    fn roll(l: Launch) -> (usize, f32) {
+        let mut w = alley();
+        w.launch(l);
+        let mut x = 0.0;
+        for _ in 0..480 * 7 {
+            w.step();
+            let b = w.ball.unwrap();
+            if b.pos.z > -lane::LANE + 0.2 {
+                x = b.pos.x;
+            }
+        }
+        (10 - w.standing(), x)
+    }
+
+    fn straight(x: f32) -> Launch {
+        Launch { x, angle: 0.0, speed: 7.5, spin: 0.0 }
+    }
+
+    #[test]
+    fn pins_stand_still_until_something_hits_them() {
+        let mut w = alley();
+        w.pins.iter_mut().for_each(|p| p.asleep = false);
+        for _ in 0..480 * 3 {
+            w.step();
+        }
+        assert_eq!(w.standing(), 10);
+        assert!(w.pins.iter().all(|p| (Vec2::new(p.pos.x, p.pos.z) - p.spot).length() < 0.004));
+    }
+
+    /// Una bola con efecto al bolsillo tira muchos más que una lenta al centro, y el canalón, cero.
+    #[test]
+    fn the_pocket_beats_a_slow_ball_in_the_middle() {
+        let mean = |l: fn(f32) -> Launch| (0..9).map(|k| roll(l(k as f32 / 4.0 - 1.0)).0).sum::<usize>() as f32 / 9.0;
+        let pocket = mean(|k| { let p = throw::pocket(false); Launch { angle: p.angle + 0.0012 * k, ..p } });
+        let slow = mean(|k| Launch { x: 0.03 * k, angle: 0.0, speed: 3.6, spin: 0.0 });
+        assert!(pocket > 8.7, "{pocket}");
+        assert!(slow < pocket - 1.0, "{slow} frente a {pocket}");
+        for side in [-1.0, 1.0] {
+            assert_eq!(roll(Launch { angle: 0.06 * side, ..straight(0.0) }).0, 0, "por el canalón no cae nada");
+        }
+    }
+
+    #[test]
+    fn spin_bends_the_ball_late_and_to_its_side() {
+        let (left, none, right) = (roll(Launch { spin: -0.4, ..straight(0.0) }).1, roll(straight(0.0)).1, roll(Launch { spin: 0.4, ..straight(0.0) }).1);
+        assert!(left < -0.15 && none.abs() < 1e-3 && right > 0.15, "{left} {none} {right}");
+        // En la zona aceitada casi no se nota.
+        let mut w = alley();
+        w.launch(Launch { spin: 0.4, ..straight(0.0) });
+        while w.ball.unwrap().pos.z > -9.0 {
+            w.step();
+        }
+        assert!(w.ball.unwrap().pos.x < 0.35 * right);
+        // Y despacio muerde más que deprisa.
+        assert!(roll(Launch { spin: 0.3, speed: 5.5, ..straight(0.0) }).1 > roll(Launch { spin: 0.3, speed: 9.0, ..straight(0.0) }).1 + 0.05);
+    }
+
+    /// La misma tirada acaba igual, vaya el juego a los fotogramas que vaya.
+    #[test]
+    fn a_throw_can_be_repeated_at_any_frame_rate() {
+        let run = |dt: f32| {
+            let mut w = alley();
+            w.launch(throw::pocket(true));
+            while w.t < 6.0 {
+                w.advance(dt);
+            }
+            (w.up(), w.pins.iter().map(|p| p.pos).collect::<Vec<_>>())
+        };
+        let (a, b, c) = (run(1.0 / 60.0), run(1.0 / 60.0), run(1.0 / 23.0));
+        assert_eq!(a, b);
+        assert_eq!(a.0, c.0);
+    }
+
+    #[test]
+    fn a_hundred_pins_fall_like_an_avalanche() {
+        let mut w = World::new(lane::hundred_solids());
+        w.size = BIG;
+        w.rack(&lane::hundred());
+        assert_eq!(w.pins.len(), 100);
+        w.launch(Launch { x: 0.0, angle: 0.003, speed: 7.9, spin: 0.0 });
+        for _ in 0..480 * 8 {
+            w.step();
+            assert!(w.pins.iter().all(|p| p.pos.is_finite() && p.vel.length() < 17.0));
+        }
+        assert!(100 - w.standing() > 60, "{} en pie", w.standing());
+    }
+
+    #[test]
+    fn a_ball_hits_what_moves() {
+        let post = Solid::new(Kind::Bumper, Shape::Box(Vec3::new(0.3, 0.3, 0.05)), Vec3::new(0.0, 0.3, -6.0)).moving(Motion::Swing { way: Vec3::X * 0.2, rate: 1.0, phase: 0.0 });
+        assert!((post.place(std::f32::consts::FRAC_PI_2).0.x - 0.2).abs() < 1e-4);
+        let mut w = World::new(throw::classic().into_iter().chain([post]).collect());
+        w.launch(straight(0.0));
+        let mut hit = false;
+        for _ in 0..480 {
+            w.step();
+            hit |= w.knocks.iter().any(|k| matches!(k.hit, Hit::BallSolid(i) if w.solids[i].kind == Kind::Bumper));
+        }
+        assert!(hit);
+    }
 }

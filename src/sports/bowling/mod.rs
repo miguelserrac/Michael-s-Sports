@@ -1,7 +1,13 @@
 //! Bolos.
 
+mod alley;
+mod courses;
+mod lane;
+mod physics;
 mod rules;
+mod stage;
 mod ten;
+mod throw;
 
 use bevy::prelude::*;
 

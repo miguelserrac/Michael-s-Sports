@@ -1,189 +1,169 @@
-//! Diez entradas.
+//! Diez entradas: la partida de siempre, en dos pistas para que nadie espere a la máquina.
 
 use bevy::prelude::*;
 
+use super::alley::{self, Fixture, LANES};
+use super::lane;
+use super::physics::World;
 use super::rules::Sheet;
+use super::stage::{Event, Feel, Hall, Outcome, Rig, Setup, Stage};
+use super::throw::{self, Planner};
 use crate::audio::{Sfx, sfx};
-use crate::avatar::{Anim, AvatarAnim};
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::motion::{Act, Gesture, Swing};
-use crate::network::{Haptic, Pad};
-use crate::play::{Actor, Court, fx, gauss, rank};
+use crate::play::hud::{Frames, Piece};
+use crate::play::{fx, gauss, rank};
 use crate::state::*;
-use crate::textures::Tex;
 use crate::ui::scenery::CameraRig;
 
-/// Media anchura de la pista y distancia de la falta al primer bolo, en metros.
-const HALF: f32 = 0.53;
-const LANE: f32 = 18.3;
-const BALL: f32 = 0.108;
-
-/// Sitio de cada bolo.
-fn spots() -> [Vec2; 10] {
-    let mut v = [Vec2::ZERO; 10];
-    let mut k = 0;
-    for row in 0..4 {
-        for i in 0..=row {
-            v[k] = Vec2::new((i as f32 - row as f32 / 2.0) * 0.305, -LANE - row as f32 * 0.264);
-            k += 1;
-        }
-    }
-    v
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Step {
-    Aim,
-    Roll { at: Vec2, v: Vec2, curve: f32 },
-    Look(f32),
-}
-
 #[derive(Resource)]
-pub struct Bowl {
+pub struct Ten {
     sheets: Vec<Sheet>,
-    up: [bool; 10],
-    step: Step,
-    /// Cuándo tira la CPU.
-    wait: f32,
+    /// Plenos seguidos de cada uno.
+    row: Vec<u32>,
+    planner: Planner,
+    /// Bolas desde la última repetición.
+    since: usize,
+    /// Repetición pedida, para cuando se paren los bolos.
+    again: bool,
+    /// Segundos de despedida, con quien va a ganar.
+    end: Option<f32>,
 }
 
-#[derive(Component)]
-pub struct Pin(usize, f32);
-
-#[derive(Component)]
-pub struct Ball;
-
-pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>) {
-    let root = fx::scene_root(&mut kit);
-    let mut g = Geo::new();
-    g.tex(Tex::Wood).block(Vec3::new(0.0, 0.015, -LANE / 2.0 - 0.5), Vec3::new(HALF, 0.015, LANE / 2.0 + 1.0), hex(0xe2b070));
-    g.tex(Tex::Wood).block(Vec3::new(0.0, 0.0, 2.9), Vec3::new(6.0, 0.03, 2.4), hex(0xc98f52));
-    let mut kids = vec![kit.toy(g, Transform::IDENTITY)];
-    for (k, p) in spots().into_iter().enumerate() {
-        let mut g = Geo::new();
-        g.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.03, 0.0), (0.06, 0.12), (0.024, 0.26), (0.032, 0.34), (0.0, 0.38)], 20, Color::WHITE);
-        let e = kit.toy(g, Transform::from_xyz(p.x, 0.03, p.y));
-        kit.commands.entity(e).insert(Pin(k, 0.0));
-        kids.push(e);
-    }
-    let mut g = Geo::new();
-    g.ball(Vec3::ZERO, BALL, hex(0x2f6fe8));
-    let ball = kit.toy(g, Transform::from_xyz(0.25, BALL + 0.03, 0.6));
-    kit.commands.entity(ball).insert(Ball);
-    kids.push(ball);
-    for i in 0..session.len() {
-        let x = if i == 0 { 0.0 } else { -2.0 - i as f32 * 0.5 };
-        let e = fx::player(&mut kit, &session, i, Transform::from_xyz(x, 0.03, 1.2).looking_to(Vec3::Z, Vec3::Y), Anim::Idle);
-        kids.push(e);
-    }
-    kit.adopt(root, &kids);
-    rig.cut_to(Vec3::new(0.0, 1.9, 4.2), Vec3::new(0.0, 0.6, -8.0), 0.62);
-    kit.commands.insert_resource(Bowl { sheets: vec![Sheet::default(); session.len()], up: [true; 10], step: Step::Aim, wait: 1.5 });
+pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>, mut fixed: Query<(&Fixture, &mut Visibility)>) {
+    alley::clear(&mut fixed, Some(Fixture::Pins));
+    let lanes = LANES.map(|x| {
+        let mut world = World::new(throw::classic());
+        world.rack(&lane::ten());
+        Rig { x, world, light: false }
+    }).into();
+    let stage = Stage::new(&mut kit, &session, Setup { lanes, feel: Feel::CLASSIC, table: true, half: lane::HALF });
+    alley::overview(&mut rig);
+    kit.commands.insert_resource(stage);
+    let n = session.len();
+    kit.commands.insert_resource(Ten { sheets: vec![Sheet::default(); n], row: vec![0; n], planner: default(), since: 99, again: false, end: None });
 }
 
-pub fn play(mut commands: Commands, mut court: Court, mut b: ResMut<Bowl>, mut pins: Query<(&mut Pin, &mut Transform), Without<Ball>>, mut ball: Single<&mut Transform, With<Ball>>, mut actors: Query<(&Actor, &mut AvatarAnim)>, mut rig: ResMut<CameraRig>) {
-    let dt = court.dt();
-    let moves = court.moves();
-    let Some(me) = court.game.turn else {
-        court.begin_turn(0);
+pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
+    let n = h.court.n();
+    if let Some(t) = b.end {
+        b.end = Some(t - h.court.dt());
+        stage.run(&mut h, "");
+        if t <= 0.0 {
+            let marks: Vec<_> = b.sheets.iter().map(|s| Some(s.score() as f32)).collect();
+            h.court.finish(rank(&marks, false, |i| b.sheets[i].summary()));
+        }
         return;
+    }
+    if h.court.game.turn.is_none() {
+        stage.invite(&mut h.court, 0, 0);
+    }
+    let me = h.court.game.turn.unwrap_or(0);
+    if stage.aiming() && stage.plan.is_none() && h.court.bot(me) {
+        let p = h.court.prowess(me);
+        if let Some(l) = b.planner.think(stage.lane(), me) {
+            stage.plan = Some(throw::slip(l, p, std::array::from_fn(|_| gauss(0.0, 1.0))));
+        }
+    }
+    let (frame, up) = b.sheets[me].next();
+    let tip = if up == 10 { "Balancea y suelta" } else { "Tira los que quedan" };
+    match stage.run(&mut h, tip) {
+        Some(Event::Thrown(l)) => facts(&mut h, l.speed, l.spin),
+        Some(Event::Done(r)) => score(&mut h, &mut stage, &mut b, me, r),
+        None => {}
+    }
+    show(&mut h, &b, me);
+    if !stage.resting() {
+        return;
+    }
+    if std::mem::take(&mut b.again) {
+        stage.again(&mut h, 2.4);
+        return;
+    }
+    // Sigue el mismo o pasa al siguiente, que tira en la otra pista mientras esta se recoge.
+    let (now, left) = b.sheets[me].next();
+    let on = stage.on;
+    b.planner = default();
+    if now == frame && !b.sheets[me].done() {
+        stage.collect(on, left < 10);
+        stage.invite(&mut h.court, me, on);
+        return;
+    }
+    stage.collect(on, false);
+    match (1..=n).map(|k| (me + k) % n).find(|i| !b.sheets[*i].done()) {
+        Some(next) => {
+            stage.calm(&mut h);
+            stage.invite(&mut h.court, next, 1 - on);
+        }
+        None => {
+            b.end = Some(2.6);
+            let best = (0..n).max_by_key(|i| b.sheets[*i].score()).unwrap_or(0);
+            stage.farewell(&mut h, best);
+        }
+    }
+}
+
+/// Velocidad y efecto, para que se vea que cada cosa cuenta.
+pub fn facts(h: &mut Hall, speed: f32, spin: f32) {
+    let spin = match (spin * 100.0).round() as i32 {
+        -4..=4 => "Recta".to_string(),
+        s if s < 0 => format!("{} % a la izquierda", -s),
+        s => format!("{s} % a la derecha"),
     };
-    let ready = court.ready();
-    for i in 0..court.n() {
-        court.hud.scores[i] = b.sheets[i].score().to_string();
-    }
-    court.hud.clock = format!("Entrada {}", b.sheets[me].next().0 + 1);
-    match b.step {
-        Step::Aim => {
-            ball.translation = Vec3::new(0.25, BALL + 0.03, 0.6);
-            if !ready {
-                return;
-            }
-            if !court.bot(me) {
-                court.pad(me, "¡Te toca!", "Balancea y suelta.", true, Pad::new(Gesture::Bowl).grip("Coger la bola"));
-            }
-            let level = court.prowess(me);
-            let swing = if court.bot(me) {
-                (court.turn_time() > b.wait).then(|| Swing::new(0.8).side(gauss(0.0, 0.03 * (1.4 - level))).spin(gauss(0.0, 0.2)))
-            } else {
-                moves.iter().find_map(|(i, a)| match a {
-                    Act::Throw(s) if *i == me => Some(*s),
-                    _ => None,
-                })
-            };
-            if let Some(s) = swing {
-                let v = Vec2::new(s.side * 0.5, -(4.0 + 5.0 * s.power));
-                b.step = Step::Roll { at: Vec2::new(0.0, 0.0), v, curve: s.spin * 0.25 };
-                sfx(&mut commands, Sfx::Whoosh);
-                court.buzz(me, Haptic::Good);
-                rig.aim(Vec3::new(0.0, 1.7, -7.0), Vec3::new(0.0, 0.2, -LANE), 0.5);
-            }
-        }
-        Step::Roll { mut at, mut v, curve } => {
-            v.x += curve * dt;
-            at += v * dt;
-            let gutter = at.x.abs() > HALF;
-            if !gutter {
-                for (mut pin, _) in &mut pins {
-                    let p = spots()[pin.0];
-                    if b.up[pin.0] && (p - at).length() < 0.32 && at.y < p.y + 0.3 {
-                        b.up[pin.0] = false;
-                        pin.1 = 0.01;
-                        sfx(&mut commands, Sfx::Pins(0));
-                    }
-                }
-            }
-            ball.translation = Vec3::new(at.x, if gutter { -0.05 } else { BALL + 0.03 }, at.y);
-            ball.rotate_x(v.y * dt / BALL);
-            b.step = Step::Roll { at, v, curve };
-            if at.y < -LANE - 1.6 {
-                let down = b.sheets[me].next().1 - b.up.iter().filter(|u| **u).count() as u8;
-                let fresh = b.sheets[me].next().1 == 10;
-                b.sheets[me].roll(down);
-                court.stat(me, "pins", down as f32);
-                if fresh && down == 10 {
-                    court.stat(me, "strikes", 1.0);
-                    fx::shout(&mut commands, "¡Pleno!", hex(0xffb800), 1.4);
-                }
-                actors.iter_mut().filter(|(a, _)| a.0 == me).for_each(|(_, mut a)| a.play(if down > 6 { Anim::Cheer } else { Anim::Idle }));
-                b.step = Step::Look(1.6);
-            }
-        }
-        Step::Look(t) => {
-            b.step = Step::Look(t - dt);
-            if t > 0.0 {
-                return;
-            }
-            b.step = Step::Aim;
-            rig.aim(Vec3::new(0.0, 1.9, 4.2), Vec3::new(0.0, 0.6, -8.0), 0.62);
-            let turn_over = b.sheets[me].next().1 == 10 && b.sheets[me].next().0 != 9 || b.sheets[me].done();
-            if b.sheets[me].next().1 == 10 || b.sheets[me].done() {
-                b.up = [true; 10];
-                pins.iter_mut().for_each(|(mut p, _)| p.1 = 0.0);
-            }
-            if b.sheets.iter().all(Sheet::done) {
-                let marks: Vec<_> = b.sheets.iter().map(|s| Some(s.score() as f32)).collect();
-                court.finish(rank(&marks, false, |i| format!("{} puntos", b.sheets[i].score())));
-                return;
-            }
-            let frame = b.sheets[me].next().0;
-            let last_open = frame == 9 && !b.sheets[me].done() && b.sheets[me].starts_tenth();
-            if turn_over && !last_open {
-                let next = (1..=court.n()).map(|k| (me + k) % court.n()).find(|i| !b.sheets[*i].done()).unwrap_or(me);
-                court.begin_turn(next);
-            } else {
-                court.game.centered[me] = false;
-            }
+    h.court.hud.facts = vec![("Velocidad", format!("{:.0} km/h", throw::kmh(speed))), ("Efecto", spin)];
+}
+
+fn score(h: &mut Hall, stage: &mut Stage, b: &mut Ten, me: usize, r: Outcome) {
+    let (_, up) = b.sheets[me].next();
+    let down = r.down.min(up as usize) as u8;
+    let wide = up < 10 && split(stage.lane().world.pins.iter().filter(|p| !p.gone()).map(|p| p.spot));
+    b.sheets[me].roll(down);
+    b.since += 1;
+    h.court.stat(me, "pins", down as f32);
+    let (strike, spare) = (up == 10 && down == 10, up < 10 && down == up);
+    let quiet = b.since > 3 + 2 * h.court.n();
+    if strike {
+        b.row[me] += 1;
+        h.court.stat(me, "strikes", 1.0);
+        h.court.best(me, "strikes_row", b.row[me] as f32);
+        let text = match b.row[me] { 1 => "¡Pleno!".into(), 2 => "¡Doblete!".into(), 3 => "¡Triplete!".into(), k => format!("¡{k} seguidos!") };
+        fx::shout(&mut h.kit.commands, &text, hex(0xffb800), 1.3);
+        if b.row[me] > 1 { sfx(&mut h.kit.commands, Sfx::Fanfare) }
+    } else {
+        // En la segunda bola de una entrada no hay pleno que cortar.
+        if up == 10 { b.row[me] = 0 }
+        if spare {
+            h.court.stat(me, "spares", 1.0);
+            fx::shout(&mut h.kit.commands, if wide { "¡Vaya semipleno!" } else { "¡Semipleno!" }, hex(0x2fb5b0), 1.1);
+        } else if r.gutter {
+            fx::shout(&mut h.kit.commands, "Canalón", hex(0x8794a8), 0.8);
         }
     }
-    for (mut p, mut t) in &mut pins {
-        if p.1 > 0.0 {
-            p.1 += dt;
-            t.rotation = Quat::from_rotation_x(-(p.1 * 5.0).min(1.5));
-            t.scale = Vec3::splat(if p.1 > 1.2 { 0.0 } else { 1.0 });
-        } else {
-            (t.rotation, t.scale) = (Quat::IDENTITY, Vec3::ONE);
-        }
+    if (strike || spare && wide) && quiet {
+        (b.since, b.again) = (0, true);
     }
+}
+
+/// Bolos separados, con hueco en medio: un semipleno de los difíciles.
+fn split(left: impl Iterator<Item = Vec2>) -> bool {
+    let mut x: Vec<f32> = left.map(|p| p.x).collect();
+    x.sort_by(f32::total_cmp);
+    x.windows(2).any(|w| w[1] - w[0] > lane::GAP * 1.2)
+}
+
+/// Marcador: la hoja de quien tira arriba (o la de todos, si caben) y los puntos en las tarjetas.
+fn show(h: &mut Hall, b: &Ten, me: usize) {
+    let n = h.court.n();
+    for i in 0..n {
+        h.court.hud.scores[i] = b.sheets[i].score().to_string();
+        h.court.hud.notes[i] = if b.row[i] > 1 { format!("{} plenos", b.row[i]) } else { String::new() };
+    }
+    let who: Vec<usize> = if n < 3 { (0..n).collect() } else { vec![me] };
+    let rows: Vec<Frames> = who.iter().map(|&i| {
+        let s = &b.sheets[i];
+        let totals = s.totals();
+        Frames { player: i, rolls: s.cells(), totals: (0..10).map(|k| totals.get(k).map(|v| *v as u32)).collect(), now: (i == me && !s.done()).then(|| s.next().0) }
+    }).collect();
+    let high = 8.0 + 64.0 * rows.len() as f32;
+    h.court.hud.put("hoja", 0, Rect::new(256.0, 10.0, 1136.0, 10.0 + high), Piece::Sheet(rows));
 }
