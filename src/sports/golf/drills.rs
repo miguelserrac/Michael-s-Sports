@@ -442,7 +442,7 @@ impl Practice {
         }
         let eye = p - d * 6.0 + r * 0.8 + Vec3::Y * 3.0;
         let floor = self.r.place.height(eye.xz()) + 0.9;
-        (w(eye.with_y(eye.y.max(floor))), w(p + d * 12.0 + Vec3::Y * 0.2), 0.84)
+        (w(eye.with_y(eye.y.max(floor))), w(p + d * 12.0 - Vec3::Y * 0.7), 0.84)
     }
 
     /// Sitio de quien juega y de quienes miran.
