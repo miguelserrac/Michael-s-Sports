@@ -131,7 +131,7 @@ pub mod tests {
 
     /// Un hoyo entero sin pantalla: golpes y segundos de bola en movimiento.
     pub fn alone(f: &Field, wind: Vec3, players: usize, mut shoot: impl FnMut(&Field, Vec3) -> Stroke) -> (u8, f32) {
-        let (mut p, mut n, mut time) = (f.hole.tee, 0u8, 0.0);
+        let (mut p, mut n, mut time) = (f.tee, 0u8, 0.0);
         while n < cap(f.par) {
             if n > 0 && f.left(p) < gimme(players) {
                 return (n + 1, time);

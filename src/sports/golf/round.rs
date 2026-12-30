@@ -156,8 +156,8 @@ impl Round {
         let (d, r) = (Vec3::new(d.x, 0.0, d.y), Vec3::new(-d.y, 0.0, d.x));
         if self.craft.putts(self.tool) {
             let far = self.field.left(p).min(14.0);
-            let eye = p - d * (2.5 + 0.12 * far) + r * 0.55 + Vec3::Y * (1.55 + 0.05 * far);
-            let look = p + d * (0.9 + far * 0.55) + Vec3::Y * 0.1;
+            let eye = p - d * (3.4 + 0.08 * far) + r * 0.75 + Vec3::Y * (1.95 + 0.04 * far);
+            let look = p + d * (0.9 + far * 0.55) + Vec3::Y * 0.35;
             return (self.w(eye), self.w(look), 0.80);
         }
         let look = p + d * 12.0 + Vec3::Y * 0.2;
@@ -169,7 +169,7 @@ impl Round {
     }
 
     fn balls_at(&self) -> Vec3 {
-        self.last.map_or(self.field.hole.tee, |i| self.balls[i])
+        self.last.map_or(self.field.tee, |i| self.balls[i])
     }
 
     /// Sitio de quien mira: a un lado de quien tira o, en el green, alrededor del hoyo.
@@ -178,7 +178,7 @@ impl Round {
         let (p, d) = (self.balls[me], self.dir());
         let r = Vec2::new(-d.y, d.x);
         let (q, eyes) = if self.craft.putts(self.tool) {
-            let away = 2.4 + 0.25 * (k % 3) as f32;
+            let away = 3.3 + 0.25 * (k % 3) as f32;
             let side = if k % 2 == 0 { 1.0 } else { -1.0 };
             let a = side * (0.62 + 0.38 * (k / 2) as f32);
             (self.field.cup.xz() + turn(d, a) * away, p)
@@ -247,7 +247,9 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
     let root = fx::scene_root(kit);
     let n = session.len();
     let holes: Vec<usize> = rules::course(game.option, first).collect();
-    let field = Field::new(holes[0]);
+    let fields: Vec<Field> = holes.iter().map(|k| craft.field(*k)).collect();
+    let pars = fields.iter().map(|f| f.par).collect();
+    let field = craft.field(holes[0]);
     let frame = Frame::of(craft.sport());
     let looks: Vec<Look> = (0..n)
         .map(|i| {
@@ -256,7 +258,7 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
         })
         .collect();
     let set = scene::props(kit, &looks, craft.ball());
-    let tee = field.hole.tee;
+    let tee = field.tee;
     let mut kids: Vec<Entity> = set.balls.iter().chain(&set.coins).chain(&set.dots).chain([&set.ring]).copied().collect();
     for (b, l) in set.balls.iter().zip(&looks) {
         kit.commands.entity(*b).insert(Recorded);
@@ -269,7 +271,7 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
     let mut r = Round {
         craft,
         frame,
-        pars: holes.iter().map(|k| crate::island::links::holes()[*k].par).collect(),
+        pars,
         holes,
         now: 0,
         cards: vec![Card::default(); n],
@@ -425,8 +427,8 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
 /// Cambia de hoyo: bolas en la salida y orden según el anterior.
 fn tee_up(kit: &mut Kit, r: &mut Round) {
     r.order = rules::honour(&r.cards, &r.order);
-    r.field = Field::new(r.holes[r.now]);
-    r.balls.fill(r.field.hole.tee);
+    r.field = r.craft.field(r.holes[r.now]);
+    r.balls.fill(r.field.tee);
     r.last = None;
     r.plays.clear();
     r.trace = default();
@@ -440,26 +442,28 @@ fn present(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft) 
     let n = court.n();
     court.game.turn = None;
     court.hud.turn = None;
-    r.plays = vec![Play { strokes: 0, left: r.field.hole.length(), done: false }; n];
+    r.plays = vec![Play { strokes: 0, left: r.field.length(), done: false }; n];
     let k = r.holes[r.now];
     // Brisa propia de cada hoyo, con algo de azar.
     let a = rand::random::<f32>() * std::f32::consts::TAU;
     let force = court.level().pick(2.0, 3.6, 5.2) * rand::random::<f32>();
     r.breeze = Vec3::new(a.cos(), 0.0, a.sin()) * force;
     r.wind = r.breeze;
-    r.set.grid = scene::grid(kit, &r.field, &r.frame);
-    for e in &r.set.grid {
-        fx::loose(kit, *e);
+    if (0..r.craft.tools().len()).any(|t| r.craft.putts(t)) {
+        r.set.grid = scene::grid(kit, &r.field, &r.frame);
+        for e in &r.set.grid {
+            fx::loose(kit, *e);
+        }
     }
     r.grid = false;
     let plan = Plan::new(&r.field);
     let image = kit.images.add(chart::picture(&r.field));
     *w.chart = Chart { plan: Some(plan), image, cup: r.field.cup, shown: false, ..default() };
     *w.tended = Tended { hole: k, out: false };
-    r.tool = r.craft.choose(&r.field, r.field.hole.tee);
+    r.tool = r.craft.choose(&r.field, r.field.tee);
     r.read(r.tool, court.level());
     let f = &r.field;
-    let back = (f.hole.tee - f.cup).with_y(0.0).normalize_or(Vec3::Z);
+    let back = (f.tee - f.cup).with_y(0.0).normalize_or(Vec3::Z);
     let side = Vec3::new(-back.z, 0.0, back.x);
     let over = |p: Vec3, up: f32| p.with_y(p.y.max(f.height(p.xz())) + up);
     let mid = f.hole.fairway.at(f.hole.fairway.length() * 0.45).pos;
@@ -490,7 +494,6 @@ fn next(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, act
         tally(kit, court, r, w, actors);
         return;
     };
-    let from = before.map(|k| r.balls[k]);
     r.last = Some(i);
     court.begin_turn(i);
     r.hurry &= court.bot(i);
@@ -502,7 +505,8 @@ fn next(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, act
     equip(kit, r, i);
     let (eye, look, fov) = r.framing();
     // Si la siguiente bola está al lado, se va andando; si no, se corta.
-    let near = r.step != Step::Present && from.is_some_and(|p| p.distance(ball) < 9.0) && r.field.left(ball) < 14.0;
+    let goal = r.spot(i, n).translation;
+    let near = r.step != Step::Present && before.is_some() && r.field.left(ball) < 14.0 && actors.iter().all(|(a, t, _)| t.translation.distance(goal) < if a.0 == i { 9.0 } else { 16.0 });
     if near {
         w.rig.speed = 2.6;
         w.rig.aim(eye, look, fov);
@@ -708,6 +712,10 @@ fn launch(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft) {
         fx::sparks(kit, at + Vec3::Y * BALL, d, hex(0xffffff), 0.25 + 0.4 * shot.power.min(1.0));
         w.rig.shake += 0.03 * shot.power;
     }
+    if r.craft.leaves_hand() {
+        gear::drop_all(&mut kit.commands, r.avatars[i]);
+        r.held[i] = None;
+    }
     court.buzz(i, Haptic::Hit);
     r.go(Step::Fly);
 }
@@ -824,7 +832,7 @@ fn happen(kit: &mut Kit, r: &Round, w: &mut Stagecraft, p: Vec3, e: Event) {
             fx::splash(kit, at + Vec3::Y * 0.2);
             fx::ring(kit, at + Vec3::Y * 0.3, Vec3::Y, hex(0xd8fbff), 1.4);
         }
-        Event::Cup => {}
+        Event::Cup => r.craft.chime(kit),
         Event::Roll => {}
     }
 }
@@ -837,6 +845,7 @@ fn settle(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
     let far = r.field.left(from);
     let mut v = Verdict { holed: r.trace.holed, ..default() };
     let end = r.trace.end;
+    r.craft.thrown(court, i, from.xz().distance(end.xz()));
     let mut say: Option<(String, Color)> = None;
     if v.holed {
         r.balls[i] = cup;
@@ -957,8 +966,8 @@ fn look(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, act
             let secs = r.trace.time().clamp(1.6, 3.4) + 0.7;
             let from = r.trace.at((r.trace.time() - 2.0).max(0.0));
             let d = (cup - from).with_y(0.0).normalize_or(Vec3::X);
-            let p = cup + turn(d.xz(), 0.55).extend(0.0).xzy() * 3.4;
-            let eye = p.with_y(r.field.height(p.xz()) + 0.75);
+            let p = cup + turn(d.xz(), 0.9).extend(0.0).xzy() * 3.6;
+            let eye = p.with_y(r.field.height(p.xz()) + 1.15);
             w.replay.start(secs.min(3.6), 0.6, (r.w(eye), r.w(cup + Vec3::Y * 0.35), 0.72), &mut w.rig);
             return;
         }
@@ -1094,7 +1103,7 @@ fn show(kit: &mut Kit, r: &mut Round, court: &Court, w: &mut Stagecraft, props: 
         let s = (k as f32 + march) / DOTS as f32;
         let t = if line {
             let p = r.preview.at(s * span + 0.03);
-            let size = if putt { 0.026 } else { 0.05 + 0.10 * s } * smooth(0.0, 0.08, s) * smooth(1.0, 0.9, s);
+            let size = if putt { 0.034 } else { 0.09 + 0.24 * s } * smooth(0.0, 0.08, s) * smooth(1.0, 0.9, s);
             Transform::from_translation(r.w(p) + Vec3::Y * BALL).with_scale(Vec3::splat(size.max(1e-3)))
         } else {
             hidden()

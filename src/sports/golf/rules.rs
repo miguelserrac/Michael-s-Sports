@@ -17,7 +17,7 @@ pub fn cap(par: u8) -> u8 {
 
 /// Metros desde los que se da por metida: con mucha gente, algo más lejos.
 pub fn gimme(n: usize) -> f32 {
-    if n > 4 { 0.75 } else { 0.4 }
+    if n > 4 { 0.9 } else { 0.6 }
 }
 
 impl Card {

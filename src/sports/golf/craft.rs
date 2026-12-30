@@ -41,6 +41,12 @@ pub struct Words {
 pub trait Craft: Send + Sync {
     fn sport(&self) -> Sport;
     fn gesture(&self) -> Gesture;
+    /// El hoyo `k`, como se juega aquí.
+    fn field(&self, k: usize) -> Field;
+    /// ¿Se queda la mano vacía al tirar?
+    fn leaves_hand(&self) -> bool {
+        false
+    }
     /// Nombres cortos, para las teclas del mando.
     fn tools(&self) -> &'static [&'static str];
     /// Lo que se lleva en la mano.
@@ -86,6 +92,10 @@ pub trait Craft: Send + Sync {
     }
     /// Datos propios al acabar un hoyo: desde cuántos metros ha sido el último tiro y si entró.
     fn stats(&self, _court: &mut Court, _i: usize, _far: f32, _holed: bool) {}
+    /// Suena al entrar, en el mismo instante.
+    fn chime(&self, _kit: &mut Kit) {}
+    /// Un tiro de esos metros.
+    fn thrown(&self, _court: &mut Court, _i: usize, _metres: f32) {}
     /// Colocación en el mundo de lo que se tira.
     fn pose(&self, r: &Round, p: Vec3, flying: bool, held: bool) -> Transform;
 }
@@ -117,6 +127,10 @@ impl Craft for Golf {
 
     fn gesture(&self) -> Gesture {
         Gesture::Golf
+    }
+
+    fn field(&self, k: usize) -> Field {
+        Field::new(k)
     }
 
     fn tools(&self) -> &'static [&'static str] {

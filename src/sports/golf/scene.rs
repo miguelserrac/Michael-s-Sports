@@ -287,7 +287,7 @@ pub struct Reading(pub bool);
 /// Rejilla sobre el green: líneas a ras de suelo y cuentas que ruedan hacia abajo.
 pub fn grid(kit: &mut Kit, field: &Field, f: &Frame) -> Vec<Entity> {
     let (c, r) = field.hole.green;
-    let (up, r) = ((c - field.hole.tee).with_y(0.0).normalize_or(Vec3::NEG_Z), r + 1.4);
+    let (up, r) = ((c - field.tee).with_y(0.0).normalize_or(Vec3::NEG_Z), r + 1.4);
     let side = Vec3::new(-up.z, 0.0, up.x);
     let at = |a: f32, b: f32| { let p = c + side * a + up * b; field.ground(p) };
     let mut g = Geo::new();

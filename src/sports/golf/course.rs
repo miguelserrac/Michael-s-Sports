@@ -21,6 +21,9 @@ pub struct Field {
     /// Número de hoyo, desde 0.
     pub k: usize,
     pub hole: &'static Hole,
+    /// De dónde se sale: en el golf con disco, más cerca.
+    pub tee: Vec3,
+    /// A ras de suelo: el hoyo o el pie de la cesta.
     pub cup: Vec3,
     pub par: u8,
     trees: Vec<Tree>,
@@ -31,7 +34,32 @@ impl Field {
         let hole = &links::holes()[k];
         let near = |p: Vec3| hole.fairway.nearest(p).1.abs() < EDGE + 25.0 && p.distance(hole.tee) < hole.length() + 90.0;
         let trees = trunks().iter().filter(|t| near(t.foot)).map(|t| Tree { foot: t.foot, trunk: t.thick, crown: t.crown, radius: t.radius }).collect();
-        Self { k, hole, cup: hole.pin, par: hole.par, trees }
+        Self { k, hole, tee: hole.tee, cup: hole.pin, par: hole.par, trees }
+    }
+
+    /// El mismo hoyo para jugarlo con disco: salida adelantada y una cesta junto al green.
+    pub fn basket(k: usize) -> Self {
+        let f = Self::new(k);
+        let (axis, (c, r)) = (&f.hole.fairway, f.hole.green);
+        let end = axis.length();
+        // Entre 45 y 105 metros: con un disco no se llega más allá en dos tiros.
+        let long = (end * 0.66).clamp(45.0, 105.0);
+        let free = |p: Vec3, gap: f32| f.trees.iter().all(|t| t.foot.xz().distance(p.xz()) > t.radius + gap) && !matches!(f.lie(p.xz()), Lie::Water | Lie::Sand);
+        let ahead = (c - axis.at(end - 10.0).pos).with_y(0.0).normalize_or(Vec3::X);
+        let side = Vec3::new(-ahead.z, 0.0, ahead.x);
+        let flip = if k.is_multiple_of(2) { 1.0 } else { -1.0 };
+        let cup = [(1.0, 3.2), (-1.0, 3.2), (1.0, 5.0), (-1.0, 5.0), (0.5, 4.0), (-0.5, 4.0)]
+            .into_iter()
+            .map(|(s, out): (f32, f32)| f.ground(c + side * (s * flip * (r + out)) + ahead * 2.0))
+            .find(|p| free(*p, 1.6) && f.normal(p.xz()).y > 0.93 && [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].iter().all(|d| f.lie(p.xz() + *d * 1.6) != Lie::Water))
+            .unwrap_or(f.ground(c - ahead * 3.0));
+        let tee = (0..14).flat_map(|i| [0.0, 4.0, -4.0].map(|b| (i, b))).map(|(i, b)| f.ground(axis.at(end - long + 2.0 * i as f32).beside(b))).find(|p| free(*p, 1.0)).unwrap_or(f.hole.tee);
+        let par = if tee.xz().distance(cup.xz()) > 84.0 { 4 } else { 3 };
+        Self { tee, cup, par, ..f }
+    }
+
+    pub fn length(&self) -> f32 {
+        self.tee.xz().distance(self.cup.xz())
     }
 
     pub fn ground(&self, p: Vec3) -> Vec3 {
@@ -70,7 +98,7 @@ impl Field {
                 }
             }
         }
-        self.hole.tee
+        self.tee
     }
 
     /// Aparta una bola pegada a un tronco, para que haya sitio para el golpe.

@@ -1,5 +1,8 @@
 //! Disco.
 
+pub mod flight;
+pub mod links;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;

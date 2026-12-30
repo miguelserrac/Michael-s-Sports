@@ -7,6 +7,7 @@ use super::course::Field;
 use super::physics::{Lie, Turf};
 use super::scene::smooth;
 use crate::geo::*;
+use crate::play::replay::Replay;
 use crate::state::*;
 use crate::textures::Painter;
 use crate::ui::canvas;
@@ -28,7 +29,7 @@ pub struct Plan {
 
 impl Plan {
     pub fn new(f: &Field) -> Self {
-        let (a, b) = (f.hole.tee.xz(), f.hole.green.0.xz());
+        let (a, b) = (f.tee.xz(), f.cup.xz());
         Self { mid: (a + b) / 2.0, ahead: (b - a).normalize(), half: a.distance(b) / 2.0 + 17.0 }
     }
 
@@ -127,7 +128,7 @@ pub fn spawn(commands: &mut Commands) {
 
 type Bits<'a> = (&'a Part, &'a mut Node, &'a mut Visibility, Option<&'a mut ImageNode>, Option<&'a mut UiTransform>);
 
-pub fn draw(chart: Option<Res<Chart>>, time: Res<Time>, mut parts: Query<Bits>) {
+pub fn draw(chart: Option<Res<Chart>>, replay: Res<Replay>, time: Res<Time>, mut parts: Query<Bits>) {
     let Some(c) = chart else { return };
     let (w, h) = (FRAME[2] - RIM * 2.0, FRAME[3] - RIM * 2.0);
     let Some(plan) = c.plan else { return };
@@ -140,7 +141,7 @@ pub fn draw(chart: Option<Res<Chart>>, time: Res<Time>, mut parts: Query<Bits>) 
     for (part, mut n, mut vis, image, turn) in &mut parts {
         let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
         match *part {
-            Part::Root => { vis.set_if_neq(show(c.shown)); }
+            Part::Root => { vis.set_if_neq(show(c.shown && !replay.active())); }
             Part::Picture => {
                 if let Some(mut i) = image.filter(|i| i.image != c.image) {
                     i.image = c.image.clone();

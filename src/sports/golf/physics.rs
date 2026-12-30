@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 pub const DT: f32 = 1.0 / 120.0;
 /// Un punto del recorrido guardado cada dos pasos.
-const KEEP: usize = 2;
+pub const KEEP: usize = 2;
 const G: f32 = 9.8;
 /// Lo que se frena en el aire, lo que levanta el efecto y lo que se tuerce.
 const DRAG: f32 = 0.0050;
@@ -20,7 +20,7 @@ const CURL: f32 = 0.0068;
 pub const CUP: f32 = 0.14;
 const SINKS: f32 = 2.5;
 /// Alto y grueso de la bandera.
-const POLE: (f32, f32) = (2.15, 0.10);
+const POLE: (f32, f32) = (3.2, 0.10);
 /// Ningún golpe dura más.
 const LONGEST: f32 = 15.0;
 
@@ -208,6 +208,8 @@ pub enum Event {
 pub struct Trace {
     /// Centro bajo de la bola cada `DT * KEEP` segundos.
     pub path: Vec<Vec3>,
+    /// Hacia dónde mira la cara de arriba en cada punto: solo los discos.
+    pub up: Vec<Vec3>,
     pub events: Vec<(f32, Event)>,
     pub end: Vec3,
     pub lie: Lie,
@@ -228,6 +230,12 @@ impl Trace {
             (Some(a), Some(b)) => a.lerp(*b, k.fract()),
             _ => *last,
         }
+    }
+
+    /// Cara de arriba del disco en ese instante.
+    pub fn up_at(&self, t: f32) -> Vec3 {
+        let k = (t / (DT * KEEP as f32)).max(0.0) as usize;
+        self.up.get(k).or(self.up.last()).copied().unwrap_or(Vec3::Y)
     }
 
     pub fn velocity(&self, t: f32) -> Vec3 {
@@ -409,7 +417,7 @@ fn sink(out: &mut Trace, t: f32, p: &mut Vec3, hole: Option<Vec3>) {
 }
 
 /// Rebote contra un tronco.
-fn trunk(tree: &Tree, p: Vec3, v: &mut Vec3, t: f32, events: &mut Vec<(f32, Event)>) {
+pub fn trunk(tree: &Tree, p: Vec3, v: &mut Vec3, t: f32, events: &mut Vec<(f32, Event)>) {
     let d = p.xz() - tree.foot.xz();
     if d.length() < tree.trunk && p.y < tree.crown.y && p.y > tree.foot.y - 0.5 {
         let n = d.normalize_or(Vec2::X);

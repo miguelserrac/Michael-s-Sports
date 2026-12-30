@@ -30,8 +30,9 @@ fn golfers() {
     let people = number("PEOPLE").unwrap_or(1);
     let wild = number("WILD").unwrap_or(0) as f32 / 100.0;
     let id = if var("DISC").is_some() { ActivityId::DiscGolf } else { ActivityId::Golf };
+    let fps = number("FPS").unwrap_or(60) as f32;
     let mut s = Studio::new();
-    s.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)));
+    s.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / fps)));
     {
         let world = s.app.world_mut();
         let mut seats = world.resource_mut::<Seats>();
@@ -48,12 +49,13 @@ fn golfers() {
     s.act(UiAction::Begin);
     let mut taken: BTreeMap<String, u32> = default();
     let mut misses: Vec<(String, f32)> = vec![];
+    let mut tip = Vec3::ZERO;
     let wanted: Vec<String> = var("ONLY").unwrap_or("apunta-1".into()).split(',').map(String::from).collect();
     let (mut done, mut last, mut mark, mut replaying) = (0, None, 0.0f32, 0);
     let clock = std::time::Instant::now();
     let mut played = 0.0f32;
     while done < wanted.len() && clock.elapsed().as_secs() < 180 {
-        s.run(1.0 / 60.0);
+        s.run(0.05); // un fotograma
         let world = s.app.world_mut();
         if world.resource::<Match>().phase == Phase::Results {
             println!("acabada en {:.1} min de juego", played / 60.0);
@@ -62,7 +64,7 @@ fn golfers() {
         if world.resource::<Match>().phase != Phase::Play {
             continue;
         }
-        played += 1.0 / 60.0;
+        played += 1.0 / fps;
         let turn = world.resource::<Match>().turn;
         let Some(r) = world.get_resource::<Round>() else { continue };
         let (step, t, need, putt) = (r.step, r.t, r.need, r.craft.putts(r.tool));
@@ -102,10 +104,17 @@ fn golfers() {
             }
         }
         // ¿Pasa la cabeza del palo por la bola en el impacto?
-        let struck: Vec<f32> = world.run_system_once(move |q: Query<(&Actor, &Transform, &AvatarAnim)>| {
-            q.iter().filter(|(a, _, m)| Some(a.0) == turn && m.struck()).map(|(_, t, m)| (t.transform_point(m.tip(crate::gear::RIGHT, head)) - hit).length()).collect::<Vec<_>>()
+        let now: Option<(Vec3, bool)> = world.run_system_once(move |q: Query<(&Actor, &Transform, &AvatarAnim)>| {
+            q.iter().find(|(a, ..)| Some(a.0) == turn).map(|(_, t, m)| (t.transform_point(m.tip(crate::gear::RIGHT, head)), m.struck()))
         }).unwrap();
-        misses.extend(struck.into_iter().map(|d| (tool.to_string(), d)));
+        if let Some((at, struck)) = now {
+            if struck {
+                // Entre un fotograma y otro la cabeza recorre un buen trecho: vale el camino.
+                let k = ((hit - tip).dot(at - tip) / (at - tip).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                misses.push((tool.to_string(), hit.distance(tip.lerp(at, k))));
+            }
+            tip = at;
+        }
         let world = s.app.world_mut();
         if world.resource::<Replay>().active() {
             replaying += 1;
