@@ -190,7 +190,7 @@ fn best_skill(d: &Data, s: Sport) -> f32 {
 
 fn activities(p: &mut Ui, d: &mut Data) {
     let def = d.lobby.sport.def();
-    header(p, &mut d.photos, Icon::Sport(d.lobby.sport), def.title, "Elige actividad");
+    header(p, &mut d.photos, Icon::Sport(d.lobby.sport), def.title, "Elegid actividad");
     note(p, [160.0, 116.0, 960.0, 44.0], def.text, 24.0);
     let n = def.activities.len() as f32;
     let (w, gap) = (374.0, 27.0);

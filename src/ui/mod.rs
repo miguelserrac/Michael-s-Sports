@@ -652,11 +652,7 @@ fn start(f: &mut Flow) {
     let mut game = Match::new(f.lobby.activity, f.lobby.option);
     game.drill = f.lobby.drill;
     if f.prefs.champion && champion_open(&f.lobby, &f.seats, &f.progress) {
-        // El campeón ocupa el primer sitio de CPU.
-        game.champion = f.session.players.iter().position(|p| p.cpu);
-        if let Some(i) = game.champion {
-            f.session.players[i].spec = (f.lobby.sport.def().champion.look)();
-        }
+        game.champion = f.session.crown(f.lobby.sport);
     }
     *f.game = game;
     f.go(Screen::Match);
