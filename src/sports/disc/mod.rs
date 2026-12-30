@@ -96,7 +96,7 @@ pub static SPORT: SportDef = SportDef {
                 },
             ],
             mark: Mark { name: "Tiros sobre el par", unit: "tiros", digits: 0, lower: true },
-            solo: [4.0, 0.0, -4.0],
+            solo: [4.0, 0.0, -3.0],
             badges: [
                 Badge { title: "Suma y sigue bajando", text: "Acaba dos por debajo del par.", test: Test::Mark(-2.0) },
                 Badge { title: "A la primera", text: "Encesta desde la salida.", test: Test::Stat("ace", 1.0) },
