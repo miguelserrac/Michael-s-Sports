@@ -4,7 +4,7 @@
 use super::protocol::{Button, Group, PhoneView};
 use crate::avatar::AvatarLibrary;
 use crate::catalog::Sport;
-use crate::music::{Quality, Settings};
+use crate::music::{Choice, Settings};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::training::Drill;
@@ -211,7 +211,7 @@ impl Menu<'_> {
                     let b = [(-1, "−"), (1, "+")].map(|(by, t)| Button::new(format!("sense:{i}:{by}"), t, UiAction::Sensitivity(i, by)).style("azul").off(if by < 0 { v <= lo } else { v >= hi }));
                     groups.push(group(format!("Sensibilidad de {}: {} %", s.name, (v * 100.0).round()), b.into()));
                 }
-                groups.push(group("Calidad de la imagen", Quality::ALL.map(|q| Button::new(format!("quality:{q:?}"), q.label(), UiAction::SetQuality(q)).style("azul").on(self.settings.quality == q)).into()));
+                groups.push(group("Calidad de la imagen", Choice::ALL.map(|q| Button::new(format!("quality:{q:?}"), q.label(), UiAction::SetQuality(q)).style("azul").on(self.settings.quality == q)).into()));
                 groups.push(group("", vec![go(Screen::Studio, "studio", "Estudio en la tele").style("morado"), back()]));
                 ("Opciones".into(), "Si no nota tus golpes, sube la sensibilidad.".into(), groups)
             }
@@ -325,7 +325,7 @@ mod tests {
         has(&t, &["option:0", "option:2", "level:Hard"]);
         assert!(!t.iter().any(|b| b.starts_with("players:")), "en dobles son siempre cuatro");
         assert_eq!(ids(Screen::Training, None, &l).len(), 16);
-        has(&ids(Screen::Options, None, &l), &["music", "padtest", "sense:0:1", "sense:0:-1", "quality:High", "studio", "back"]);
+        has(&ids(Screen::Options, None, &l), &["music", "padtest", "sense:0:1", "sense:0:-1", "quality:Auto", "quality:High", "studio", "back"]);
         has(&ids(Screen::Profile, None, &l), &["tab:0", "tab:2", "sport:golf", "back"]);
         has(&ids(Screen::Records, None, &l), &["page:prev", "page:next"]);
         has(&ids(Screen::PadTest, None, &l), &["try:0", "try:2", "back"]);

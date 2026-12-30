@@ -32,10 +32,12 @@
 //! - **Puntos de interés**: `sights::SIGHTS`, ochenta, con nombre, frase, sitio y horario.
 //! - **Menús**: `plaza()` es el marco de los menús; los encuadres de cada pantalla están en
 //!   `views` y la cámara los recorre en `ui::scenery`.
-//! - **Calidad**: `quality::Quality` (Baja, Media, Alta), guardada en los ajustes.
+//! - **Calidad**: `quality::Quality` (Baja, Media, Alta); la elige `pulse` o quien juega.
+//! - **De lejos**: `far` simplifica solo lo que cada deporte pone en su sede.
 
 mod build;
 mod curve;
+mod far;
 mod flora;
 mod life;
 mod pieces;
@@ -255,7 +257,7 @@ impl Ground {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Ground>().add_systems(Startup, spawn);
+    app.init_resource::<Ground>().add_systems(Startup, spawn).add_systems(PostStartup, far::thin_out.after(TransformSystems::Propagate).run_if(resource_exists::<bevy::render::renderer::RenderDevice>));
     quality::plugin(app);
     life::plugin(app);
 }
@@ -308,13 +310,6 @@ fn place(world: &mut World, ground: Ground) {
         *t = Transform::from_matrix(frame.into());
         *v = Visibility::Inherited;
     }
-}
-
-/// Esconde la isla, para medir lo que cuesta.
-#[cfg(test)]
-pub fn hide(world: &mut World) {
-    let mut q = world.query_filtered::<&mut Visibility, With<Isle>>();
-    q.iter_mut(world).for_each(|mut v| *v = Visibility::Hidden);
 }
 
 #[cfg(test)]

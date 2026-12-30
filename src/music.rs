@@ -34,7 +34,7 @@ const FORMATS: [&str; 4] = ["mp3", "ogg", "wav", "flac"];
 /// Menor y mayor sensibilidad de los gestos.
 pub const SENSITIVITY: (f32, f32) = (0.4, 2.5);
 
-pub use crate::island::quality::Quality;
+pub use crate::island::quality::Choice;
 
 /// Ajustes, en `settings.json`.
 #[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -51,12 +51,14 @@ pub struct Settings {
     /// Sensibilidad de los gestos de cada avatar: 1 es lo normal.
     pub sensitivity: BTreeMap<String, f32>,
     /// Calidad de los gráficos.
-    pub quality: Quality,
+    pub quality: Choice,
+    /// En «Automática», el escalón al que se llegó la última vez: a pantalla entera y dividida.
+    pub rungs: Option<[u8; 2]>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { music_folder: None, music_prompt_shown: false, music_volume: 0.65, sfx_volume: 0.85, sound: Volume::High, sensitivity: BTreeMap::new(), quality: default() }
+        Self { music_folder: None, music_prompt_shown: false, music_volume: 0.65, sfx_volume: 0.85, sound: Volume::High, sensitivity: BTreeMap::new(), quality: default(), rungs: None }
     }
 }
 

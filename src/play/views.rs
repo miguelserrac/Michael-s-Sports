@@ -14,13 +14,18 @@
 //!
 //! Con tres personas, el cuarto hueco es la cámara de siempre: la de la tele (`cams.main`), que
 //! conviene mover siguiendo la carrera desde fuera. Con más de cuatro, solo se ven las primeras.
+//!
+//! Cada vista se dibuja en su propia imagen, con los puntos que diga `pulse::Picture`, y una cámara
+//! que solo pinta la interfaz las coloca detrás de ella, ya a la resolución de la ventana. A
+//! pantalla entera y sin reducir nada, la cámara de siempre pinta directamente en la ventana.
 
-use bevy::camera::{CameraOutputMode, Viewport};
+use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::render::render_resource::BlendState;
+use bevy::render::render_resource::TextureFormat;
 
 use crate::geo::*;
+use crate::pulse::Picture;
 use crate::state::*;
 use crate::ui::canvas;
 use crate::ui::scenery::{CameraRig, MainCamera, lens, pose};
@@ -56,12 +61,31 @@ impl Views {
         self.rigs.iter().take(4).any(|r| r.0 == player)
     }
 
+    /// Esquina de la vista `k`, en partes de la ventana.
+    pub fn corner(&self, k: usize) -> Vec2 {
+        panes(self.rigs.len()).get(k).map_or(Vec2::ZERO, |r| r.min / CANVAS)
+    }
+
     /// Trozo del lienzo (1280×720) de una persona.
     pub fn rect(&self, player: usize) -> Rect {
         let k = self.rigs.iter().position(|r| r.0 == player);
         match k {
             Some(k) if self.on() => panes(self.rigs.len())[k],
             _ => Rect::from_corners(Vec2::ZERO, CANVAS),
+        }
+    }
+}
+
+/// Adónde va la imagen terminada: la ventana o, en las capturas, una imagen.
+#[derive(Resource, Default)]
+pub struct Outlet(pub RenderTarget);
+
+impl Outlet {
+    /// Sus puntos y cuántos van en cada punto lógico.
+    fn size(&self, window: &Window, images: &Assets<Image>) -> (UVec2, f32) {
+        match &self.0 {
+            RenderTarget::Image(i) => (images.get(&i.handle).map_or(UVec2::ZERO, |m| m.size()), i.scale_factor),
+            _ => (window.physical_size(), window.scale_factor()),
         }
     }
 }
@@ -145,82 +169,105 @@ struct Glass;
 #[derive(Component)]
 struct Frames;
 
+/// Fondo de la interfaz con las imágenes de las vistas.
+#[derive(Component)]
+pub struct Panes;
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<Views>()
+        .init_resource::<Outlet>()
         .add_systems(OnExit(Screen::Match), |mut v: ResMut<Views>| v.rigs.clear())
-        .add_systems(PostUpdate, (arrange, film, wipe).chain().after(crate::ui::scenery::camera).before(TransformSystems::Propagate));
+        .add_systems(PostUpdate, (arrange, film).chain().after(crate::ui::scenery::camera).before(TransformSystems::Propagate));
 }
 
-/// Pone y quita cámaras cuando cambia el reparto.
+/// Lo que hay montado: dueños de las vistas, puntos de la ventana, puntos por punto lógico y
+/// tamaño de la imagen de cada vista (ninguno, si se pinta directamente).
+type Layout = (Vec<usize>, UVec2, f32, Vec<UVec2>);
+
+/// Pone y quita cámaras cuando cambia el reparto o los puntos con que se dibuja.
 fn arrange(
     mut commands: Commands,
     views: Res<Views>,
-    main: Single<(Entity, &RenderTargetOf, &mut Camera), With<MainCamera>>,
-    old: Query<Entity, Or<(With<ViewCamera>, With<Glass>, With<Frames>)>>,
-    mut shown: Local<Vec<usize>>,
+    picture: Res<Picture>,
+    outlet: Res<Outlet>,
+    window: Single<&Window>,
+    mut images: ResMut<Assets<Image>>,
+    main: Single<(Entity, &mut Camera), With<MainCamera>>,
+    old: Query<Entity, Or<(With<ViewCamera>, With<Glass>, With<Frames>, With<Panes>)>>,
+    mut shown: Local<Option<Layout>>,
 ) {
-    let want: Vec<usize> = if views.on() { views.rigs.iter().map(|r| r.0).collect() } else { vec![] };
+    let owners: Vec<usize> = if views.on() { views.rigs.iter().map(|r| r.0).take(4).collect() } else { vec![] };
+    let (size, factor) = outlet.size(&window, &images);
+    // Minimizada no hay nada que dibujar.
+    if size.min_element() == 0 {
+        return;
+    }
+    let rects = panes(owners.len());
+    let whole = picture.inner(size);
+    let sizes: Vec<UVec2> = if owners.is_empty() && whole == size { vec![] } else { rects.iter().map(|r| (whole.as_vec2() * r.size() / CANVAS).round().as_uvec2().max(UVec2::ONE)).collect() };
+    let want = Some((owners.clone(), size, factor, sizes.clone()));
     if *shown == want {
         return;
     }
+    *shown = want;
     old.iter().for_each(|e| commands.entity(e).despawn());
-    let (main, target, mut camera) = main.into_inner();
-    if want.is_empty() {
-        camera.viewport = None;
+    let (main, mut camera) = main.into_inner();
+    if sizes.is_empty() {
         camera.is_active = true;
-        commands.entity(main).insert(IsDefaultUiCamera);
-        *shown = want;
+        commands.entity(main).insert((IsDefaultUiCamera, outlet.0.clone()));
         return;
     }
-    // Con tres, la de siempre ocupa el hueco que sobra; con dos o cuatro, descansa.
-    camera.is_active = want.len() == 3;
     commands.entity(main).remove::<IsDefaultUiCamera>();
-    for k in 0..want.len() {
+    let shots: Vec<Handle<Image>> = sizes.iter().map(|s| images.add(Image::new_target_texture(s.x, s.y, TextureFormat::Rgba8UnormSrgb, None))).collect();
+    // Con otra escala, cada vista mide lo mismo que su hueco: los rótulos anclados al mundo caen en
+    // su sitio sin saber nada de esto.
+    let target = |k: usize| RenderTarget::Image(ImageRenderTarget { handle: shots[k].clone(), scale_factor: sizes[k].x as f32 * factor / (size.x as f32 * rects[k].width() / CANVAS.x) });
+    // Con tres, la de siempre ocupa el hueco que sobra; con dos o cuatro, descansa.
+    camera.is_active = owners.is_empty() || owners.len() == 3;
+    commands.entity(main).insert(if camera.is_active { target(owners.len()) } else { outlet.0.clone() });
+    for k in 0..owners.len() {
         let mut e = commands.entity(main);
         let mut copy = e.clone_and_spawn_with_opt_out(|b| {
             b.deny::<(MainCamera, IsDefaultUiCamera)>();
         });
-        // Limpia la ventana la primera que pinta.
-        let clear_color = if k == 0 && want.len() != 3 { ClearColorConfig::Default } else { ClearColorConfig::None };
-        copy.insert((ViewCamera(k), Camera { order: 1 + k as isize, clear_color, ..default() }));
+        copy.insert((ViewCamera(k), target(k), Camera { order: 1 + k as isize, ..default() }));
     }
-    // Pinta sobre transparente y se suma a lo que ya hay.
-    let output_mode = CameraOutputMode::Write { blend_state: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), clear_color: ClearColorConfig::None };
-    commands.spawn((Glass, IsDefaultUiCamera, Camera2d, Camera { order: 20, clear_color: ClearColorConfig::None, output_mode, ..default() }, Msaa::Off, target.clone()));
+    commands.spawn((Glass, IsDefaultUiCamera, Camera2d, Camera { order: 20, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, Msaa::Off, outlet.0.clone()));
+    commands
+        .spawn((Panes, Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, GlobalZIndex(i32::MIN)))
+        .with_children(|p| {
+            for (r, image) in rects.iter().zip(shots) {
+                let part = |v: f32, of: f32| Val::Percent(100.0 * v / of);
+                p.spawn((
+                    ImageNode { image, image_mode: NodeImageMode::Stretch, ..default() },
+                    Node { position_type: PositionType::Absolute, left: part(r.min.x, CANVAS.x), top: part(r.min.y, CANVAS.y), width: part(r.width(), CANVAS.x), height: part(r.height(), CANVAS.y), ..default() },
+                ));
+            }
+        });
+    if owners.is_empty() {
+        return;
+    }
     // El nombre de cada uno va en su tarjeta (`hud`).
     let frames = canvas(&mut commands, 1, |p| {
         let bar = |p: &mut Ui, x: f32, y: f32, w: f32, h: f32| {
             p.spawn((Node { border_radius: BorderRadius::MAX, ..at(x, y, w, h) }, BackgroundColor(Color::WHITE), BoxShadow::new(alpha(NIGHT, 0.35), px(0.0), px(0.0), px(1.0), px(8.0))));
         };
         bar(p, CANVAS.x / 2.0 - 3.0, -20.0, 6.0, CANVAS.y + 40.0);
-        if want.len() > 2 {
+        if owners.len() > 2 {
             bar(p, -20.0, CANVAS.y / 2.0 - 3.0, CANVAS.x + 40.0, 6.0);
         }
     });
     commands.entity(frames).insert(Frames);
-    *shown = want;
 }
 
-/// Sin suavizado de bordes, la interfaz comparte lienzo con las vistas y no debe borrarlo; con él,
-/// tiene el suyo, y sin limpiarlo cada rótulo que se mueve dejaría un rastro.
-fn wipe(main: Single<&Msaa, With<MainCamera>>, mut glass: Query<&mut Camera, With<Glass>>) {
-    let own = **main != Msaa::Off;
-    for mut c in &mut glass {
-        if matches!(c.clear_color, ClearColorConfig::None) == own {
-            c.clear_color = if own { ClearColorConfig::Custom(Color::NONE) } else { ClearColorConfig::None };
-        }
-    }
-}
-
-/// Alias para leer el destino de la cámara principal: en las capturas es una imagen.
-type RenderTargetOf = bevy::camera::RenderTarget;
-
-/// Mueve la cámara de cada vista y la ajusta a su trozo de ventana.
+/// Mueve la cámara de cada vista y la ajusta a la forma de su hueco.
 fn film(
     time: Res<Time>,
     mut views: ResMut<Views>,
-    mut cams: Query<(&ViewCamera, &mut Camera, &mut Transform, &mut Projection), Without<MainCamera>>,
-    mut main: Single<(&mut Camera, &mut Projection), With<MainCamera>>,
+    outlet: Res<Outlet>,
+    window: Single<&Window>,
+    images: Res<Assets<Image>>,
+    mut cams: Query<(&ViewCamera, &mut Transform, &mut Projection), Without<MainCamera>>,
     looks: Query<(Ref<bevy::core_pipeline::tonemapping::Tonemapping>, Option<Ref<DistanceFog>>), With<MainCamera>>,
     mut commands: Commands,
     entities: Query<Entity, With<ViewCamera>>,
@@ -228,23 +275,14 @@ fn film(
     if !views.on() {
         return;
     }
-    let n = views.rigs.len();
-    let split = panes(n);
-    let Some(size) = main.0.physical_target_size() else { return };
-    let port = |r: Rect| {
-        let (a, b) = ((r.min / CANVAS * size.as_vec2()).round().as_uvec2(), (r.max / CANVAS * size.as_vec2()).round().as_uvec2());
-        Viewport { physical_position: a, physical_size: (b - a).max(UVec2::ONE), ..default() }
-    };
-    let aspect = |r: Rect| (r.width() / CANVAS.x * size.x as f32) / (r.height() / CANVAS.y * size.y as f32).max(1.0);
-    for (v, mut cam, mut t, mut lensed) in &mut cams {
+    let split = panes(views.rigs.len());
+    let size = outlet.size(&window, &images).0.as_vec2();
+    for (v, mut t, mut lensed) in &mut cams {
         let Some((_, rig)) = views.bypass_change_detection().rigs.get_mut(v.0) else { continue };
-        cam.viewport = Some(port(split[v.0]));
         let (at, fov) = pose(rig, &time);
         *t = at;
-        lens(&mut lensed, fov, aspect(split[v.0]));
-    }
-    if n == 3 {
-        main.0.viewport = Some(port(split[3]));
+        let r = split[v.0].size() / CANVAS * size;
+        lens(&mut lensed, fov, r.x / r.y.max(1.0));
     }
     // La luz del día es la misma en todas.
     if let Ok((tone, fog)) = looks.single() {

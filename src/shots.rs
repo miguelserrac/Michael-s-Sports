@@ -69,6 +69,7 @@ impl Studio {
         let world = app.world_mut();
         let cam = world.query_filtered::<Entity, With<MainCamera>>().single(world).unwrap();
         world.entity_mut(cam).insert(RenderTarget::Image(target.clone().into()));
+        world.insert_resource(crate::play::views::Outlet(RenderTarget::Image(target.clone().into())));
         let folder = PathBuf::from(std::env::var("SHOTS").unwrap_or("target/shots".into()));
         std::fs::create_dir_all(&folder).unwrap();
         let only = std::env::var("ONLY").ok();
@@ -332,7 +333,7 @@ fn cost(s: &mut Studio) {
     let which = std::env::var("VISTAS").unwrap_or("sur,bahia,pueblo,rio".into());
     let without = std::env::var("SIN").unwrap_or("nada".into());
     let quality = [Quality::Low, Quality::Medium, Quality::High][var_number("CALIDAD").unwrap_or(1) % 3];
-    s.app.world_mut().resource_mut::<crate::music::Settings>().quality = quality;
+    s.app.world_mut().resource_mut::<crate::music::Settings>().quality = [crate::music::Choice::Low, crate::music::Choice::Medium, crate::music::Choice::High][quality as usize];
     println!("calidad {}, {:?}", quality.label(), s.size);
     for name in which.split(',') {
         let mut place = Transform::IDENTITY;
@@ -370,14 +371,16 @@ fn cost(s: &mut Studio) {
     }
 }
 
-/// Milisegundos de procesador, de todos los hilos, que gasta un fotograma: el menor de `n`.
+/// Milisegundos de procesador, de todos los hilos, que gasta un fotograma: la media de `n`, que el dibujo va por su lado.
 fn cpu(s: &mut Studio, n: usize, on: bool) -> f32 {
     let used = || -> f32 {
         let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
         let f: Vec<f32> = stat.rsplit(')').next().unwrap_or("").split_whitespace().skip(11).take(2).filter_map(|v| v.parse().ok()).collect();
         f.iter().sum::<f32>() * 10.0
     };
-    (0..n).map(|_| { let t = used(); s.frames(1, on); used() - t }).fold(f32::MAX, f32::min)
+    let t = used();
+    s.frames(n, on);
+    (used() - t) / n as f32
 }
 
 /// Quita algo de la escena para saber lo que pesa, y dice cómo devolverlo.
@@ -503,7 +506,7 @@ fn bare(s: &mut Studio) {
     s.act(UiAction::Goto(Screen::Title));
     s.run(0.2);
     let world = s.app.world_mut();
-    let ui: Vec<Entity> = world.query_filtered::<Entity, (With<Node>, Without<ChildOf>)>().iter(world).collect();
+    let ui: Vec<Entity> = world.query_filtered::<Entity, (With<Node>, Without<ChildOf>, Without<crate::play::views::Panes>)>().iter(world).collect();
     let actors: Vec<Entity> = world.query_filtered::<Entity, Or<(With<crate::ui::scenery::SceneRoot>, With<crate::ui::scenery::Cast>)>>().iter(world).collect();
     ui.into_iter().chain(actors).for_each(|e| { world.despawn(e); });
     world.resource_mut::<crate::ui::scenery::Backdrop>().off = true;

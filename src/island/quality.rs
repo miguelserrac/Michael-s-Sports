@@ -1,17 +1,37 @@
-//! Calidad de los gráficos: `music::Settings::quality`, que se guarda con los demás ajustes.
-//! Cambiar el ajuste basta; `apply` y `sky::weather` hacen el resto.
+//! Calidad de los gráficos: `music::Settings::quality` es lo que se ha elegido, y
+//! `pulse::Picture`, lo que toca ahora mismo. Cambiar el ajuste basta; `pulse`, `apply` y
+//! `sky::weather` hacen el resto.
 
 use bevy::light::{DirectionalLightShadowMap, ShadowFilteringMethod};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::music::Settings;
+use crate::pulse::Picture;
 
+/// Lo que se elige en Opciones.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Choice {
+    /// La que mueva con soltura esta máquina: la busca `pulse`.
+    #[default]
+    Auto,
+    Low,
+    Medium,
+    High,
+}
+
+impl Choice {
+    pub const ALL: [Choice; 4] = [Choice::Auto, Choice::Low, Choice::Medium, Choice::High];
+
+    pub fn label(self) -> &'static str {
+        ["Automática", "Baja", "Media", "Alta"][self as usize]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Quality {
     /// Portátiles modestos: sin suavizado de bordes, sombras cercanas y media vegetación.
     Low,
-    /// La de siempre: 60 imágenes por segundo a 1080p en una gráfica integrada moderna.
+    /// La pensada para una gráfica integrada moderna a 1080p.
     #[default]
     Medium,
     /// Para una tarjeta dedicada.
@@ -25,23 +45,24 @@ impl Quality {
         ["Baja", "Media", "Alta"][self as usize]
     }
 
-    /// La siguiente, y de la última a la primera.
-    pub fn next(self) -> Self {
-        Self::ALL[(self as usize + 1) % 3]
+    /// Puntos del 3D que se dibujan como mucho, por grande que sea la tele.
+    pub fn pixels(self) -> f32 {
+        [1600.0 * 900.0, 1920.0 * 1080.0, 2560.0 * 1440.0][self as usize]
     }
 
-    /// Lado del mapa de sombras.
-    fn shadow_map(self) -> usize {
-        [1024, 2048, 4096][self as usize]
+    /// Lado del mapa de sombras. Cada vista de la pantalla dividida tiene los suyos y ocupa menos
+    /// puntos: con la mitad de lado se ven igual.
+    fn shadow_map(self, views: usize) -> usize {
+        [1024, 2048, 4096][self as usize] / if views > 1 && self != Quality::Low { 2 } else { 1 }
     }
 
-    pub fn cascades(self) -> usize {
-        [2, 3, 4][self as usize]
+    pub fn cascades(self, views: usize) -> usize {
+        [2, 3, 4][self as usize] - usize::from(views > 1)
     }
 
     /// Hasta dónde llegan las sombras.
-    pub fn shade(self) -> f32 {
-        [0.55, 1.0, 1.5][self as usize]
+    pub fn shade(self, views: usize) -> f32 {
+        [0.55, 1.0, 1.5][self as usize] * if views > 1 { 0.7 } else { 1.0 }
     }
 
     /// Hasta dónde se ve antes de que la bruma lo tape.
@@ -57,6 +78,11 @@ impl Quality {
     /// Parte del público que cabe en las gradas.
     pub fn crowd(self) -> f32 {
         [0.4, 0.8, 1.0][self as usize]
+    }
+
+    /// Hasta dónde llega el detalle fino de las texturas, para el sombreador: 0 acorta.
+    pub fn detail(self) -> f32 {
+        if self == Quality::Low { 0.0 } else { 1.0 }
     }
 
     fn msaa(self) -> Msaa {
@@ -86,21 +112,22 @@ pub fn plugin(app: &mut App) {
 }
 
 /// También alcanza a las cámaras y plantas que aparezcan después.
-fn apply(settings: Res<Settings>, mut last: Local<Option<Quality>>, mut map: ResMut<DirectionalLightShadowMap>, mut commands: Commands, mut cameras: Query<(Entity, &Camera, &mut Msaa, Option<&ShadowFilteringMethod>), With<Camera3d>>, mut extras: Query<(&Extra, &mut Visibility)>, fresh: Query<(), Added<Extra>>) {
-    let q = settings.quality;
+fn apply(picture: Res<Picture>, mut last: Local<Option<Quality>>, mut map: ResMut<DirectionalLightShadowMap>, mut commands: Commands, mut cameras: Query<(Entity, &Camera, &mut Msaa, Option<&ShadowFilteringMethod>), With<Camera3d>>, mut extras: Query<(&Extra, &mut Visibility)>, fresh: Query<(), Added<Extra>>) {
+    let q = picture.quality;
     for (e, _, mut m, soft) in cameras.iter_mut().filter(|c| c.1.order >= 0) {
         m.set_if_neq(q.msaa());
         if soft != Some(&q.soften()) {
             commands.entity(e).insert(q.soften());
         }
     }
+    let side = q.shadow_map(picture.views);
+    if map.size != side {
+        map.size = side;
+    }
     if *last == Some(q) && fresh.is_empty() {
         return;
     }
     *last = Some(q);
-    if map.size != q.shadow_map() {
-        map.size = q.shadow_map();
-    }
     for (e, mut v) in &mut extras {
         v.set_if_neq(if e.0 <= q.plants() { Visibility::Inherited } else { Visibility::Hidden });
     }
@@ -111,11 +138,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn quality_goes_round_and_is_saved_with_the_settings() {
-        assert_eq!(Quality::default().next().next().next(), Quality::default());
-        let old = Settings::parse(r#"{"music_volume":0.5}"#).unwrap();
-        assert_eq!(old.quality, Quality::Medium, "un archivo antiguo no trae calidad");
-        let s = Settings { quality: Quality::High, ..default() };
-        assert_eq!(Settings::parse(&serde_json::to_string(&s).unwrap()).unwrap().quality, Quality::High);
+    fn the_choice_is_saved_and_old_files_still_work() {
+        use crate::music::Settings;
+        assert_eq!(Settings::parse(r#"{"music_volume":0.5}"#).unwrap().quality, Choice::Auto, "un archivo antiguo no trae calidad");
+        for (text, want) in [("Low", Choice::Low), ("Medium", Choice::Medium), ("High", Choice::High)] {
+            let old = Settings::parse(&format!(r#"{{"quality":"{text}"}}"#)).unwrap();
+            assert_eq!((old.quality, old.rungs), (want, None), "lo elegido antes se respeta");
+        }
+        let s = Settings { quality: Choice::High, rungs: Some([5, 3]), ..default() };
+        assert_eq!(Settings::parse(&serde_json::to_string(&s).unwrap()).unwrap(), s);
+    }
+
+    /// Con cuatro vistas, las sombras cuestan menos que con una, no cuatro veces más.
+    #[test]
+    fn split_views_do_not_multiply_the_shadows() {
+        for q in Quality::ALL {
+            let texels = |n: usize| n * q.cascades(n) * q.shadow_map(n).pow(2);
+            assert!(texels(4) <= texels(1) * 2 && q.cascades(4) > 0, "{q:?}: {} y {}", texels(1), texels(4));
+        }
     }
 }

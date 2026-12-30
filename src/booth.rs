@@ -32,7 +32,7 @@ struct Job {
 }
 
 #[derive(Resource, Default)]
-struct Shots {
+pub struct Shots {
     ready: HashMap<Key, Handle<Image>>,
     icons: HashMap<Icon, Handle<Image>>,
     tracks: HashMap<u64, Handle<Image>>,
@@ -217,6 +217,13 @@ pub fn plain_poster(kit: &mut Kit, c: Color, kids: &mut Vec<Entity>) -> View {
     kids.push(kit.toy(props::pedestal(1.5, 0.2, c), Transform::IDENTITY));
     kids.push(kit.avatar_playing(&cast(2), Transform::from_xyz(0.0, 0.2, 0.0), Anim::Cheer, 0.4));
     (Vec3::new(0.0, 1.8, 7.2), Vec3::new(0.0, 1.05, 0.0), 0.5, lighten(c, 0.55))
+}
+
+impl Shots {
+    /// Hay fotos en marcha: el juego va cargado de más.
+    pub fn busy(&self) -> bool {
+        !self.active.is_empty()
+    }
 }
 
 impl Photos<'_> {
