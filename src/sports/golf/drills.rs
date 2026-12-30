@@ -472,7 +472,9 @@ pub fn play(mut kit: Kit, mut court: Court, mut p: ResMut<Practice>, session: Re
     let p = &mut *p;
     let (me, dt) = (court.runner(), court.dt());
     let scale = session.players[me].spec.scale();
-    court.tally(&mut kit, p.r.mark as f32);
+    // Los puntos salen cuando la bola llega, no al golpearla.
+    let coming = if p.step == Step::Fly { p.result.points } else { 0 };
+    court.tally(&mut kit, (p.r.mark - coming) as f32);
     p.t += dt;
     p.practice -= dt;
     let moves = court.moves();

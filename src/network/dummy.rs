@@ -100,6 +100,8 @@ impl Dummy {
                 at(0.6, ClientMsg::Grip { on: true, touch: true }), at(0.8, ClientMsg::Drag { x: 0.0, y: 0.2 }),
                 at(1.0, ClientMsg::Grip { on: false, touch: true }), at(1.0, swipe(0.0, 0.5, 2.4)),
             ],
+            // Un solo golpe por lanzamiento: con prisa, siempre sería pronto.
+            Gesture::Bat => vec![at(1.1 + 0.17 * (self.turn % 5) as f64, swipe(0.0, 0.5, 2.9))],
             _ => vec![at(0.45, swipe(0.1, 0.4, 2.4))],
         }.into();
     }
