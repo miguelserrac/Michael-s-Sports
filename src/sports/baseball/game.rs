@@ -967,7 +967,7 @@ fn wear(p: &Ballpark, s: &mut Stuff) {
 }
 
 fn props(p: &Ballpark, s: &mut Stuff, level: Difficulty, t: f32) {
-    let duel = dueling(p);
+    let duel = matches!(p.step, Step::Ready | Step::Windup(_) | Step::Flight | Step::Called);
     let guide = p.human[p.batter] && level != Difficulty::Hard && p.step == Step::Flight && p.cut.is_none();
     let left = p.pitch.time - p.air;
     for (prop, mut tr) in &mut s.props {
@@ -1070,7 +1070,7 @@ fn tags(p: &Ballpark, s: &mut Stuff) {
 }
 
 fn film(p: &mut Ballpark, cams: &mut Cameras, dt: f32) {
-    let duel = matches!(p.step, Step::Ready | Step::Windup(_) | Step::Flight | Step::Called) || p.step == Step::After && p.play.is_none() || p.step == Step::Live && p.t < HOLD;
+    let duel = dueling(p);
     let goal = match p.step {
         Step::Live if p.trot => p.play.as_ref().and_then(|x| x.runs[0]).map_or(p.ball, |r| r.at(p.t).0 + Vec3::Y * 1.2),
         Step::Live | Step::After if p.play.is_some() => p.ball,
