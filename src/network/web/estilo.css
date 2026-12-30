@@ -140,8 +140,10 @@ header{display:flex;align-items:center;gap:8px;flex:none;min-height:50px}
 @keyframes respira{50%{transform:scale(1.05)}}@keyframes sube{to{stroke-dashoffset:-12}}@keyframes asoma{50%{transform:translateY(-6px)}}@keyframes golpe{40%{transform:scale(1.05)}}@keyframes destello{20%{opacity:.8}100%{opacity:0}}@keyframes onda{50%{transform:scaleY(.5)}}
 @keyframes punetazo{45%{transform:translateY(-9%) scale(1.16) rotate(6deg)}}@keyframes punetazoi{0%,100%{transform:scaleX(-1)}45%{transform:scaleX(-1) translateY(-9%) scale(1.16) rotate(6deg)}}
 
+/* El botón del golf dice que el golpe con el brazo va en serio. Con el dedo no hace falta. */
+.m-golf:not(.sensores)>.agarre{display:none}
 /* Letra de sistema enorme: del nombre basta la cara */
-@media (max-width:339px){.quien{display:none}#vista.lesson{overflow:hidden auto}#vista.lesson .practica{flex:1 0 210px}}
+@media (max-width:339px){.quien{display:none}#vista.lesson{overflow:hidden auto}#vista.lesson .practica{flex:1 0 210px}.teclas{gap:7px}.teclas .btn{flex-basis:27%;min-height:42px;font-size:14px;padding-inline:3px}.teclas:not(:empty)~#ayuda{display:none}}
 /* Móvil bajo */
 @media (max-height:700px) and (orientation:portrait){
  .lesson .pasos li{padding:4px 10px 4px 6px;font-size:14.500px}.lesson .pasos li::before{width:24px;height:24px;font-size:13px}.lesson .pasos{gap:5px}.lesson .lado{gap:7px}.correa{padding:5px 10px;font-size:13.500px}.lesson .lado .btn{min-height:46px;font-size:18px}

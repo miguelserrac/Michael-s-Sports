@@ -13,10 +13,10 @@ const ANFITRION = [b("pause", "Pausa", "gris"), b("again", "Repetir", "gris"), b
 const teclas = (l, on) => l.map((label, i) => ({ label, on: i === on }));
 const MANDOS = {
   bowl: { grip: "Coger la bola" }, racket: {}, paddle: {}, bow: { grip: "Tensar" }, blade: { grip: "Bloquear" },
-  golf: { keys: teclas(["Madera", "Hierro", "Wedge", "Putt"], 0) }, disc: { grip: "Coger el disco", keys: teclas(["Rápido", "Medio", "Lento"], 1) },
+  golf: { grip: "Dar a la bola", keys: teclas(["Madera", "Hierro", "Cuña", "Putter", "Izquierda", "Derecha"], 0) }, disc: { grip: "Coger el disco", keys: teclas(["Rápido", "Medio", "Lento"], 1) },
   hoop: { grip: "Coger el balón" }, bat: {}, pitch: { grip: "Coger la bola", keys: teclas(["Recta", "Curva", "Slider", "Lenta"], 0) },
-  punch: { grip: "Cubrirse", gauge: 70 }, canoe: {}, board: {}, handlebar: { grip: "Gas", gauge: 18 }, pedal: { gauge: 82 },
-  fly_body: { keys: [{ label: "Abrir paracaídas", color: "coral" }] }, fly_plane: { grip: "Acelerar" },
+  punch: { grip: "Cubrirse", gauge: 70 }, canoe: {}, board: { gauge: 60, keys: teclas(["Agarre", "Giro", "Mortal", "Saludar"]) }, handlebar: { grip: "Gas", gauge: 18 }, pedal: { gauge: 82 },
+  fly_body: { keys: [{ label: "Abrir paracaídas", color: "coral" }] }, fly_plane: { grip: "Acelerar", keys: teclas(["Frenar"]) },
 };
 const pasos = [["Mantén pulsado el botón: tienes la bola agarrada.", "Pon el dedo sobre la bola."], ["Balancea el brazo atrás y luego hacia delante, como en la bolera.", "Desliza hacia arriba: cuanto más rápido, más fuerza."], ["Suelta el botón (¡no el móvil!) y gira la muñeca para dar efecto.", "Curva el trazo para que la bola gire."]];
 const VISTAS = {

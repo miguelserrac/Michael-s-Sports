@@ -83,7 +83,7 @@ let mandoDe="",rotuloDe="";
 function mando(p){
   mandoDe=p.gesture;rotuloDe=p.grip||AGARRE[p.gesture]||"";
   const boton=p.grip&&!PROPIO.includes(p.gesture)?`<button class="agarre" data-zona="agarre"><b>${esc(p.grip)}</b></button>`:"";
-  return`<div class="mando m-${p.gesture} ${boton?"con-agarre":""}">${(MANDOS[p.gesture]||MANDOS.bowl)()}${boton}<button class="recentra" data-act="centra" aria-label="Centrar el mando" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.400"/><circle cx="12" cy="12" r="2.400" fill="currentColor"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg>Centrar</button><div class="lema">Suelta el botón, <b>no el móvil</b></div></div>`;
+  return`<div class="mando m-${p.gesture} ${boton?"con-agarre":""} ${vivo()?"sensores":""}">${(MANDOS[p.gesture]||MANDOS.bowl)()}${boton}<button class="recentra" data-act="centra" aria-label="Centrar el mando" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.400"/><circle cx="12" cy="12" r="2.400" fill="currentColor"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg>Centrar</button><div class="lema">Suelta el botón, <b>no el móvil</b></div></div>`;
 }
 const activo=()=>!!view&&(view.screen==="lesson"||view.screen==="pad"&&view.enabled);
 function rotula(){
