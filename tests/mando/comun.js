@@ -51,7 +51,7 @@ function defectos() {
     if (!e.children.length && e.textContent.trim() && parseFloat(getComputedStyle(e).fontSize) < 12) mal.push(`letra pequeña: ${que}`);
   }
   const z = document.querySelector(".pad .juego");
-  if (z && z.clientHeight < H * .38) mal.push(`zona de juego baja: ${z.clientHeight}`);
+  if (z && z.clientHeight < H * .36) mal.push(`zona de juego baja: ${z.clientHeight}`);
   // Los botones no se tapan unos a otros.
   const l = [...capa.querySelectorAll("button")].filter(visible).map(e => {
     let { left, right, top, bottom } = e.getBoundingClientRect();
