@@ -63,7 +63,7 @@ pub fn screen_name(s: Screen) -> &'static str {
         Screen::Profile => "los perfiles",
         Screen::Records => "los récords",
         Screen::Options | Screen::PadTest => "las opciones",
-        Screen::Studio => "el Estudio de Avatares",
+        Screen::Studio => "el Estudio de avatares",
         Screen::Match => "la partida",
     }
 }
@@ -148,7 +148,7 @@ impl Menu<'_> {
     fn screen(&self) -> (String, String, Vec<Group>) {
         match self.screen {
             Screen::Title => (
-                "¡Bienvenido a Isla Brisa!".into(),
+                "¡Hola! Esto es Isla Brisa".into(),
                 "Llevas el mando de los menús.".into(),
                 vec![group("", vec![go(Screen::Room, "enter", "Empezar").style("grande"), Button::avatar("Mi avatar"), self.qr()])],
             ),
@@ -236,7 +236,7 @@ impl Menu<'_> {
             }
             Screen::PadTest => ("Prueba de mando".into(), "Mira la tele.".into(), vec![group("Qué gesto", tries(self.prefs))]),
             Screen::Studio => (
-                "Estudio de Avatares".into(),
+                "Estudio de avatares".into(),
                 "Muévete con la cruceta o edita el tuyo aquí mismo.".into(),
                 vec![group("", vec![Button::new("save", "Guardar", UiAction::StudioSave).style("verde"), Button::new("random", "Al azar", UiAction::StudioRandom).style("oro"), Button::avatar("Mi avatar"), back()])],
             ),

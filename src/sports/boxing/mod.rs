@@ -53,7 +53,7 @@ pub static SPORT: SportDef = SportDef {
             mark: Mark { name: "Asaltos ganados", unit: "asaltos", digits: 0, lower: false },
             solo: [0.0, 2.0, 3.0],
             badges: [
-                Badge { title: "Por la vía rápida", text: "Gana en el primer asalto.", test: Test::Stat("first_round", 1.0) },
+                Badge { title: "Por la vía rápida", text: "Gana sin llegar a los puntos.", test: Test::Stat("knockout", 1.0) },
                 Badge { title: "Intocable", text: "Gana sin besar la lona.", test: Test::Stat("no_down", 1.0) },
                 Badge { title: "Contragolpe", text: "Conecta diez contragolpes en un combate.", test: Test::Stat("counters", 10.0) },
                 Badge { title: "Mil guantazos", text: "Conecta 1000 golpes en total.", test: Test::Total("punches", 1000.0) },
@@ -64,7 +64,7 @@ pub static SPORT: SportDef = SportDef {
     ],
     champion: Champion {
         name: "Tina Gancho",
-        line: "«Tranquila, solo duele el orgullo.»",
+        line: "«Calma: solo duele el orgullo.»",
         look: || AvatarSpec::guest("boxeo", "Tina Gancho", 15),
     },
     plugin,
@@ -95,7 +95,7 @@ mod tests {
     /// Los datos que apunta el combate son los que miran las insignias, y todas se pueden ganar.
     #[test]
     fn badges_use_real_numbers_and_are_within_reach() {
-        let kept = ["first_round", "no_down", "counters", "punches"];
+        let kept = ["knockout", "no_down", "counters", "punches"];
         for b in &SPORT.activities[0].badges {
             if let Test::Stat(name, _) | Test::Total(name, _) | Test::Secret(name, _) = b.test {
                 assert!(kept.contains(&name), "{}: {name}", b.title);
@@ -104,7 +104,7 @@ mod tests {
         let sharp = Hand { react: 0.28, dodge: 0.9, read: 0.95, pause: 0.34 };
         let games: Vec<bout::Bout> = (0..40).map(|s| play([true, false], [0.5, SKILLS[0]], 0.0, if s % 2 == 0 { sharp } else { GOOD }, s * 3 + 5).0).collect();
         let won = |b: &&bout::Bout| b.result.is_some_and(|r| r.0 == 0);
-        assert!(games.iter().filter(won).any(|b| b.round == 1 && b.result.is_some_and(|r| r.1 != How::Points)), "nadie gana en el primero");
+        assert!(games.iter().filter(won).any(|b| b.result.is_some_and(|r| r.1 != How::Points)), "nadie gana antes de los puntos");
         assert!(games.iter().filter(won).any(|b| b.men[0].downs == 0));
         assert!(games.iter().any(|b| b.men[0].counters >= 10), "{:?}", games.iter().map(|b| b.men[0].counters).max());
     }

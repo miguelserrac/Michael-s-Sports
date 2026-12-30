@@ -60,7 +60,7 @@ pub static SPORT: SportDef = SportDef {
             mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
             solo: [90.0, 140.0, 190.0],
             badges: [
-                Badge { title: "Primer dos cientos", text: "Llega a 200 puntos en una partida.", test: Test::Mark(200.0) },
+                Badge { title: "Los primeros doscientos", text: "Llega a 200 puntos en una partida.", test: Test::Mark(200.0) },
                 Badge { title: "Trescientos", text: "Firma la partida perfecta.", test: Test::Mark(300.0) },
                 Badge { title: "Pavo servido", text: "Encadena tres plenos seguidos.", test: Test::Stat("strikes_row", 3.0) },
                 Badge { title: "Mil bolos al suelo", text: "Derriba 1000 bolos entre todas tus partidas.", test: Test::Total("pins", 1000.0) },

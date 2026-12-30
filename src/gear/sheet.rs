@@ -104,6 +104,22 @@ fn pose(p: Piece) -> (f32, Quat) {
 
 pub fn sheets(s: &mut Studio) {
     use Piece::*;
+    // Cada peinado con cada casco, por delante y por detrás: nada debe atravesar la chapa.
+    for (n, turn) in [(0, -0.6), (1, PI + 0.6)] {
+        s.stage(&format!("gear-hair-{n}"), Vec3::new(0.0, 3.6, 18.0), Vec3::new(0.0, 2.05, 0.0), 0.245, move |kit| {
+            let mut v = vec![];
+            for (j, p) in [BattingHelmet, BikeHelmet, WaterHelmet, Headguard].into_iter().enumerate() {
+                for hair in 0..17u8 {
+                    let spec = crate::avatar::AvatarSpec { hair, ..default() };
+                    let at = Vec3::new((f32::from(hair) - 8.0) * 0.49, 1.95 - j as f32 * 1.0, j as f32 * 0.4);
+                    let e = kit.avatar(&spec, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)));
+                    wear(kit, e, p, look(j * 3));
+                    v.push(e);
+                }
+            }
+            v
+        });
+    }
     for (name, row) in [
         ("balls", &[BowlingBall, Basketball, TennisBall, Baseball, GolfBall, TableBall][..]),
         ("sticks", &[Racket, Paddle, Sword, Bat, Pin, Disc]),
