@@ -84,12 +84,7 @@ pub fn row(n: usize, gap: f32) -> Vec<f32> {
 
 /// Nombre sobre la cabeza de un avatar.
 pub fn name_over(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32) {
-    name_in(kit, e, i, session, height, None);
-}
-
-/// Lo mismo con la pantalla dividida: un rótulo por vista, para que se lea en todas.
-pub fn name_in_views(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, views: usize) {
-    (0..views).for_each(|k| name_in(kit, e, i, session, height, Some(k)));
+    name_tag(kit, WorldLabel::over(e, height), i, session);
 }
 
 /// Nombre para los demás: en la vista de cada persona salen los de quienes tiene a menos de `reach`
@@ -110,10 +105,6 @@ pub fn crown(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32,
     if session.len() > 1 && people.first() == Some(&i) {
         name_over(kit, e, i, session, height);
     }
-}
-
-fn name_in(kit: &mut Kit, e: Entity, i: usize, session: &Session, height: f32, view: Option<usize>) {
-    name_tag(kit, WorldLabel { view, ..WorldLabel::over(e, height) }, i, session);
 }
 
 fn name_tag(kit: &mut Kit, label: WorldLabel, i: usize, session: &Session) -> Entity {
