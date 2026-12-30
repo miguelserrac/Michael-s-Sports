@@ -434,7 +434,7 @@ pub fn wear(kit: &mut Kit, avatar: Entity, piece: Piece, look: Look) -> Entity {
             let mut s = SystemState::<(Kit, Query<&AvatarParts>)>::new(world);
             let (mut kit, parts) = s.get_mut(world);
             if let Ok(p) = parts.get(avatar) {
-                let mesh = build::under_helmet(&mut kit, &p.face.spec);
+                let mesh = build::under_helmet(&mut kit, &p.face.spec, worn::rim(piece));
                 kit.commands.entity(head).insert(Mesh3d(mesh));
             }
             s.apply(world);
@@ -503,9 +503,33 @@ mod tests {
     fn clubs_reach_the_ball() {
         for (piece, putt) in [(Piece::Driver, false), (Piece::Iron, false), (Piece::Wedge, false), (Piece::Putter, true)] {
             let far = crate::avatar::stances::golf_ball(putt).distance(crate::avatar::stances::golf_hands(putt));
-            let m = model(piece, 0, &Look::plain(Color::WHITE));
+            let m = model(piece, 0, &Look::of(Color::WHITE, PRO));
             let low = m.matt.points().iter().chain(m.shine.points()).map(|p| p.y).fold(0.0f32, f32::max);
             assert!((low - far).abs() < 0.075, "{piece:?}: {low} y la bola a {far}");
+        }
+    }
+
+    /// Ningún peinado atraviesa ningún casco: donde hay casco, el pelo va por dentro.
+    #[test]
+    fn no_hair_goes_through_a_helmet() {
+        use crate::avatar::spec::HAIR_NAMES;
+        for piece in [Piece::BattingHelmet, Piece::BikeHelmet, Piece::WaterHelmet, Piece::Headguard] {
+            let m = model(piece, 0, &Look::of(Color::WHITE, PRO));
+            // La chapa, en casillas de dirección: el punto más hundido de cada una. Lo que queda por
+            // debajo de la mandíbula son las tiras.
+            let cell = |p: Vec3| { let d = p.normalize(); ((d.x.atan2(d.z) * 12.0).round() as i32, (d.y.asin() * 12.0).round() as i32) };
+            let mut shell: std::collections::HashMap<(i32, i32), f32> = default();
+            for p in m.coat.points().iter().filter(|p| p.y > -0.12) {
+                let r = shell.entry(cell(*p)).or_insert(9.0);
+                *r = r.min(p.length());
+            }
+            assert!(shell.len() > 100, "{piece:?}: {}", shell.len());
+            for hair in 0..HAIR_NAMES.len() {
+                let s = crate::avatar::AvatarSpec { hair: hair as u8, ..default() };
+                let g = build::helmeted(&s, worn::rim(piece));
+                let out = g.points().iter().filter(|p| p.y > -0.12 && shell.get(&cell(**p)).is_some_and(|r| p.length() > r + 0.022)).count();
+                assert!(out * 200 < g.points().len(), "{piece:?}, {}: asoman {out} de {}", HAIR_NAMES[hair], g.points().len());
+            }
         }
     }
 }

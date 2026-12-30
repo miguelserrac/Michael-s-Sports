@@ -80,6 +80,7 @@ pub fn place_labels(
     scale: Res<UiScale>,
     window: Single<&Window>,
     time: Res<Time<Real>>,
+    replay: Option<Res<crate::play::replay::Replay>>,
     mut lifts: Local<EntityHashMap<f32>>,
     mut labels: Query<(Entity, &WorldLabel, &mut Node, &ComputedNode, &mut Visibility, Has<ChildOf>)>,
 ) {
@@ -89,6 +90,8 @@ pub fn place_labels(
     if cams.is_empty() {
         cams.push((None, camera.0, GlobalTransform::from(*camera.1)));
     }
+    // En una repetición, los nombres estarían donde quien juega ahora, no donde se le ve.
+    let past = replay.is_some_and(|r| r.active());
     // Los rótulos hijos de un lienzo se miden desde su esquina, no desde la ventana.
     let margin = (window.size() / scale.0 - CANVAS) / 2.0;
     for (e, l, mut node, size, mut vis, nested) in &mut labels {
@@ -103,6 +106,7 @@ pub fn place_labels(
         let point = base + l.at;
         let seen = cams
             .iter()
+            .filter(|_| !past || l.follow.is_none())
             // A pantalla entera valen los de la primera vista: si no, cada nombre saldría repetido.
             .filter(|(k, ..)| l.view.is_none_or(|v| v == k.unwrap_or(0)))
             .min_by(|a, b| a.2.translation().distance_squared(point).total_cmp(&b.2.translation().distance_squared(point)))

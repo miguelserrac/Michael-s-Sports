@@ -52,6 +52,16 @@ fn dome(g: &mut Geo, r: Vec3, rim: impl Fn(f32, f32) -> f32, bump: impl Fn(Vec3)
     g.tube(&edge, 0.0085, CREAM);
 }
 
+/// Borde de cada casco, para que el pelo que cae dentro no lo atraviese (`build::under_helmet`).
+pub(super) fn rim(piece: Piece) -> crate::avatar::build::Rim {
+    match piece {
+        Piece::BattingHelmet => [0.095, 0.010, -0.045, 0.150],
+        Piece::BikeHelmet => [0.120, 0.025, -0.035, 0.0],
+        Piece::Headguard => [0.105, -0.160, -0.160, 0.0],
+        _ => [0.050, -0.090, -0.050, 0.0],
+    }
+}
+
 /// Barbuquejo: dos tiras de la oreja a la barbilla.
 fn strap(g: &mut Geo, c: Color) {
     g.tex(Tex::Cloth);
