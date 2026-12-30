@@ -1,5 +1,17 @@
 //! Deportes de aire.
 
+mod craft;
+mod duel;
+mod duel_stage;
+mod flight;
+mod jump;
+mod jump_stage;
+mod scene;
+mod tour;
+mod tour_stage;
+#[cfg(test)]
+mod trial;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;
@@ -20,8 +32,8 @@ pub static SPORT: SportDef = SportDef {
             id: ActivityId::Skydive,
             slug: "aire-paracaidas",
             title: "Paracaidismo",
-            text: "Salta sobre el volcán, forma figuras con los demás paracaidistas y aterriza en la diana de la playa.",
-            minutes: "4-6",
+            text: "Salta sobre el volcán, haz fotos de grupo en plena caída y aterriza en la diana de la playa.",
+            minutes: "2-3",
             players: (1, 4),
             humans: 4,
             pace: Pace::Together,
@@ -39,21 +51,21 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Acércate a los demás para la foto.",
                 },
                 Step {
-                    sensors: "Abre el paracaídas a tiempo y planea hasta la diana.",
+                    sensors: "Pulsa para abrir el paracaídas y planea hasta la diana.",
                     touch: "Toca para abrir el paracaídas.",
                     keys: "Tu tecla abre el paracaídas.",
                 },
             ],
             mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
-            solo: [70.0, 120.0, 200.0],
+            solo: [70.0, 110.0, 150.0],
             badges: [
-                Badge { title: "Postal desde el cielo", text: "Suma 180 puntos en un salto.", test: Test::Mark(180.0) },
+                Badge { title: "Postal desde el cielo", text: "Suma 170 puntos en un salto.", test: Test::Mark(170.0) },
                 Badge { title: "En el centro", text: "Aterriza en el mismo centro de la diana.", test: Test::Stat("bullseye", 1.0) },
                 Badge { title: "Corro completo", text: "Haz una foto con cinco paracaidistas.", test: Test::Stat("group", 5.0) },
-                Badge { title: "Mil metros, mil veces", text: "Cae 100 kilómetros en total.", test: Test::Total("metres", 100000.0) },
+                Badge { title: "Cien kilómetros de caída", text: "Cae 100 kilómetros, sumando todos tus saltos.", test: Test::Total("metres", 100000.0) },
                 Badge { title: "Hola, gaviota", text: "Alguien más vuela por aquí.", test: Test::Secret("gull", 1.0) },
             ],
-            ready: false,
+            ready: true,
         },
         Spec {
             id: ActivityId::FreeFlight,
@@ -78,28 +90,28 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Mantén tu tecla para acelerar.",
                 },
                 Step {
-                    sensors: "Pasa cerca de los globos con letra para descubrir sitios.",
-                    touch: "Pasa cerca de los globos con letra.",
-                    keys: "Pasa cerca de los globos con letra.",
+                    sensors: "Sigue la flecha y pasa cerca de los globos con interrogante.",
+                    touch: "Sigue la flecha y pasa cerca de los globos con interrogante.",
+                    keys: "Sigue la flecha y pasa cerca de los globos con interrogante.",
                 },
             ],
-            mark: Mark { name: "Descubiertos", unit: "sitios", digits: 0, lower: false },
+            mark: Mark { name: "Rincones", unit: "rincones", digits: 0, lower: false },
             solo: [6.0, 14.0, 28.0],
             badges: [
-                Badge { title: "Guía local", text: "Descubre 25 sitios en un vuelo.", test: Test::Mark(25.0) },
-                Badge { title: "Los ochenta", text: "Descubre toda Isla Brisa.", test: Test::Stat("all_sights", 80.0) },
+                Badge { title: "Guía local", text: "Pasa por 25 rincones en un vuelo.", test: Test::Mark(25.0) },
+                Badge { title: "Los ochenta", text: "Descubre toda Isla Brisa, a todas horas.", test: Test::Stat("all_sights", 80.0) },
                 Badge { title: "Por el ojo de la aguja", text: "Pasa por debajo del gran puente.", test: Test::Stat("under_bridge", 1.0) },
                 Badge { title: "Horas de vuelo", text: "Vuela durante una hora en total.", test: Test::Total("seconds", 3600.0) },
                 Badge { title: "Dentro del volcán", text: "Está dormido… ¿verdad?", test: Test::Secret("crater", 1.0) },
             ],
-            ready: false,
+            ready: true,
         },
         Spec {
             id: ActivityId::BalloonFight,
             slug: "aire-globos",
             title: "Combate de globos",
             text: "Dos a cuatro avionetas con globos atados a la cola. Pincha los de los demás y protege los tuyos.",
-            minutes: "3-5",
+            minutes: "3-4",
             players: (2, 4),
             humans: 4,
             pace: Pace::Together,
@@ -112,26 +124,26 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Las flechas son el timón.",
                 },
                 Step {
-                    sensors: "Ponte detrás de otro avión y pulsa para disparar.",
-                    touch: "Ponte detrás de otro y toca Disparar.",
-                    keys: "Ponte detrás de otro y pulsa tu tecla.",
+                    sensors: "Ponte detrás de otro avión y mantén Disparar.",
+                    touch: "Ponte detrás de otro y mantén Disparar.",
+                    keys: "Ponte detrás de otro y mantén tu tecla.",
                 },
                 Step {
-                    sensors: "Cada globo que pinches es un punto. Coge estrellas para rearmarte.",
-                    touch: "Cada globo que pinches es un punto.",
-                    keys: "Cada globo que pinches es un punto.",
+                    sensors: "Cada globo pinchado es un punto. El dorado vale dos y te devuelve uno.",
+                    touch: "Cada globo pinchado es un punto. El dorado vale dos y te devuelve uno.",
+                    keys: "Cada globo pinchado es un punto. El dorado vale dos y te devuelve uno.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "globos", digits: 0, lower: false },
-            solo: [6.0, 14.0, 24.0],
+            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            solo: [8.0, 18.0, 32.0],
             badges: [
-                Badge { title: "Alfiler", text: "Pincha 20 globos en un combate.", test: Test::Mark(20.0) },
+                Badge { title: "Alfiler", text: "Pincha 20 globos en un combate.", test: Test::Stat("pops", 20.0) },
                 Badge { title: "Cola intacta", text: "Acaba con todos tus globos.", test: Test::Stat("intact", 1.0) },
-                Badge { title: "Tres de golpe", text: "Pincha tres globos en dos segundos.", test: Test::Stat("triple", 1.0) },
+                Badge { title: "Tres de golpe", text: "Pincha tres globos en un segundo.", test: Test::Stat("triple", 1.0) },
                 Badge { title: "Quinientos globos", text: "Pincha 500 globos en total.", test: Test::Total("pops", 500.0) },
                 Badge { title: "As de la bahía", text: "Gana a Ícaro Nube.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {
@@ -144,12 +156,22 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    crate::play::install(app, ActivityId::Skydive, jump_stage::setup, jump_stage::play);
+    crate::play::install(app, ActivityId::FreeFlight, tour_stage::setup, tour_stage::play);
+    crate::play::install(app, ActivityId::BalloonFight, duel_stage::setup, duel_stage::play);
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
-fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+fn poster(kit: &mut Kit, id: ActivityId, kids: &mut Vec<Entity>) -> View {
+    match id {
+        ActivityId::Skydive => scene::jump_poster(kit, kids),
+        ActivityId::BalloonFight => scene::duel_poster(kit, kids),
+        _ => scene::tour_poster(kit, kids),
+    }
 }
