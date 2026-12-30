@@ -216,6 +216,8 @@ pub struct Stage {
     /// Lo que gritan los bolos: impactos del fotograma anterior, para el sonido.
     crash: f32,
     last: Option<Outcome>,
+    /// Bolos en pie y cuánto hace que no cae ninguno.
+    calm: (usize, f32),
     spots: Vec<Vec3>,
     /// A qué lado queda el retorno de bolas.
     rack: f32,
@@ -260,7 +262,7 @@ impl Stage {
         kit.adopt(root, &kids);
         Self {
             lanes, on: 0, feel: setup.feel, root, step: Step::Idle, player: 0, shift: 0.0, held: None, balls, back: vec![Some(0.0); n], pending: None, warned: false, pulled: 0.0, plan: None, wait: 0.0,
-            thrown: throw::pocket(false), before: 0, bumped: false, spied: false, spy: None, crash: 0.0, last: None, spots, rack, five: None, t: 0.0,
+            thrown: throw::pocket(false), before: 0, bumped: false, spied: false, spy: None, crash: 0.0, last: None, calm: (0, 0.0), spots, rack, five: None, t: 0.0,
         }
     }
 
@@ -492,7 +494,7 @@ impl Stage {
         self.before = run.world.standing();
         run.world.launch(l);
         self.thrown = l;
-        (self.bumped, self.spied, self.crash) = (false, false, 0.0);
+        (self.bumped, self.spied, self.crash, self.calm) = (false, false, 0.0, (0, 0.0));
         self.step = Step::Roll(0.0);
         sfx_with(&mut h.kit.commands, Sfx::BallDown, 0.55 + 0.06 * l.speed, 1.15 - 0.03 * l.speed);
         h.court.buzz(self.player, Haptic::Hit);
@@ -523,7 +525,10 @@ impl Stage {
         let stuck = ball.vel.length() < 0.35 && t > 1.5;
         let touched = run.pins.iter().any(|p| !p.asleep || !p.standing(run.deck));
         let limit = if many { 9.5 } else { 8.0 };
-        let still = run.settled();
+        let up = run.standing();
+        self.calm = if self.calm.0 == up { (up, self.calm.1 + dt) } else { (up, 0.0) };
+        // Un bolo que se queda temblando no hace esperar a nadie.
+        let still = run.settled() || self.calm.1 > 1.2;
         if !((past || stuck) && still || t > limit) {
             return None;
         }

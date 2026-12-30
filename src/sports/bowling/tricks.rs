@@ -114,7 +114,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>, mut sk
             let marks: Vec<_> = (0..n).map(|i| Some(b.sum(i) as f32)).collect();
             h.court.finish(rank(&marks, false, |i| {
                 let full = b.marks[i].iter().filter(|m| **m == 20).count();
-                format!("{} puntos, {}", b.sum(i), if full == 1 { "1 pleno".into() } else { format!("{full} plenos") })
+                ten::brief(n, format!("{} puntos, {}", b.sum(i), if full == 1 { "1 pleno".into() } else { format!("{full} plenos") }))
             }));
         }
         return;

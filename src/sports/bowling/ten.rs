@@ -51,7 +51,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
         stage.run(&mut h, "");
         if t <= 0.0 {
             let marks: Vec<_> = b.sheets.iter().map(|s| Some(s.score() as f32)).collect();
-            h.court.finish(rank(&marks, false, |i| b.sheets[i].summary()));
+            h.court.finish(rank(&marks, false, |i| brief(n, b.sheets[i].summary())));
         }
         return;
     }
@@ -101,6 +101,11 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
             stage.farewell(&mut h, best);
         }
     }
+}
+
+/// Con muchos en la tabla final solo cabe la cifra.
+pub fn brief(n: usize, detail: String) -> String {
+    if n > 4 { detail.split(',').next().unwrap_or_default().into() } else { detail }
 }
 
 /// Velocidad y efecto, para que se vea que cada cosa cuenta.

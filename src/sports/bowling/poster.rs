@@ -64,7 +64,9 @@ fn floor(kit: &mut Kit, half: f32, kids: &mut Vec<Entity>) {
     }
     kids.push(kit.toy(g, Transform::IDENTITY));
     let back = alley::backdrop(kit);
-    kit.commands.entity(back).insert(Transform::from_xyz(0.0, -0.95, -5.2).with_scale(Vec3::splat(1.5)));
+    // Más grande cuanto más abierta es la foto, para que no asome el borde.
+    let k = if half > 1.0 { 1.4 } else { 1.05 };
+    kit.commands.entity(back).insert(Transform::from_xyz(2.0, -0.15 - k, -5.2).with_scale(Vec3::splat(k)));
     kids.push(back);
 }
 

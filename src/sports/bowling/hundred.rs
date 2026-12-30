@@ -68,7 +68,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Hundred>) {
         stage.run(&mut h, "");
         if t <= 0.0 {
             let marks: Vec<_> = (0..n).map(|i| Some(b.sum(i) as f32)).collect();
-            h.court.finish(rank(&marks, false, |i| format!("{} bolos, la mejor bola {}", b.sum(i), b.balls[i].iter().max().unwrap_or(&0))));
+            h.court.finish(rank(&marks, false, |i| ten::brief(n, format!("{} bolos, la mejor bola {}", b.sum(i), b.balls[i].iter().max().unwrap_or(&0)))));
         }
         return;
     }
