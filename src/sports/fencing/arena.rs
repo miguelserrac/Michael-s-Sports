@@ -220,7 +220,7 @@ fn tell(e: News, a: &mut Arena, kit: &mut Kit, court: &mut Court, cams: &mut Cam
         News::Wind { .. } => sfx_with(&mut kit.commands, Sfx::Whoosh, 0.25, 0.7),
         News::Feint { .. } => sfx_with(&mut kit.commands, Sfx::Whoosh, 0.3, 1.0),
         News::Strike { who, dir, wait } => {
-            let at = chest(a, 1 - who).lerp(chest(a, who), 0.12) + blow(dir, who) * 0.10;
+            let at = chest(a, 1 - who).lerp(chest(a, who), 0.07) + blow(dir, who) * 0.06;
             stuff.act(who, |p| { p.strike(Action::Cut(dir), wait).meet(at); });
             stuff.glow(who, true);
             sfx_with(&mut kit.commands, Sfx::Slash, 0.45, 1.1);

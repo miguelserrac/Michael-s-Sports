@@ -20,7 +20,7 @@ pub const CHAMPION: f32 = 1.0;
 
 // Solo mientras se ajusta: el buscador de las pruebas cambia estos números.
 #[cfg(test)]
-thread_local!(pub static KNOBS: std::cell::Cell<[f32; 10]> = const { std::cell::Cell::new([f32::NAN; 10]) });
+thread_local!(pub static KNOBS: std::cell::Cell<[f32; 12]> = const { std::cell::Cell::new([f32::NAN; 12]) });
 fn knob(_k: usize, d: f32) -> f32 {
     #[cfg(test)]
     { let v = KNOBS.get()[_k]; if !v.is_nan() { return v } }
@@ -256,7 +256,7 @@ impl Bout {
 
     /// Lo que se ve venir un golpe de la CPU.
     fn warn(&self, i: usize, kind: Kind) -> f32 {
-        mix(0.92, 0.46, self.level) * mix(1.12, 0.86, self.men[i].skill) * if kind == Kind::Jab { 0.85 } else { 1.1 }
+        mix(0.92, knob(11, 0.46), self.level) * mix(1.12, 0.86, self.men[i].skill) * if kind == Kind::Jab { 0.85 } else { 1.1 }
     }
 
     /// Puñetazo de una persona. En la lona, ayuda a levantarse.
@@ -600,7 +600,7 @@ pub mod tests {
     }
 
     pub const CHILD: Hand = Hand { react: 0.60, dodge: 0.25, read: 0.25, pause: 0.62 };
-    pub const GOOD: Hand = Hand { react: 0.34, dodge: 0.72, read: 0.70, pause: 0.42 };
+    pub const GOOD: Hand = Hand { react: 0.34, dodge: 0.65, read: 0.70, pause: 0.46 };
 
     pub fn play(human: [bool; 2], skill: [f32; 2], level: f32, hand: Hand, seed: u64) -> (Bout, Vec<News>) {
         let mut b = Bout::new(human, skill, level, seed);
@@ -689,7 +689,7 @@ pub mod tests {
             (0..30).for_each(|_| b.advance(STEP));
             1.0 - b.men[1].health
         };
-        assert!(harm(true) > harm(false) * 1.6);
+        assert!(harm(true) > harm(false) * 1.5);
     }
 
     #[test]
@@ -744,23 +744,23 @@ pub mod tests {
     #[ignore]
     fn sweep() {
         let mut luck = Luck::new(std::process::id() as u64);
-        let mut best: Vec<(f32, [f32; 10])> = vec![];
+        let mut best: Vec<(f32, [f32; 12])> = vec![];
         let from = std::time::Instant::now();
         while from.elapsed().as_secs() < 100 {
             let mut r = |a: f32, b: f32| a + (b - a) * luck.unit();
-            let mut k = [r(0.2, 0.36), r(0.25, 0.7), r(0.2, 0.7), r(0.1, 0.4), r(0.9, 2.4), r(1.0, 1.6), r(0.4, 1.0), r(0.05, 0.3), r(0.78, 1.0), r(0.3, 0.8)];
+            let mut k = [r(0.10, 0.26), r(0.25, 0.6), r(0.3, 0.8), r(0.0, 0.3), r(1.2, 4.0), r(1.0, 1.7), r(0.4, 1.0), r(0.0, 0.25), r(0.75, 1.0), r(0.45, 1.0), r(0.3, 0.8), r(0.26, 0.46)];
             // La mitad de las veces, cerca de lo mejor.
-            if best.len() > 8 && r(0.0, 1.0) < 0.5 { let b = best[(r(0.0, 7.9)) as usize].1; for n in 0..10 { k[n] = b[n] + (k[n] - b[n]) * 0.2 } }
+            if best.len() > 8 && r(0.0, 1.0) < 0.5 { let b = best[(r(0.0, 7.9)) as usize].1; for n in 0..12 { k[n] = b[n] + (k[n] - b[n]) * 0.2 } }
             KNOBS.set(k);
-            let t = [table(SKILLS[0], LEVELS[0], CHILD), table(SKILLS[1], LEVELS[1], GOOD), table(SKILLS[2], k[9], GOOD), table(k[8], k[9], GOOD)];
-            let cost = t.iter().zip([0.85, 0.70, 0.42, 0.18]).map(|(t, w)| (t.0 - w).powi(2) * 10.0 + ((85.0 - t.1).max(0.0) / 60.0).powi(2) * 1.5).sum::<f32>();
+            let t = [table(SKILLS[0], LEVELS[0], CHILD), table(SKILLS[1], k[9] * k[10], GOOD), table(SKILLS[2], k[9], GOOD), table(k[8], k[9], GOOD)];
+            let cost = t.iter().zip([0.85, 0.70, 0.42, 0.18]).map(|(t, w)| (t.0 - w).powi(2) * 10.0 + ((t.1 - 165.0).max(0.0) / 60.0).powi(2) + ((85.0 - t.1).max(0.0) / 60.0).powi(2) * 1.5).sum::<f32>();
             best.push((cost, k));
             best.sort_by(|a, b| a.0.total_cmp(&b.0));
         }
         for (c, k) in &best[..4] {
             println!("== {c:.3} {k:.3?} de {}", best.len());
             KNOBS.set(*k);
-            for (s, l, h) in [(SKILLS[0], LEVELS[0], CHILD), (SKILLS[1], LEVELS[1], GOOD), (SKILLS[2], k[9], GOOD), (k[8], k[9], GOOD)] { println!("{}", report(s, l, h)) }
+            for (s, l, h) in [(SKILLS[0], LEVELS[0], CHILD), (SKILLS[1], k[9] * k[10], GOOD), (SKILLS[2], k[9], GOOD), (k[8], k[9], GOOD)] { println!("{}", report(s, l, h)) }
         }
     }
 

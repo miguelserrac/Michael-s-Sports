@@ -66,14 +66,15 @@ pub fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
     // así que es una lámina ondulada que se aclara junto a la piedra.
     let wave = |p: Vec2| (p.y * 4.6 + (p.x * 3.1).sin() * 0.9).sin() * 0.55 + (p.x * 3.7 - p.y * 2.1).sin() * 0.45;
     let mut g = Geo::new();
-    g.tex(Tex::Plain).surface(220, 28, true, |u, v| {
+    g.tex(Tex::Plain).surface(260, 40, true, |u, v| {
         let (a, r) = (-u * TAU, SHORE + 0.02 - (SHORE - ISLE + 0.1) * v);
         let p = Vec2::new(a.cos(), a.sin()) * r;
         Vec3::new(p.x, WATER + wave(p) * 0.012, p.y)
     }, |p, _| {
         let (k, r) = (wave(p.xz()), p.xz().length());
         let edge = 1.0 - ((r - ISLE).min(SHORE - r) * 1.6).clamp(0.0, 1.0);
-        if k > 0.82 { hex(0xe2fafa) } else { mix(mix(hex(0x1190b4), hex(0x3cc4d4), (k * 0.5 + 0.5).clamp(0.0, 1.0)), hex(0x8fe6e4), edge * 0.7) }
+        let c = mix(mix(hex(0x1190b4), hex(0x3cc4d4), (k * 0.5 + 0.5).clamp(0.0, 1.0)), hex(0x8fe6e4), edge * 0.7);
+        mix(c, hex(0xd8f6f8), ((k - 0.45) * 1.8).clamp(0.0, 1.0).powi(2) * 0.55)
     });
     let e = kit.toy(g, Transform::IDENTITY);
     kit.commands.entity(e).insert(NotShadowCaster);

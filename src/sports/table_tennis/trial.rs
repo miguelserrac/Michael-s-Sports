@@ -49,6 +49,7 @@ fn people_at_the_table() {
     let mut misses: BTreeMap<String, Vec<f32>> = default();
     let wanted: Vec<String> = std::env::var("ONLY").unwrap_or("aro-1".into()).split(',').map(String::from).collect();
     let mut done = 0;
+    let mut meets = [Vec3::ZERO; 2];
     let clock = std::time::Instant::now();
     while done < wanted.len() && clock.elapsed().as_secs() < 120 {
         s.run(0.05);
@@ -63,7 +64,10 @@ fn people_at_the_table() {
         let mut balls = [Vec3::ZERO; 2];
         if let Some(duel) = world.get_resource::<Duel>() {
             let r = &duel.r;
-            (left, balls) = (std::array::from_fn(|i| r.countdown(i).map(|c| c.0)), [r.ball.at; 2]);
+            left = std::array::from_fn(|i| r.countdown(i).map(|c| c.0));
+            // En el instante del golpe la bola ya sale: se mide contra donde estaba.
+            if let Some(d) = r.due { meets[d.who] = d.plan.at }
+            balls = meets;
             match r.stage {
                 Stage::Ready(t) if r.clock - t > 1.0 => {
                     if r.bodies[r.server()].human { name = Some("espera") }
@@ -77,7 +81,8 @@ fn people_at_the_table() {
         } else if let Some(d) = world.get_resource::<Drill>() {
             for (i, l) in d.lanes().enumerate() {
                 left[i] = l.0.countdown().map(|c| c.0);
-                balls[i] = l.0.ball.at + Vec3::X * l.1;
+                if let Some(d) = l.0.due { meets[i] = d.plan.at + Vec3::X * l.1 }
+                balls[i] = meets[i];
                 if l.0.fed % 6 == 5 && l.0.ball.at.z.abs() < 0.05 { name = Some("bola") }
             }
         }

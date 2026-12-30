@@ -370,8 +370,8 @@ fn referee(f: &Fight, judge: &mut Referee, dt: f32) {
     let side = Vec3::new(axis.z, 0.0, -axis.x);
     let (goal, look) = match f.b.stage {
         Stage::Floor { who, .. } => (f.spot(who) - side * 1.25, f.spot(who)),
-        // Al fondo, detrás del rival de quien mira.
-        _ if f.owners.is_empty() => (mid - side * 1.55 - f.axis(f.viewer()) * 1.25, mid),
+        // Fuera del plano de quien mira, por su izquierda.
+        _ if f.owners.is_empty() => { let a = f.axis(f.viewer()); (mid + a * 1.6 - Vec3::new(a.z, 0.0, -a.x) * 1.5, mid) }
         _ => (mid - side * 2.0, mid),
     };
     let goal = Vec3::new(goal.x.clamp(-2.35, 2.35), FLOOR, goal.z.clamp(-2.35, 2.35));

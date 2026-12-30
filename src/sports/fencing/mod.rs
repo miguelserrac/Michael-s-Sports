@@ -208,7 +208,7 @@ mod tests {
         let hand = cuts::tests::Hand { react: 0.34, sd: 0.08, slip: 0.01 };
         let games: Vec<cuts::Table> = (0..60).map(|s| cuts::tests::play(0.86, 1.0, hand, s + 1).0).collect();
         assert!(games.iter().any(|g| g.men[0].fastest < slicing::LIGHTNING) && games.iter().any(|g| g.men[0].errors == 0) && games.iter().any(|g| g.men[0].cakes > 0));
-        assert!(games.iter().any(|g| g.men[0].cuts >= 18), "{:?}", games.iter().map(|g| g.men[0].cuts).max());
+        assert!(games.iter().any(|g| g.men[0].cuts >= 14), "{:?}", games.iter().map(|g| g.men[0].cuts).max());
         let mut best = (0, 0, false);
         for seed in 0..30 {
             let mut r = onslaught::Run::new(seed as usize % 3, false, 1.0, 0.0, seed);

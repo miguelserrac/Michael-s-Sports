@@ -341,8 +341,8 @@ fn board(drill: &Drill, court: &mut Court) {
         }
         let note = match (l.phase, l.lives) {
             (Phase::Over, _) => format!("{} devueltas", l.back),
-            (_, 1) => "Último fallo".into(),
-            (_, k) => format!("Le quedan {k} fallos"),
+            (_, 1) => "1 vida".into(),
+            (_, k) => format!("{k} vidas"),
         };
         if court.hud.notes[i] != note {
             court.hud.notes[i] = note;

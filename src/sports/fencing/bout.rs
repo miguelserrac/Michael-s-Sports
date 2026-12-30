@@ -10,7 +10,7 @@ use crate::sports::tennis::ai::{Luck, mix};
 /// Lo buena que es la CPU y lo que se perdona, en fácil, medio y difícil.
 pub const SKILLS: [f32; 3] = [0.35, 0.50, 0.68];
 pub const LEVELS: [f32; 3] = [0.0, 0.20, 0.30];
-pub const CHAMPION: f32 = 0.78;
+pub const CHAMPION: f32 = 0.75;
 
 /// Paso de la simulación.
 pub const STEP: f32 = 1.0 / 120.0;

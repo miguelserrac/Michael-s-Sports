@@ -92,7 +92,7 @@ impl Stuff<'_, '_> {
 pub fn behind(end: f32, x: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     let near = (focus.x - x).clamp(-1.6, 1.6);
     if narrow {
-        (Vec3::new(x + near * 0.18, 4.35, end * 5.3), Vec3::new(x + near * 0.30, 0.72, end * 0.25), 0.70)
+        (Vec3::new(x + near * 0.18, 4.35, end * 5.3), Vec3::new(x + near * 0.30, 0.72, end * 0.25), 0.60)
     } else {
         (Vec3::new(x + near * 0.20, 4.10, end * 5.0), Vec3::new(x + near * 0.32, 0.80, -end * 0.05), 0.64)
     }
