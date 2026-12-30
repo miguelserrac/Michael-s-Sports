@@ -22,7 +22,7 @@ use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad};
 use crate::play::hud::{Corner, Map, Piece, small_map};
 use crate::play::rush::{self, Rush};
-use crate::play::views::Cameras;
+use crate::play::views::{Cameras, Only, slot};
 use crate::play::{Court, Match, crowd, decimal, fx, rank};
 use crate::progress::Progress;
 use crate::props;
@@ -38,6 +38,8 @@ const LINGER: f32 = 5.0;
 const POSE: f32 = 1.5;
 /// Dibujos de la onda de la ropa.
 const WAVE: usize = 8;
+/// Luz de la luna y del cielo en los saltos de noche.
+const MOON: (f32, f32) = (5_600.0, 1_350.0);
 const PIECES: [&str; 5] = ["mapa", "altura", "viento", "aviso", "diana"];
 const GOLD: Color = hex(0xffc93c);
 const CORAL: Color = hex(0xff7a5c);
@@ -192,13 +194,14 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
             kids.push(wisp);
         }
         let rush = people.contains(&i).then(|| rush::spawn(&mut kit, 3.0));
+        if let Some(r) = rush { kit.commands.entity(r).insert(Only(i)); }
         kids.push(avatar);
         kids.extend(rush);
         bodies.push(Body { avatar, rush, open: 0.0, yaw: 0.0, swing: Vec2::ZERO, names });
     }
     for i in people.iter().copied() {
         let mesh = super::craft::arrow(&mut kit, PLAYER_COLORS[i], i);
-        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Guide(i), NotShadowCaster)).id());
+        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Guide(i), Only(i), NotShadowCaster)).id());
     }
     // El avión del club, con las puertas abiertas.
     let look = gear::Look::plain(CORAL);
@@ -339,6 +342,10 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         w.crowd.cheer(1.0);
         w.gaze.wave();
     }
+    // De noche, con luna llena: hay que ver a los demás y el suelo.
+    if w.mood.want.night > 0.9 && w.mood.want.brightness < MOON.1 {
+        (w.mood.want.lux, w.mood.want.brightness) = MOON;
+    }
     draw(st, &court, &mut w, &mut q, dt);
     // Desde tan arriba, el aire tiene que estar más limpio para que se vea la isla.
     let clear = st.haze + (st.jump.level.max(0.0) * 0.08).round() * 60.0;
@@ -380,7 +387,7 @@ fn heading_back(j: &Jump) -> f32 {
 /// Aviso junto a uno: en caída libre, por delante de la cabeza; colgado, por encima.
 fn say(kit: &mut Kit, st: &Stage, i: usize, text: &str, size: f32, c: Color, seconds: f32) {
     let at = if st.jump.who[i].mode == Mode::Fall { st.jump.ahead.extend(0.0).xzy() * 2.3 + Vec3::Y * 0.4 } else { Vec3::Y * 3.1 };
-    fx::pop_beside(kit, st.bodies[i].avatar, at, text, size, c, seconds);
+    fx::pop_beside(kit, st.bodies[i].avatar, slot(&st.split, i), at, text, size, c, seconds);
 }
 
 #[allow(clippy::too_many_arguments)]

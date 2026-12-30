@@ -9,6 +9,7 @@ use crate::catalog::Sport;
 use crate::gear::{self, Piece as Gear, Ride};
 use crate::geo::*;
 use crate::kit::Kit;
+use crate::play::views::Only;
 use crate::play::replay::Recorded;
 use crate::play::rush::{self, Rush};
 use crate::play::{Match, fx};
@@ -42,6 +43,7 @@ pub fn spawn(kit: &mut Kit, session: &Session, game: &Match, progress: &Progress
     }
     fx::name_for_others(kit, plane, i, session, 2.6, people, 260.0);
     let rush = rush::spawn(kit, 4.2);
+    kit.commands.entity(rush).insert(Only(i));
     Craft { plane, avatar, rush, heading: p.dir(), prop: 0.0 }
 }
 
