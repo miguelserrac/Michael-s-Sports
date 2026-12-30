@@ -750,9 +750,7 @@ mod tests {
             let ring = Vec3::new(p.x, 0.0, p.z).normalize();
             assert!((*p - ring).dot(*n) > 0.0);
         }
-        for o in [star_outline(5, 1.0, 0.5)] {
-            let area: f32 = (0..o.len()).map(|i| o[i].perp_dot(o[(i + 1) % o.len()])).sum();
-            assert!(area > 0.0);
-        }
+        let o = star_outline(5, 1.0, 0.5);
+        assert!((0..o.len()).map(|i| o[i].perp_dot(o[(i + 1) % o.len()])).sum::<f32>() > 0.0);
     }
 }
