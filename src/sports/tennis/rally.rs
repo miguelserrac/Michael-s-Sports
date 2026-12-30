@@ -156,8 +156,11 @@ pub const WARN: f32 = 8.0;
 const WINDUP: f32 = 0.42;
 /// Lo menos que tarda la raqueta en llegar a la bola desde que se decide el golpe.
 const SOONEST: f32 = 0.05;
-/// Lo más lejos de su sitio, en metros, a lo que se llega estirando el cuerpo y el brazo.
-const STRETCH: f32 = 0.55;
+/// Lo más lejos de su sitio, en metros, a lo que se llega estirando el cuerpo y el brazo. En el revés
+/// el brazo cruza el cuerpo y da menos de sí.
+fn stretch(s: Stroke) -> f32 {
+    if s == Stroke::Backhand { 0.36 } else { 0.55 }
+}
 
 /// Lo que se corre en los últimos pasos, en m/s.
 fn dash(run: f32) -> f32 {
@@ -416,7 +419,7 @@ impl Rally {
                     let late = made - (d.when - LEAD + self.bodies[i].habit);
                     match timing(late, &self.patience(&d)) {
                         // Pasa de largo: ni estirándose.
-                        Some(_) if self.short(&d) > STRETCH => self.air(i, None),
+                        Some(_) if self.short(&d) > stretch(d.plan.stroke) => self.air(i, None),
                         Some(u) => {
                             self.learn(i, late);
                             let stretch = (-d.plan.spare * 2.0).clamp(0.0, 1.0);
