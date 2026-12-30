@@ -34,7 +34,7 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
     const [x, y] = await caja(".zona");
     await dedo("touchStart", [x, y + 80]); await foto(g + "-cogida"); await arrastra([x, y + 80], [x, y - 70]); await dedo("touchEnd"); await p.waitForTimeout(60);
     const s = de("swipe")[0];
-    exige(tipos() === "grip,grip,swipe" && dicho[0].on && !dicho[1].on && dicho[1].touch && s.y > .3 && cerca(s.x, 0, .03) && s.v > 1, `${g}: coger, soltar y lanzar`);
+    exige(tipos() === "grip,grip,swipe" && dicho[0].on && !dicho[1].on && dicho[1].touch && s.y > .3 && cerca(s.x, 0, .03) && s.v > .4, `${g}: coger, soltar y lanzar`);
   }
   await mando("bowl", { grip: "Coger" });
   { // Curva a la derecha, dejar la bola, dedo que se sale de la pantalla y corte del sistema.
