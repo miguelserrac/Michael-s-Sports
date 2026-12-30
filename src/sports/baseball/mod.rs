@@ -1,5 +1,12 @@
 //! Béisbol.
 
+pub mod ai;
+pub mod field;
+pub mod flight;
+pub mod game;
+pub mod rules;
+pub mod scene;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;
@@ -8,6 +15,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::play;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Baseball,
@@ -51,27 +59,31 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Portería cerrada", text: "Gana sin que anoten.", test: Test::Stat("shutout", 1.0) },
                 Badge { title: "Con las bases llenas", text: "Haz un jonrón con las bases llenas.", test: Test::Stat("grand_slam", 1.0) },
                 Badge { title: "Cien batazos", text: "Conecta 100 batazos en total.", test: Test::Total("hits", 100.0) },
-                Badge { title: "Adiós, Rocky", text: "Gana al equipo de Rocky Jonrón.", test: Test::Champion },
+                Badge { title: "Adiós, Roque", text: "Gana al equipo de Roque Jonrón.", test: Test::Champion },
             ],
             ready: false,
         },
     ],
     champion: Champion {
-        name: "Rocky Jonrón",
+        name: "Roque Jonrón",
         line: "«Dile adiós a la bola.»",
-        look: || AvatarSpec::guest("beisbol", "Rocky Jonrón", 8),
+        look: || AvatarSpec::guest("beisbol", "Roque Jonrón", 8),
     },
     plugin,
     venue,
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    play::install(app, ActivityId::Baseball, game::setup, game::play);
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
 fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+    scene::poster(kit, kids)
 }

@@ -49,6 +49,8 @@ pub enum Kind {
     DoublePlay,
     /// Batazo bueno, de tantas bases.
     Hit(u8),
+    /// Base por bolas: nadie toca la bola.
+    Walk,
 }
 
 /// Quién coge la bola, cuándo y dónde.
@@ -130,6 +132,14 @@ pub struct Play {
 }
 
 impl Play {
+    /// Base por bolas: cada uno a la suya, sin prisa ni peligro.
+    pub fn stroll(m: &Moves) -> Self {
+        let runs = [0, 1, 2, 3].map(|b| m[b].flatten().map(|to| Run { from: b as u8, to, start: 0.35, out: None }));
+        let at = Vec3::new(0.0, 0.9, 1.2);
+        let end = runs.iter().flatten().map(Run::done).fold(1.8, f32::max);
+        Self { path: Path { points: vec![at], bounce: 99.0, ..default() }, kind: Kind::Walk, pick: Some(Pick { who: CATCHER, t: 0.0, at, air: false }), throws: vec![], runs, cover: covers(CATCHER), end }
+    }
+
     /// Lo que hay que decirle al reglamento.
     pub fn moves(&self) -> Moves {
         self.runs.map(|r| r.map(|r| if r.out.is_some() { None } else { Some(r.to) }))
