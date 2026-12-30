@@ -34,7 +34,7 @@ pub fn golf(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     g.tex(Tex::Sand).ellipsoid(Vec3::new(5.4, 0.35, -5.3), Vec3::new(2.0, 0.42, 1.1), hex(0xf6e3b4));
     // Bandera al viento.
     let foot = Vec3::new(2.5, 1.32, -7.6);
-    g.tex(Tex::Plain).cylinder(foot + Vec3::Y * 1.5, 0.035, 3.0, 0.01, hex(0xffffff));
+    g.tex(Tex::Plain).cylinder(foot, 0.035, 3.0, 0.01, hex(0xffffff));
     for s in [1.0f32, -1.0] {
         g.surface(14, 1, false, |u, v| {
             let u = if s > 0.0 { u } else { 1.0 - u };

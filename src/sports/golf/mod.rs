@@ -5,7 +5,7 @@ pub mod chart;
 pub mod course;
 pub mod craft;
 pub mod physics;
-mod poster;
+pub mod poster;
 pub mod round;
 pub mod rules;
 pub mod scene;

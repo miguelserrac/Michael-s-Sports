@@ -233,3 +233,90 @@ impl Craft for DiscGolf {
         Transform::from_translation(r.frame.world(p) + Vec3::Y * if flying { 0.0 } else { 0.03 }).with_rotation(q).with_scale(Vec3::splat(grow))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sports::golf::ai::tests::{breeze, rng};
+    use crate::sports::golf::rules::{Card, cap, course};
+
+    /// Un hoyo entero sin pantalla: tiros.
+    fn alone(f: &Field, wind: Vec3, skill: f32, dice: Dice) -> u8 {
+        let g = DiscGolf;
+        let (mut p, mut n) = (f.tee, 0u8);
+        while n < cap(f.par) {
+            if n > 0 && f.left(p) < g.gimme(0.0) {
+                return n + 1;
+            }
+            let t = g.run(f, p, &g.plan(f, p, wind, skill, dice), wind, true);
+            n += 1;
+            if t.holed {
+                return n;
+            }
+            if t.lie == Lie::Water || f.out(t.end) {
+                n += 1;
+                p = f.drop(&t.path);
+            } else {
+                p = f.nudge(f.ground(t.end));
+            }
+        }
+        cap(f.par)
+    }
+
+    #[test]
+    fn the_eighteen_baskets_stand_in_the_open() {
+        for k in 0..18 {
+            let f = Field::basket(k);
+            println!("cesta {:>2}: {:.0} m, par {}, sube {:+.1}", k + 1, f.length(), f.par, f.cup.y - f.tee.y);
+            assert!((34.0..118.0).contains(&f.length()), "{} m", f.length());
+            for p in [f.cup, f.tee] {
+                assert!(!matches!(f.lie(p.xz()), Lie::Water | Lie::Sand), "cesta {}", k + 1);
+                assert!(f.trees().iter().all(|t| t.foot.xz().distance(p.xz()) > t.trunk + 1.2));
+                assert!((f.height(p.xz()) - p.y).abs() < 0.02);
+            }
+            assert!(f.cup.distance(f.hole.pin) > 3.0, "la bandera no estorba");
+        }
+    }
+
+    #[test]
+    fn a_putt_worked_out_rattles_the_chains() {
+        let g = DiscGolf;
+        let mut in_ = 0;
+        for k in 0..18 {
+            let f = Field::basket(k);
+            let d = (f.tee - f.cup).xz().normalize();
+            for far in [4.0, 9.0, 16.0] {
+                let q = f.cup.xz() + d * far;
+                let p = Vec3::new(q.x, f.height(q), q.y);
+                let tool = g.choose(&f, p);
+                in_ += g.run(&f, p, &g.solve(&f, p, tool, f.cup, breeze(k)), breeze(k), true).holed as u32;
+            }
+        }
+        assert!(in_ >= 50, "{in_} de 54");
+    }
+
+    #[test]
+    fn each_level_plays_better_than_the_one_below() {
+        let fields: Vec<Field> = (0..18).map(Field::basket).collect();
+        let means: Vec<f32> = [0.35, 0.62, 0.86, 1.0].map(|skill| {
+            let mut dice = rng(5 + (skill * 100.0) as u64);
+            let (mut over, mut aces) = (vec![], 0);
+            for r in 0..24 {
+                let mut c = Card::default();
+                let hs: Vec<usize> = course(0, r).collect();
+                for k in &hs {
+                    let n = alone(&fields[*k], breeze(r + k), skill, &mut dice);
+                    aces += (n == 1) as u32;
+                    c.holes.push(n);
+                }
+                over.push(c.over(&hs.iter().map(|k| fields[*k].par).collect::<Vec<_>>()));
+            }
+            over.sort();
+            let mean = over.iter().sum::<i32>() as f32 / 24.0;
+            println!("CPU {skill}: {mean:+.2} en 3 cestas (de {} a {}), {aces} a la primera de 72", over[2], over[21]);
+            mean
+        }).to_vec();
+        assert!(means.windows(2).all(|w| w[0] > w[1] + 0.35), "{means:?}");
+        assert!((2.0..7.0).contains(&means[0]) && (-4.5..-0.8).contains(&means[3]), "{means:?}");
+    }
+}
