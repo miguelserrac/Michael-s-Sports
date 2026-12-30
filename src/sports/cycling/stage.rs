@@ -241,7 +241,7 @@ fn milestones(kit: &mut Kit, st: &mut Stage, people: &[usize]) {
         if stage > st.told[i] && !st.run.ended(i) {
             st.told[i] = stage;
             sfx_with(&mut kit.commands, if stage == 2 { Sfx::Whistle } else { Sfx::BikeBell }, 0.6, 1.0);
-            fx::pop_text(kit, pos(&st.run, i) + Vec3::Y * 2.6, if stage == 2 { "¡Últimos 200 metros!" } else { "Quedan 500 metros" }, 34.0, GOLD, 1.6);
+            fx::pop_on(kit, st.racers[i].bike, 2.7, if stage == 2 { "¡Últimos 200 metros!" } else { "Quedan 500 metros" }, 34.0, GOLD, 1.6);
         }
     }
 }
@@ -249,17 +249,16 @@ fn milestones(kit: &mut Kit, st: &mut Stage, people: &[usize]) {
 fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w: &mut Around, i: usize, e: Event) {
     let human = i < court.n() && !court.bot(i);
     let at = pos(&st.run, i);
-    let over = at + Vec3::Y * 2.4;
     match e {
         Event::Drink(_) if human => {
             sfx_with(&mut kit.commands, Sfx::Good, 0.8, 1.15);
-            fx::pop_text(kit, over, "¡Aguante!", 32.0, hex(0x35c4ee), 1.0);
+            fx::pop_on(kit, st.racers[i].bike, 2.5, "¡Aguante!", 32.0, hex(0x35c4ee), 1.0);
             fx::drops(kit, at + Vec3::Y * 1.2, Vec3::Y, 0.3);
             court.buzz(i, Haptic::Good);
         }
         Event::Blown if human => {
             sfx_with(&mut kit.commands, Sfx::Aww, 0.7, 1.0);
-            fx::pop_text(kit, over, "¡Sin fuerzas!", 34.0, CORAL, 1.4);
+            fx::pop_on(kit, st.racers[i].bike, 2.5, "¡Sin fuerzas!", 34.0, CORAL, 1.4);
             court.buzz(i, Haptic::Hit);
         }
         Event::Rub(j) => {
@@ -280,14 +279,14 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if j < court.n() || st.run.race.place(i) <= 3 {
                 sfx_with(&mut kit.commands, Sfx::Whoosh, 0.35, 1.3);
                 let text = if j < court.n() { format!("¡Adelantas a {}!", court.session.name(j)) } else { format!("¡Vas {}.º!", st.run.race.place(i)) };
-                fx::pop_text(kit, over, &text, 28.0, TEAL, 1.0);
+                fx::pop_on(kit, st.racers[i].bike, 2.5, &text, 28.0, TEAL, 1.0);
             }
         }
         Event::Finish(place) => {
             if human {
                 sfx(&mut kit.commands, if place <= 3 { Sfx::Fanfare } else { Sfx::Cheer });
                 fx::hooray(kit, at + Vec3::Y * 1.8);
-                fx::pop_text(kit, over, &format!("¡{place}.º!"), 54.0, GOLD, 1.8);
+                fx::pop_on(kit, st.racers[i].bike, 2.5, &format!("¡{place}.º!"), 54.0, GOLD, 1.8);
                 court.buzz(i, Haptic::Good);
                 w.crowd.cheer(1.0);
             } else {
@@ -435,12 +434,18 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         let dots = (0..seats).filter(|j| *j != i).chain([i]).map(|j| (j, at[j]));
         court.hud.pin("mapa", i, own, Corner::TopRight, Piece::Map(st.map.dots(dots).marks((seats..total).map(|j| (at[j], false)))));
         court.hud.pin("puesto", i, own, Corner::TopLeft, Piece::Place { place: run.race.place(i), of: total });
-        court.hud.pin("tiempo", i, own, Corner::TopLeft, Piece::Fact("Tiempo".into(), clock(run.race.time(i))));
+        // Con tres o cuatro vistas, solo lo que hace falta para pedalear.
+        let tight = views.len() > 2;
+        if !tight {
+            court.hud.pin("tiempo", i, own, Corner::TopLeft, Piece::Fact("Tiempo".into(), clock(run.race.time(i))));
+        }
         let r = &run.riders[i];
         let left = run.race.left(i);
         let rest = if left > 995.0 { format!("{} km", decimal(left / 1000.0, 1)) } else { format!("{} m", (left / 10.0).ceil() as u32 * 10) };
-        court.hud.pin("ritmo", i, own, Corner::BottomRight, Piece::Fact(format!("{} km/h", (r.legs.speed * 3.6).round() as u32), rest));
-        court.hud.pin("aguante", i, own, Corner::Bottom, Piece::Stamina((r.legs.stamina * 40.0).round() / 40.0));
+        if !tight {
+            court.hud.pin("ritmo", i, own, Corner::BottomRight, Piece::Fact(format!("{} km/h", (r.legs.speed * 3.6).round() as u32), rest));
+        }
+        court.hud.pin("aguante", i, own, if tight { Corner::TopLeft } else { Corner::Bottom }, Piece::Stamina((r.legs.stamina * 40.0).round() / 40.0));
     }
     if let [i] = people {
         let r = &run.riders[*i];

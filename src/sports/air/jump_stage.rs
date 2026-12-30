@@ -314,17 +314,16 @@ fn heading_back(j: &Jump) -> f32 {
 fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w: &mut Around, q: &mut Bits, i: usize, e: Event) {
     let human = !court.bot(i);
     let pos = st.jump.at(i).0;
-    let over = pos + Vec3::Y * 1.6;
     match e {
         Event::Leap if human => {
             sfx_with(&mut kit.commands, Sfx::Whoosh, 1.0, 0.7);
-            fx::pop_text(kit, over, "¡Salta!", 44.0, GOLD, 1.0);
+            fx::pop_on(kit, st.bodies[i].avatar, 2.5, "¡Salta!", 44.0, GOLD, 1.0);
         }
         Event::Hoop(k) => {
             fx::burst(kit, st.jump.hoops[k], GOLD, if cams.on() { 8 } else { 16 }, 0.4, 14.0);
             if human {
                 sfx(&mut kit.commands, Sfx::Gate);
-                fx::pop_text(kit, over, &format!("¡Aro! +{HOOP_POINTS}"), 38.0, GOLD, 1.0);
+                fx::pop_on(kit, st.bodies[i].avatar, 2.5, &format!("¡Aro! +{HOOP_POINTS}"), 38.0, GOLD, 1.0);
                 court.buzz(i, Haptic::Good);
             }
         }
@@ -340,11 +339,11 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if group > 0 {
                 st.pose = POSE;
                 sfx_with(&mut kit.commands, Sfx::Good, 0.9, 1.0);
-                fx::pop_text(kit, over + Vec3::Y * 0.8, &format!("¡Foto de {group}! +{points}"), 40.0, GOLD, POSE);
+                fx::pop_on(kit, st.bodies[i].avatar, 2.5, &format!("¡Foto de {group}! +{points}"), 40.0, GOLD, POSE);
                 court.buzz(i, Haptic::Good);
             } else {
                 sfx_with(&mut kit.commands, Sfx::Bad, 0.5, 1.0);
-                fx::pop_text(kit, over, "Fuera de la foto", 28.0, CORAL, 1.2);
+                fx::pop_on(kit, st.bodies[i].avatar, 2.5, "Fuera de la foto", 28.0, CORAL, 1.2);
             }
         }
         Event::Open { points } => {
@@ -357,7 +356,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 cams.rig(i).shake += 0.35;
                 court.buzz(i, Haptic::Hit);
                 let text = if points > 0 { format!("¡Abierto! +{points}") } else { "¡Se abre solo!".into() };
-                fx::pop_text(kit, over + Vec3::Y * 1.5, &text, 38.0, TEAL, 1.4);
+                fx::pop_on(kit, st.bodies[i].avatar, 2.7, &text, 38.0, TEAL, 1.4);
             }
         }
         Event::Flare => {
@@ -374,7 +373,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 sfx(&mut kit.commands, if wet { Sfx::Splash } else if points >= 30 { Sfx::Fanfare } else { Sfx::Bonk });
                 court.buzz(i, Haptic::Hit);
                 let text = if wet { "¡Al agua!".to_string() } else if far <= BANDS[0].0 { format!("¡En el centro! +{points}") } else if points > 0 { format!("A {} m: +{points}", decimal(far, 1)) } else { format!("A {} m de la diana", far.round() as u32) };
-                fx::pop_text(kit, pos + Vec3::Y * 2.6, &text, 42.0, if points > 0 { GOLD } else { CORAL }, 2.4);
+                fx::pop_on(kit, st.bodies[i].avatar, 2.7, &text, 42.0, if points > 0 { GOLD } else { CORAL }, 2.4);
                 if points >= 45 {
                     fx::hooray(kit, pos + Vec3::Y);
                 }
@@ -572,13 +571,13 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
                 Some(t) if d.joined => format!("Foto en {}… ¡sonríe!", t.ceil().max(1.0) as u32),
                 Some(t) => format!("Foto en {}: ¡únete al corro!", t.ceil().max(1.0) as u32),
                 None if d.pos.y < OPEN => format!("Abre cuando quieras: +{} puntos", nerve(d.pos.y)),
-                None if j.clock < 12.0 => "Inclínate para moverte. Atraviesa los aros dorados.".into(),
+                None if j.clock < 12.0 => "Inclínate hacia los aros dorados.".into(),
                 None => String::new(),
             },
             Mode::Canopy => {
                 let far = d.pos.xz().distance(j.target.xz());
                 court.hud.pin("diana", i, own, Corner::TopLeft, Piece::Fact("Diana".into(), format!("{} m", far.round() as u32)));
-                if up < 14.0 { "¡Frena ahora para posarte!".into() } else if d.t < 5.0 { "Gira a los lados hacia la diana. Frena para bajar más recto.".into() } else { String::new() }
+                if up < 14.0 { "¡Frena ahora para posarte!".into() } else if d.t < 5.0 { "Gira hacia la diana. Frena para caer recto.".into() } else { String::new() }
             }
             Mode::Down { .. } => String::new(),
         };

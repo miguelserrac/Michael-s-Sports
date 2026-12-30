@@ -246,14 +246,14 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             } else {
                 sfx_with(&mut kit.commands, Sfx::Good, 0.7, 1.0);
             }
-            fx::pop_text(kit, pos + Vec3::Y * 3.4, s.name, 40.0, if new { GOLD } else { TEAL }, 2.6);
+            fx::pop_on(kit, st.crafts[i].plane, 3.7, s.name, 40.0, if new { GOLD } else { TEAL }, 2.6);
             st.told[i] = (if new { s.line.to_string() } else { format!("{}: ya lo tenías en el cuaderno.", s.name) }, clock + 5.0);
             st.look = 0.0;
             court.buzz(i, Haptic::Good);
         }
         Event::Bridge if human => {
             sfx(&mut kit.commands, Sfx::Fanfare);
-            fx::pop_text(kit, pos + Vec3::Y * 5.0, "¡Por el ojo de la aguja!", 40.0, GOLD, 2.2);
+            fx::pop_on(kit, st.crafts[i].plane, 5.0, "¡Por el ojo de la aguja!", 40.0, GOLD, 2.2);
             court.best(i, "under_bridge", 1.0);
             w.crowd.cheer(1.0);
         }
@@ -300,6 +300,9 @@ fn signs(st: &Stage, people: &[usize], at: &[Transform], q: &mut Bits, now: f32,
         let from = at[g.0].translation + Vec3::Y * 3.1;
         let d = (SIGHTS[k].at() - from).normalize_or(Vec3::NEG_Z);
         let to = Quat::from_rotation_arc(Vec3::NEG_Z, d);
+        // Tumbada hacia quien mira, para que se vea entera y no de canto.
+        let right = Quat::from_rotation_y(st.tour.flyers[g.0].plane.yaw) * Vec3::NEG_X;
+        let to = Quat::from_axis_angle(right, 0.9) * to;
         t.translation = from + d * 0.3;
         t.rotation = if t.scale.x < 0.1 { to } else { t.rotation.slerp(to, 1.0 - (-8.0 * dt).exp()) };
         t.scale = Vec3::splat(t.scale.x + (0.95 - t.scale.x) * (1.0 - (-6.0 * dt).exp()));
@@ -333,7 +336,7 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     let left = (TIME - t.clock).max(0.0).ceil() as u32;
     for i in 0..n {
         court.hud.scores[i] = t.flyers[i].count().to_string();
-        court.hud.notes[i] = "rincones".into();
+        court.hud.notes[i] = if t.flyers[i].count() == 1 { "rincón".into() } else { "rincones".into() };
     }
     court.hud.hint.clear();
     let watch = |court: &mut Court, i: usize| {
@@ -376,9 +379,10 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         court.hud.pin("tiempo", i, own, Corner::TopLeft, Piece::Fact("Tiempo".into(), format!("{}:{:02}", left / 60, left % 60)));
         let told = t.clock < st.told[i].1;
         let line = if told {
-            st.told[i].0.clone()
+            // Media pantalla no da para el chascarrillo: ese sale en el móvil.
+            if own.is_some() { f.last.map_or(String::new(), |l| SIGHTS[l.0].name.into()) } else { st.told[i].0.clone() }
         } else if t.clock < 9.0 {
-            "Sigue la flecha y pasa cerca de los globos con interrogante.".into()
+            if own.is_some() { "Sigue la flecha".into() } else { "Sigue la flecha y pasa cerca de los globos con interrogante.".into() }
         } else {
             match near {
                 Some((k, _)) => format!("{} a {} m", if f.lacks(k) { "Rincón sin descubrir" } else { SIGHTS[k].name }, (SIGHTS[k].at().distance(f.plane.pos) / 20.0).round() as u32 * 20),

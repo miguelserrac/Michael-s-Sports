@@ -295,14 +295,14 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             fx::burst(kit, at, PLAYER_COLORS[of], if cams.on() { 8 } else { 14 }, 0.28, 6.0);
             fx::ring(kit, at, Vec3::Y, Color::WHITE, 1.3);
             if human {
-                fx::pop_text(kit, at + Vec3::Y, &format!("+{worth}"), 44.0, GOLD, 1.0);
+                fx::pop_on(kit, st.crafts[i].plane, 3.6, &format!("+{worth}"), 44.0, GOLD, 1.0);
                 court.buzz(i, Haptic::Good);
                 w.crowd.cheer(0.3);
             }
             if !court.bot(of) {
                 court.buzz(of, Haptic::Hit);
                 cams.rig(of).shake += 0.12;
-                fx::pop_text(kit, st.duel.who[of].plane.pos + Vec3::Y * 3.2, "¡Te han pinchado uno!", 26.0, CORAL, 0.9);
+                fx::pop_on(kit, st.crafts[of].plane, 3.4, "¡Te han pinchado uno!", 26.0, CORAL, 0.9);
             }
         }
         Event::Gold { at, worth } => {
@@ -310,17 +310,17 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             sfx_with(&mut kit.commands, Sfx::Burst, if human { 1.0 } else { 0.2 }, 0.7);
             if human {
                 sfx(&mut kit.commands, Sfx::Good);
-                fx::pop_text(kit, at, &format!("+{worth}"), 52.0, GOLD, 1.2);
+                fx::pop_on(kit, st.crafts[i].plane, 3.6, &format!("+{worth}"), 52.0, GOLD, 1.2);
                 court.buzz(i, Haptic::Good);
             }
         }
         Event::Bare if human => {
             sfx_with(&mut kit.commands, Sfx::Aww, 0.8, 1.0);
-            fx::pop_text(kit, pos + Vec3::Y * 3.2, "¡Sin globos!", 34.0, CORAL, 1.4);
+            fx::pop_on(kit, st.crafts[i].plane, 3.4, "¡Sin globos!", 34.0, CORAL, 1.4);
         }
         Event::Fresh if human => {
             sfx_with(&mut kit.commands, Sfx::Good, 0.6, 0.9);
-            fx::pop_text(kit, pos + Vec3::Y * 3.2, "¡Globos nuevos!", 30.0, hex(0x18b6b0), 1.2);
+            fx::pop_on(kit, st.crafts[i].plane, 3.4, "¡Globos nuevos!", 30.0, hex(0x18b6b0), 1.2);
         }
         Event::Boost if human => sfx_with(&mut kit.commands, Sfx::Whoosh, 0.9, 0.7),
         Event::Bounce if human => {
@@ -391,7 +391,8 @@ fn draw(st: &Stage, people: &[usize], at: &[Transform], q: &mut Bits, now: f32, 
                 let way = to.normalize_or(Vec3::NEG_Z);
                 // En corona alrededor del avión; más grande cuanto más cerca está.
                 t.translation = from + way * 4.3;
-                t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, way);
+                // Tumbada hacia quien mira, para que se vea entera y no de canto.
+                t.rotation = Quat::from_axis_angle(Quat::from_rotation_y(me.yaw) * Vec3::NEG_X, 0.7) * Quat::from_rotation_arc(Vec3::NEG_Z, way);
                 t.scale = Vec3::splat(0.55 + 0.75 * (1.0 - to.length() / 180.0).clamp(0.0, 1.0));
             }
             Sign::Sight(_) => {
