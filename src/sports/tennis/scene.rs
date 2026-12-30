@@ -355,11 +355,13 @@ pub fn people(kit: &mut Kit, kids: &mut Vec<Entity>) {
             let n = 21;
             for k in 0..n {
                 let id = (r * n + k) * 2 + usize::from(s > 0.0);
-                if dice(id + 900) > 0.80 {
+                if dice(id + 900) > 0.88 {
                     continue;
                 }
                 let z = (k as f32 / (n - 1) as f32 * 2.0 - 1.0) * (SPAN - 0.7) + (dice(id) - 0.5) * 0.4;
-                kids.push(crowd::sit(kit, Vec3::new(s * (x + 0.10), y, z), -s * FRAC_PI_2, id));
+                let e = crowd::sit(kit, Vec3::new(s * (x + 0.10), y, z), -s * FRAC_PI_2, id);
+                kit.commands.entity(e).insert(crate::play::crowd::Guest(dice(id + 1700)));
+                kids.push(e);
             }
         }
     }
