@@ -662,9 +662,9 @@ fn stands(kit: &mut Kit, kids: &mut Vec<Entity>) {
     for (k, (x, z, yaw, w, rows)) in [(-13.4, -8.0, 62.0, 9.0, 4), (13.4, -8.0, -62.0, 9.0, 4), (14.2, -70.0, -78.0, 8.0, 3), (-14.2, -70.0, 78.0, 8.0, 3)].into_iter().enumerate() {
         let (x, z, yaw): (f32, f32, f32) = (x, z, yaw);
         let at = Transform::from_xyz(x, GROUND, z).with_rotation(Quat::from_rotation_y(yaw.to_radians()));
-        kids.push(kit.toy(decor::stand(w, rows, 40 + k * 97), at));
+        kids.push(crate::play::crowd::stand(kit, at * Transform::from_xyz(0.0, 0.42, 0.0), w, rows));
         for i in 0..3 {
-            let p = at.transform_point(Vec3::new(-w / 2.0 + (i as f32 + 0.5) * w / 3.0, 1.1 + 0.62 * (i % rows) as f32, -0.95 * (i % rows) as f32));
+            let p = at.transform_point(Vec3::new((i as f32 - 1.0) * (w / 2.0 + 0.1), 1.5 + if i == 1 { rows as f32 * 0.44 } else { 0.0 }, if i == 1 { -0.92 * rows as f32 + 0.3 } else { 0.35 }));
             kids.push(decor::pennant(kit, k * 3 + i, p));
         }
     }

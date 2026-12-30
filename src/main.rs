@@ -106,6 +106,7 @@ fn build(app: &mut App, data: Option<PathBuf>) {
             booth::BoothPlugin,
             ui::UiPlugin,
             motion::plugin,
+            training::plugin,
             play::plugin,
             sports::plugin,
             island::plugin,

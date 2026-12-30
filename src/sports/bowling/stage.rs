@@ -12,6 +12,8 @@
 //! }
 //! ```
 
+use std::f32::consts::{FRAC_PI_2, PI};
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
@@ -27,7 +29,7 @@ use crate::geo::*;
 use crate::kit::Kit;
 use crate::motion::{Act, Gesture, Pose, Source, Swing};
 use crate::network::{Haptic, Pad, PadKey};
-use crate::play::crowd::Mood;
+use crate::play::crowd::{self, Mood};
 use crate::play::replay::{Recorded, Replay};
 use crate::play::{Actor, Court, fx, gauss};
 use crate::state::*;
@@ -90,6 +92,8 @@ pub struct Run {
     lights: Vec<Entity>,
     /// Recogida en marcha: segundos que lleva y si los bolos que quedan siguen valiendo.
     machine: Option<(f32, bool)>,
+    /// Lo que planta la máquina la próxima vez, si no son los de siempre.
+    next: Option<Vec<Option<Vec2>>>,
     /// Hasta dónde llega la barredora.
     deep: f32,
     light: bool,
@@ -110,7 +114,7 @@ impl Run {
         }).collect::<Vec<_>>();
         let deep = r.world.pins.iter().map(|p| -p.spot.y).fold(LANE, f32::max);
         let lamp = alley::glow(kit, r.x, LANE.max(deep - 1.0));
-        let run = Self { deep, world: r.world, x: r.x, pins, movers, rake, table, lights, machine: None, light: r.light, lamp };
+        let run = Self { deep, world: r.world, x: r.x, pins, movers, rake, table, lights, machine: None, next: None, light: r.light, lamp };
         let all = run.entities();
         for e in &all {
             kit.commands.entity(*e).insert((Prop, Visibility::Inherited));
@@ -247,6 +251,11 @@ impl Stage {
         if rack > 0.0 {
             kids.push(alley::rack(kit, rack));
         }
+        // Público a los dos lados, tras la barandilla.
+        for k in [-1.0f32, 1.0] {
+            let at = Transform::from_xyz(k * 8.75, 0.2, -5.6).with_rotation(Quat::from_rotation_y(-k * FRAC_PI_2));
+            kids.push(crowd::stand(kit, at, 10.6, 3));
+        }
         // Luz cálida de las guirnaldas: de día ni se nota y de noche da ambiente.
         for z in [1.8, -5.5, -12.5] {
             kids.push(fx::lamp(kit, Vec3::new(0.0, LIFT + 3.2, z), hex(0xffc68a), 190_000.0, 9.5));
@@ -326,6 +335,12 @@ impl Stage {
     /// Recoge los bolos de una pista. Con `keep`, los que siguen en pie se quedan.
     pub fn collect(&mut self, on: usize, keep: bool) {
         self.lanes[on].machine = Some((0.0, keep));
+    }
+
+    /// Recoge y deja en pie otros bolos: uno por sitio, o ninguno.
+    pub fn plant(&mut self, on: usize, spots: Vec<Option<Vec2>>) {
+        self.collect(on, false);
+        self.lanes[on].next = Some(spots);
     }
 
     /// Un paso de la partida. `tip` es lo que se lee en el mando de quien tira.
@@ -736,7 +751,7 @@ impl Stage {
         if at(SWEPT) {
             // Fuera de la vista, los bolos cambian: los que quedaban, en su sitio, o los diez.
             let deck = run.world.deck;
-            let spots: Vec<Option<Vec2>> = run.world.pins.iter().map(|p| if !keep { Some(p.spot) } else { p.standing(deck).then(|| Vec2::new(p.foot().x, p.foot().z)) }).collect();
+            let spots = run.next.take().unwrap_or_else(|| run.world.pins.iter().map(|p| if !keep { Some(p.spot) } else { p.standing(deck).then(|| Vec2::new(p.foot().x, p.foot().z)) }).collect());
             run.world.replant(&spots);
             sfx_with(&mut h.kit.commands, Sfx::Pop, 0.25, 0.6);
         }
@@ -860,5 +875,5 @@ fn waiting(i: usize) -> Anim {
 
 /// En su sitio miran a la pista, algo vueltos hacia quien tira.
 fn resting(at: Vec3) -> Quat {
-    Quat::from_rotation_y(std::f32::consts::PI + at.x.signum() * 0.55)
+    Quat::from_rotation_y(PI + at.x.signum() * 0.55)
 }

@@ -81,6 +81,11 @@ pub fn turnout(points: f32) -> f32 {
 #[derive(Component)]
 struct Stand(Option<f32>);
 
+/// Alguien del público de un deporte que dibuja el suyo: solo viene cuando le toca, igual que los
+/// demás. El número es su orden de llegada, de 0 a 1.
+#[derive(Component)]
+pub struct Guest(pub f32);
+
 /// Lo que lleva alguien en las manos.
 #[derive(Clone, Copy, PartialEq)]
 enum Prop {
@@ -414,9 +419,10 @@ fn attend(
     progress: Res<Progress>,
     settings: Res<Settings>,
     stands: Query<&Stand>,
-    fresh: Query<(), Added<Fan>>,
+    fresh: Query<(), Or<(Added<Fan>, Added<Guest>)>>,
     mut fans: Query<(&Fan, &mut Visibility)>,
-    mut held: Query<&mut Visibility, Without<Fan>>,
+    mut guests: Query<(&Guest, &mut Visibility), Without<Fan>>,
+    mut held: Query<&mut Visibility, (Without<Fan>, Without<Guest>)>,
     mut last: Local<Option<(f32, Quality)>>,
 ) {
     let sport = game.id.sport();
@@ -426,6 +432,9 @@ fn attend(
         return;
     }
     *last = Some(now);
+    for (g, mut v) in &mut guests {
+        v.set_if_neq(if g.0 < turnout(best) * settings.quality.crowd() { Visibility::Inherited } else { Visibility::Hidden });
+    }
     for (f, mut v) in &mut fans {
         let points = stands.get(f.stand).ok().and_then(|s| s.0).unwrap_or(best);
         let here = f.order < turnout(points) * settings.quality.crowd();

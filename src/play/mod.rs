@@ -33,13 +33,14 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 
 use crate::audio::{Sfx, sfx};
-use crate::catalog::{ActivityId, Pace, Spec};
+use crate::catalog::{ActivityId, Pace, Spec, Step};
 use crate::geo::*;
 use crate::island;
-use crate::motion::{Controls, Listening, Trackers};
+use crate::motion::{Controls, Gesture, Listening, Trackers};
 use crate::network::{Pad, PhoneView, PhoneViews, host};
 use crate::sky::{Look, Mood};
 use crate::state::*;
+use crate::training::Drill;
 use crate::ui::scenery::{CameraRig, SceneRoot};
 
 /// Cada número de la cuenta atrás.
@@ -94,8 +95,11 @@ pub struct Match {
     pub teams: Option<Vec<usize>>,
     /// Asiento que ocupa el campeón o la campeona del deporte.
     pub champion: Option<usize>,
-    /// Reto de entrenamiento en marcha.
-    pub drill: Option<crate::training::Drill>,
+    /// Reto de entrenamiento en marcha, y a quién le toca hacerlo.
+    pub drill: Option<Drill>,
+    pub relay: crate::training::Relay,
+    /// En el test de forma, el rótulo del botón que sigue.
+    pub then: Option<&'static str>,
     /// Lo ganado: habilidad, insignias y récords. Lo rellena `progress` al acabar.
     pub gains: Vec<crate::progress::Gain>,
     /// Resultado ya anotado.
@@ -113,6 +117,20 @@ impl Match {
 
     pub fn spec(&self) -> &'static Spec {
         self.id.spec()
+    }
+
+    /// Lo que se explica en el tutorial: lo del reto, si es un reto.
+    pub fn title(&self) -> &'static str {
+        self.drill.map_or(self.spec().title, |d| d.info().title)
+    }
+
+    pub fn gesture(&self) -> Gesture {
+        self.drill.map_or(self.spec().gesture, |d| d.info().gesture)
+    }
+
+    pub fn steps(&self) -> [&'static Step; 3] {
+        let [a, b, c] = &self.spec().lesson;
+        self.drill.map_or([a, b, c], |d| d.steps())
     }
 
     pub fn enter(&mut self, p: Phase) {
@@ -212,19 +230,31 @@ pub enum MatchSet {
     Play,
 }
 
+/// ¿Se juega esta actividad? Los retos de entrenamiento van aparte (`drilling`).
 pub fn is(id: ActivityId) -> impl Fn(Res<Match>) -> bool + Clone {
-    move |m| m.id == id
+    move |m| m.id == id && m.drill.is_none()
 }
 
-fn playing(id: ActivityId) -> impl Fn(Res<Match>, Res<State<Screen>>, Res<replay::Replay>) -> bool + Clone {
-    move |m, s, r| m.id == id && m.phase == Phase::Play && *s.get() == Screen::Match && !r.active()
+/// ¿Se hace este reto?
+pub fn drilling(d: Drill) -> impl Fn(Res<Match>) -> bool + Clone {
+    move |m| m.drill == Some(d)
+}
+
+fn playing(id: ActivityId, drill: Option<Drill>) -> impl Fn(Res<Match>, Res<State<Screen>>, Res<replay::Replay>) -> bool + Clone {
+    move |m, s, r| m.id == id && m.drill == drill && m.phase == Phase::Play && *s.get() == Screen::Match && !r.active()
 }
 
 /// Registra una actividad. `setup` corre al entrar, con la isla ya colocada en su sede; `play`,
 /// en cada fotograma de juego.
 pub fn install<A, B>(app: &mut App, id: ActivityId, setup: impl IntoScheduleConfigs<ScheduleSystem, A>, play: impl IntoScheduleConfigs<ScheduleSystem, B>) {
     app.add_systems(OnEnter(Screen::Match), setup.in_set(MatchSet::Setup).run_if(is(id)))
-        .add_systems(Update, play.in_set(MatchSet::Play).run_if(playing(id)));
+        .add_systems(Update, play.in_set(MatchSet::Play).run_if(playing(id, None)));
+}
+
+/// Lo mismo para un reto de entrenamiento, que se juega en la sede de su deporte.
+pub fn install_drill<A, B>(app: &mut App, d: Drill, setup: impl IntoScheduleConfigs<ScheduleSystem, A>, play: impl IntoScheduleConfigs<ScheduleSystem, B>) {
+    app.add_systems(OnEnter(Screen::Match), setup.in_set(MatchSet::Setup).run_if(drilling(d)))
+        .add_systems(Update, play.in_set(MatchSet::Play).run_if(playing(d.info().activity, Some(d))));
 }
 
 pub fn plugin(app: &mut App) {
@@ -273,7 +303,7 @@ fn enter(
     old.iter().for_each(|e| commands.entity(e).despawn());
     // Una revancha empieza de cero, sin repetir el tutorial.
     let phase = if game.again { Phase::Center } else { Phase::Tutorial };
-    *game = Match { phase, intro: !game.again, champion: game.champion, drill: game.drill, ..Match::new(game.id, game.option) };
+    *game = Match { phase, intro: !game.again, champion: game.champion, drill: game.drill, relay: std::mem::take(&mut game.relay), ..Match::new(game.id, game.option) };
     *hud = default();
     *controls = default();
     trackers.0.iter_mut().for_each(|t| t.reset());
@@ -337,7 +367,8 @@ fn advance(mut commands: Commands, time: Res<Time>, mut game: ResMut<Match>, ses
 
 /// ¿Tiene que centrar su mando y aún no lo ha hecho?
 pub fn must_center(i: usize, game: &Match, session: &Session, seats: &Seats, trackers: &Trackers) -> bool {
-    !game.centered[i] && !session.automatic(seats, i) && trackers.live(i)
+    // En un reto, solo quien lo hace.
+    !game.centered[i] && (game.drill.is_none() || game.relay.now() == i) && !session.automatic(seats, i) && trackers.live(i)
 }
 
 /// El deporte pone el mando en cada fotograma: el que deje de poner se apaga solo, sin que tenga que
@@ -382,7 +413,7 @@ fn listen(game: Res<Match>, screen: Res<State<Screen>>, views: Res<PhoneViews>, 
         *g = match v {
             Some(PhoneView::Pad { pad: Pad { gesture, .. }, enabled: true, .. }) => Some(*gesture),
             // En el tutorial se puede practicar.
-            Some(PhoneView::Lesson { .. }) if *screen.get() == Screen::Match && game.phase == Phase::Tutorial => Some(game.spec().gesture),
+            Some(PhoneView::Lesson { .. }) if *screen.get() == Screen::Match && game.phase == Phase::Tutorial => Some(game.gesture()),
             _ => None,
         };
     }

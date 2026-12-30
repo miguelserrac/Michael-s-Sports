@@ -13,7 +13,7 @@ use self::demo::{Demo, How};
 use super::{Match, Phase, fx};
 use crate::audio::{Sfx, sfx, sfx_with};
 use crate::booth::Photos;
-use crate::catalog::{Spec, Step};
+use crate::catalog::Step;
 use crate::geo::*;
 use crate::input::KEYS;
 use crate::kit::Kit;
@@ -90,7 +90,7 @@ fn teach(mut kit: Kit, game: Res<Match>, session: Res<Session>, seats: Res<Seats
     (class.way, class.lap) = (ways[next], 0);
     let who = (0..session.len()).find(|&i| !session.automatic(&seats, i)).unwrap_or(0);
     let how = if class.way == Source::Sensors { How::Sensors } else { How::Touch };
-    let root = demo::stage(&mut kit, game.spec().gesture, how, &session.players[who].spec, PLAYER_COLORS[who], Transform::from_translation(ROOM));
+    let root = demo::stage(&mut kit, game.gesture(), how, &session.players[who].spec, PLAYER_COLORS[who], Transform::from_translation(ROOM));
     demo::camera(&mut kit, root, class.image.clone());
     kit.commands.entity(root).insert((SceneRoot, DespawnOnExit(Screen::Match)));
     class.root = Some(root);
@@ -122,7 +122,7 @@ fn practice(mut kit: Kit, game: Res<Match>, session: Res<Session>, seats: Res<Se
         };
         Some((m.seat, power))
     }).collect();
-    let steers = matches!(game.spec().gesture, Gesture::Handlebar | Gesture::FlyBody | Gesture::FlyPlane | Gesture::Board);
+    let steers = matches!(game.gesture(), Gesture::Handlebar | Gesture::FlyBody | Gesture::FlyPlane | Gesture::Board);
     for i in 0..session.len() {
         if session.automatic(&seats, i) {
             let turn = ((game.t - 3.2 - 1.1 * i as f32) / 7.0).floor() + 1.0;
@@ -188,10 +188,10 @@ fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, class
         old.iter().for_each(|e| commands.entity(e).despawn());
         return;
     }
-    let (spec, way) = (game.spec(), class.way);
+    let way = class.way;
     let clock = class.root.and_then(|e| demos.get(e).ok()).map_or(0.0, |d| d.clock);
     let how = if way == Source::Sensors { How::Sensors } else { How::Touch };
-    let note_ = if way == Source::Keys { "" } else { demo::note(spec.gesture, how, clock) };
+    let note_ = if way == Source::Keys { "" } else { demo::note(game.gesture(), how, clock) };
     let now = Look { tries: practice.clone(), way, step: demo::step(clock), note: note_ };
     if last.as_ref() == Some(&now) {
         return;
@@ -210,7 +210,7 @@ fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, class
         if !note_.is_empty() {
             note(p, [x + 150.0, y + h - 62.0, w - 300.0, 50.0], note_, 26.0);
         }
-        steps(p, &mut photos, spec, way, now.step);
+        steps(p, &mut photos, &game, way, now.step);
         tryouts(p, &mut photos, &session, &seats, &practice);
         btn("¡A jugar!", CORAL, UiAction::Begin, at(906.0, 578.0, 334.0, 104.0)).size(42.0).round().spawn(p);
     });
@@ -219,11 +219,12 @@ fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, class
 }
 
 /// Los tres pasos, con el que se está viendo resaltado, y el aviso de seguridad.
-fn steps(p: &mut Ui, photos: &mut Photos, spec: &Spec, way: Source, now: usize) {
-    let warn = spec.gesture.releases() || spec.gesture.strikes();
+fn steps(p: &mut Ui, photos: &mut Photos, game: &Match, way: Source, now: usize) {
+    let gesture = game.gesture();
+    let warn = gesture.releases() || gesture.strikes();
     window(p, 706.0, 74.0, 534.0, if warn { 464.0 } else { 374.0 }, |p| {
-        topbar(p, photos, 534.0, Icon::Sport(spec.id.sport()), spec.title);
-        for (k, s) in spec.lesson.iter().enumerate() {
+        topbar(p, photos, 534.0, game.drill.map_or(Icon::Sport(game.id.sport()), Icon::drill), game.title());
+        for (k, s) in game.steps().into_iter().enumerate() {
             let (y, lit) = (78.0 + 92.0 * k as f32, k == now);
             let back = if lit { hex(0xffe3d8) } else { alpha(Color::WHITE, 0.0) };
             p.spawn((Node { border: UiRect::all(px(3.0)), border_radius: BorderRadius::all(px(20.0)), ..at(12.0, y, 504.0, 86.0) }, BackgroundColor(back), BorderColor::all(if lit { CORAL } else { back })));
@@ -234,7 +235,7 @@ fn steps(p: &mut Ui, photos: &mut Photos, spec: &Spec, way: Source, now: usize) 
         if warn {
             p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(20.0)), ..at(12.0, 358.0, 504.0, 88.0) }, BackgroundColor(hex(0xfff0c2)), BorderColor::all(hex(0xf2b632))));
             medallion(p, 26.0, 374.0, 56.0, photos.icon(Icon::Shield), hex(0xe39a1c));
-            let strap = if spec.gesture.needs_strap() { "Correa o funda puesta y sitio libre alrededor. " } else { "" };
+            let strap = if gesture.needs_strap() { "Correa o funda puesta y sitio libre alrededor. " } else { "" };
             p.spawn(Node { align_items: AlignItems::Center, ..at(96.0, 358.0, 410.0, 88.0) }).with_children(|p| paragraph(p, format!("{strap}Suelta el botón, nunca el móvil."), 22.0, INK, 406.0));
         }
     });
@@ -274,12 +275,11 @@ impl Source {
 
 /// Qué ve cada móvil durante el tutorial.
 pub fn phone(game: &Match, _i: usize, host: bool) -> PhoneView {
-    let spec: &Spec = game.spec();
     PhoneView::Lesson {
-        title: spec.title.into(),
-        steps: spec.lesson.iter().map(|s| [s.sensors, s.touch]).collect(),
-        gesture: spec.gesture,
-        strap: spec.gesture.needs_strap(),
+        title: game.title().into(),
+        steps: game.steps().map(|s| [s.sensors, s.touch]).into(),
+        gesture: game.gesture(),
+        strap: game.gesture().needs_strap(),
         buttons: if host { vec![Button::new("begin", "¡A jugar!", UiAction::Begin).style("grande")] } else { vec![] },
     }
 }

@@ -2,6 +2,7 @@
 
 mod alley;
 mod courses;
+mod drills;
 mod hundred;
 mod lane;
 mod physics;
@@ -19,6 +20,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::motion::Gesture;
 use crate::state::Screen;
+use crate::training::Drill;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Bowling,
@@ -159,6 +161,9 @@ fn plugin(app: &mut App) {
     crate::play::install(app, ActivityId::TenFrames, ten::setup, ten::play);
     crate::play::install(app, ActivityId::HundredPins, hundred::setup, hundred::play);
     crate::play::install(app, ActivityId::TrickLanes, tricks::setup, tricks::play);
+    for d in [Drill::Spares, Drill::PowerBowl, Drill::CurveBowl] {
+        crate::play::install_drill(app, d, drills::setup, drills::play);
+    }
     // Al irse vuelve lo fijo que se había escondido.
     app.add_systems(OnExit(Screen::Match), |mut fixed: Query<(&alley::Fixture, &mut Visibility)>| alley::clear(&mut fixed, None));
 }

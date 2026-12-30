@@ -33,7 +33,7 @@ pub fn target(f: &Field, p: Vec3, c: Club) -> Vec3 {
 }
 
 /// Dirección y fuerza que dejan la bola en `to`. Prueba, mira cuánto se ha ido y corrige.
-pub fn solve(f: &Field, from: Vec3, c: Club, to: Vec3, wind: Vec3) -> Stroke {
+pub fn solve(f: &impl Turf, from: Vec3, c: Club, to: Vec3, wind: Vec3) -> Stroke {
     let want = (to - from).xz();
     let far = want.length().max(0.05);
     let ease = c.from(f.lie(from.xz()));
@@ -59,7 +59,7 @@ pub fn solve(f: &Field, from: Vec3, c: Club, to: Vec3, wind: Vec3) -> Stroke {
 }
 
 /// Metros de la fuerza que hace falta en una dirección ya elegida: la marca de la barra.
-pub fn power(f: &Field, from: Vec3, c: Club, dir: Vec2, far: f32, wind: Vec3) -> f32 {
+pub fn power(f: &impl Turf, from: Vec3, c: Club, dir: Vec2, far: f32, wind: Vec3) -> f32 {
     let ease = c.from(f.lie(from.xz()));
     let reach = |p: f32| (strike(f, from, &Stroke { club: c, dir, power: p, curve: 0.0 }, wind, false).end - from).xz().dot(dir);
     let (mut a, mut b) = (0.0f32, 1.12f32);

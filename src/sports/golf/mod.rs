@@ -10,6 +10,7 @@ pub mod ai;
 pub mod chart;
 pub mod course;
 pub mod craft;
+mod drills;
 pub mod physics;
 pub mod poster;
 pub mod round;
@@ -29,6 +30,7 @@ use crate::motion::Gesture;
 use crate::play;
 use crate::progress::Progress;
 use crate::state::{Screen, Session};
+use crate::training::Drill;
 use crate::ui::scenery::CameraRig;
 
 pub static SPORT: SportDef = SportDef {
@@ -90,6 +92,9 @@ pub static SPORT: SportDef = SportDef {
 
 fn plugin(app: &mut App) {
     play::install(app, ActivityId::Golf, setup, round::play);
+    for d in [Drill::Putting, Drill::Approach, Drill::TargetGolf] {
+        play::install_drill(app, d, drills::setup, drills::play);
+    }
     app.add_systems(Update, scene::make_room.run_if(state_changed::<Screen>));
     app.add_systems(Update, (scene::tend, scene::flow, chart::draw, round::names).run_if(in_state(Screen::Match)));
 }

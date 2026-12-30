@@ -135,7 +135,7 @@ impl Playtest {
 #[test]
 fn every_menu_screen_draws() {
     let mut g = Playtest::new();
-    for s in [Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Setup, Screen::Training, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio, Screen::Title] {
+    for s in [Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Setup, Screen::Training, Screen::Fitness, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio, Screen::Title] {
         g.act(UiAction::Goto(s));
         assert_eq!(g.screen(), s);
         assert!(g.count::<Text>() > 0, "{s:?} está vacía");
@@ -390,6 +390,69 @@ fn drills_reach_their_medal() {
         assert!(g.game().reports[0].mark.is_some(), "{d:?} no deja marca");
         g.act(UiAction::ExitToMenu);
         assert_eq!(g.screen(), Screen::Training);
+    }
+}
+
+/// Tres personas hacen el mismo reto, una detrás de otra, y cada una se lleva lo suyo.
+#[test]
+fn drills_are_taken_in_turns() {
+    let d = Drill::TennisReturn;
+    let mut g = Playtest::new().coarse(FPS);
+    g.act(UiAction::Goto(Screen::Training));
+    (1..3).for_each(|i| g.app.world_mut().resource_mut::<Seats>().0[i].keyboard = true);
+    g.act(UiAction::PickDrill(d));
+    g.act(UiAction::Begin);
+    let mut order = vec![];
+    for _ in 0..3 {
+        g.until(30.0, "el siguiente turno", |g| g.phase() == Phase::Play);
+        order.push(g.game().relay.now());
+        let done = g.game().relay.done.len();
+        g.until(150.0, "que acabe", |g| g.phase() == Phase::Results || g.phase() != Phase::Play && g.game().relay.done.len() > done);
+    }
+    assert_eq!((order, g.phase()), (vec![0, 1, 2], Phase::Results));
+    g.run(2.0);
+    assert!(g.game().reports.len() == 3 && g.game().reports.iter().all(|r| r.mark.is_some()) && g.game().gains.len() == 3);
+    // La revancha empieza otra vez por la primera.
+    g.act(UiAction::Again);
+    assert_eq!((g.game().relay.now(), g.game().relay.done.len()), (0, 0));
+    g.act(UiAction::ExitToMenu);
+    // Y si se elige a una sola, las demás miran.
+    g.act(UiAction::NextTrainee);
+    g.act(UiAction::NextTrainee);
+    g.act(UiAction::PickDrill(d));
+    assert_eq!((g.game().relay.now(), g.game().relay.queue.len()), (1, 1));
+}
+
+/// El test de forma, de principio a fin: tres retos, un resultado y una línea más en el perfil.
+#[test]
+fn the_checkup_goes_from_start_to_finish() {
+    use crate::training::checkup::Checkup;
+    let mut g = Playtest::new().coarse(FPS);
+    let fits = |g: &Playtest| g.app.world().resource::<Progress>().profiles.values().map(|p| p.fitness.len()).sum::<usize>();
+    for round in 0..2 {
+        g.act(UiAction::Goto(Screen::Training));
+        g.act(UiAction::Goto(Screen::Fitness));
+        g.act(UiAction::Checkup);
+        for k in 0..3 {
+            assert_eq!((g.screen(), g.app.world().resource::<Checkup>().notes.len()), (Screen::Match, k));
+            g.act(UiAction::Begin);
+            g.flail(240.0);
+            g.run(2.0);
+            assert_eq!(g.app.world().resource::<Checkup>().notes.len(), k + 1);
+            g.act(UiAction::Checkup);
+            if round == 1 {
+                break;
+            }
+        }
+        if round == 0 {
+            assert_eq!((g.screen(), fits(&g)), (Screen::Fitness, 1));
+            assert!(g.app.world().resource::<Checkup>().result.as_ref().is_some_and(|r| r.2));
+        } else {
+            // Dejarlo a medias no apunta nada y vuelve a la pantalla del test.
+            g.act(UiAction::ExitToMenu);
+            assert_eq!((g.screen(), fits(&g)), (Screen::Fitness, 1));
+            assert!(!g.app.world().resource::<Checkup>().active());
+        }
     }
 }
 

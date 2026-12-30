@@ -293,6 +293,8 @@ pub struct Lobby {
     pub daytime: Daytime,
     /// Reto de entrenamiento elegido, en vez de una partida normal.
     pub drill: Option<Drill>,
+    /// En el entrenamiento, el asiento de quien lo hace; sin nadie, todos por turnos.
+    pub solo: Option<usize>,
 }
 
 impl Default for Lobby {
@@ -305,6 +307,7 @@ impl Default for Lobby {
             difficulty: Difficulty::Medium,
             daytime: Daytime::Day,
             drill: None,
+            solo: None,
         }
     }
 }
@@ -312,16 +315,36 @@ impl Default for Lobby {
 impl Lobby {
     /// Cuántas personas de las que hay pueden jugar a lo elegido. El resto mira.
     pub fn people(&self, seats: &Seats) -> usize {
-        seats.humans().min(if self.drill.is_some() { 1 } else { self.activity.spec().humans })
+        // Un reto se hace de uno en uno, pero por turnos caben todos.
+        seats.humans().min(if self.drill.is_some() { MAX_PLAYERS } else { self.activity.spec().humans })
     }
 
     /// Menor y mayor total que se puede elegir: caben todas las personas y la actividad.
     pub fn range(&self, seats: &Seats) -> (usize, usize) {
         if self.drill.is_some() {
-            return (1, 1);
+            let n = seats.humans();
+            return (n, n);
         }
         let (least, most) = self.activity.spec().players;
         (self.people(seats).max(least), most)
+    }
+
+    /// Quiénes entrenan, por orden: uno solo, o todas las personas que hay.
+    pub fn trainees(&self, seats: &Seats) -> Vec<usize> {
+        match self.solo.filter(|i| seats.human(*i)) {
+            Some(i) => vec![i],
+            None => (0..MAX_PLAYERS).filter(|i| seats.human(*i)).collect(),
+        }
+    }
+
+    /// El siguiente en la rueda de «quién entrena»: cada persona y, al final, todas.
+    pub fn next_trainee(&mut self, seats: &Seats) {
+        let who: Vec<usize> = (0..MAX_PLAYERS).filter(|i| seats.human(*i)).collect();
+        self.solo = match self.solo {
+            _ if who.len() < 2 => None,
+            None => who.first().copied(),
+            Some(i) => who.iter().copied().find(|k| *k > i),
+        };
     }
 
     /// Elige actividad, con su opción de siempre.
@@ -369,7 +392,7 @@ pub struct Session {
 
 impl Session {
     pub fn start(lobby: &Lobby, seats: &Seats) -> Self {
-        let people = if lobby.drill.is_some() { 1 } else { lobby.activity.spec().humans };
+        let people = if lobby.drill.is_some() { MAX_PLAYERS } else { lobby.activity.spec().humans };
         Self {
             players: (0..lobby.players)
                 .map(|i| Player { spec: seats.0[i].spec.clone(), cpu: !seats.human(i) || i >= people })

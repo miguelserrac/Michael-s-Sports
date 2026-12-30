@@ -5,6 +5,7 @@
 //! - `rules`: marcador, saques y equipos.
 //! - `ai`: quién va a por la bola, dónde la espera y adónde tira la CPU.
 //! - `rally`: el partido entero sin pantalla; `doubles` lo lleva a la pista.
+//! - `machine`: los tres retos de entrenamiento sin pantalla; `drills`, en ella.
 //! - `scene`: pista, gradas y piezas; `crowd`, el público que sigue la bola.
 //!
 //! Para un reto suelto (o para otro deporte de raqueta) basta con `physics` y `strokes`:
@@ -22,6 +23,8 @@
 pub mod ai;
 pub mod crowd;
 mod doubles;
+pub mod drills;
+mod machine;
 pub mod physics;
 pub mod rally;
 pub mod rules;
@@ -39,6 +42,7 @@ use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
 use crate::state::Screen;
+use crate::training::Drill;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Tennis,
@@ -99,7 +103,12 @@ pub static SPORT: SportDef = SportDef {
 
 fn plugin(app: &mut App) {
     crate::play::install(app, ActivityId::Tennis, doubles::setup, doubles::play);
-    app.init_resource::<crowd::Gaze>().add_systems(Update, (crowd::follow, doubles::digits).chain().run_if(in_state(Screen::Match)).run_if(crate::play::is(ActivityId::Tennis)).run_if(resource_exists::<doubles::Duel>));
+    for d in [Drill::TennisReturn, Drill::TennisTiming, Drill::TennisTargets] {
+        crate::play::install_drill(app, d, drills::setup, drills::play);
+    }
+    app.init_resource::<crowd::Gaze>()
+        .add_systems(Update, crowd::follow.run_if(in_state(Screen::Match)).run_if(|m: Res<crate::play::Match>| m.id == ActivityId::Tennis))
+        .add_systems(Update, doubles::digits.after(crowd::follow).run_if(in_state(Screen::Match)).run_if(crate::play::is(ActivityId::Tennis)).run_if(resource_exists::<doubles::Duel>));
 }
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
