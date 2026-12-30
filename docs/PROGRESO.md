@@ -7,9 +7,9 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 | Ola | Qué | Estado |
 | --- | --- | --- |
 | 1. Base | Copia y limpieza de Michael's Party, contrato común, protocolo de sensores, menús, `release.yml` | Hecha |
-| 2. Cimientos | Red y sensores · Isla Brisa y gráficos · Avatares y animación · Interfaz y progresión | En marcha |
-| 3. Primeros deportes | Bolos, Tenis y Tiro con arco | En marcha |
-| 4. Resto | Raqueta y combate · Campo · Equipo · Agua · Ruta y aire | Pendiente |
+| 2. Cimientos | Red y sensores · Isla Brisa y gráficos · Avatares y animación · Interfaz y progresión | Hecha |
+| 3. Primeros deportes | Bolos (3 actividades), Tenis y Tiro con arco | Hecha |
+| 4. Resto | Raqueta y combate · Campo · Equipo · Agua · Ruta y aire | En marcha |
 | 5. Extras | Entrenamiento, test de forma, insignias, público | Pendiente |
 | 6. Auditoría | Código, capturas, jugabilidad, reconexión; corregir y repetir | Pendiente |
 
@@ -25,12 +25,16 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 - Pantalla dividida hasta cuatro personas (`play/views.rs`).
 - Interfaz: menús con cabecera de olas sobre la isla, iconos por código, prueba de mando, perfiles, récords, resultados con gráfica, presentación y repeticiones, piezas del marcador y sonidos de los quince deportes.
 - Material deportivo (`gear`): 39 piezas con acabado normal, PRO y Leyenda.
-- Una primera bolera sencilla, que valida el contrato de punta a punta. La ola 3 la rehace entera.
+- Isla Brisa entera, con 80 lugares por descubrir, los menús sobre ella y la entrega de premios al aire libre.
+- **Bolos**: diez entradas, cien bolos, y efecto y obstáculos con diez pistas; física propia.
+- **Tenis**: dobles a 1, 3 o 5 juegos, con opción «3, cara a cara» para dos personas en pantalla partida.
+- **Tiro con arco**: tres recorridos de cuatro puestos, con viento.
 
 ## Pendiente
 
+- Falta lanzar Ruta y aire (ciclismo; paracaidismo, sobrevuelo y globos), que aprovechará `play/race.rs` del grupo de agua.
 - El Test de forma sale como «Próximamente»: la pestaña Forma ya dibuja `Profile.fitness`, que rellenará la ola 5.
-- Sin medir en una gráfica de verdad: los 60 FPS a 1080p. Sin escuchar: los sonidos, que solo tienen tests numéricos.
+- Sin medir en una gráfica de verdad: los 60 FPS a 1080p. La isla es lo que más cuesta; se está aligerando, con una calidad automática y los FPS anotados en `michaels-plus.log`. Sin escuchar: los sonidos, que solo tienen tests numéricos.
 
 Lo que diga la tabla. Mientras una actividad no esté terminada, sale como «Próximamente».
 
