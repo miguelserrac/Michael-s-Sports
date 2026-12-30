@@ -632,7 +632,7 @@ fn lean(px: &mut [u8]) {
     };
     let h: Vec<f32> = (0..SIDE * SIDE).map(ripple).collect();
     let at = |x: usize, y: usize| h[y % SIDE * SIDE + x % SIDE];
-    for (i, p) in px.chunks_exact_mut(4).enumerate() {
+    for (i, p) in px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i % SIDE + SIDE, i / SIDE + SIDE);
         for (c, d) in [(1, at(x + 1, y) - at(x - 1, y)), (2, at(x, y + 1) - at(x, y - 1))] {
             p[c] = ((0.5 + d * SIDE as f32 / 2.0 / RIPPLE).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
