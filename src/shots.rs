@@ -777,7 +777,8 @@ fn finales(s: &mut Studio) {
 }
 
 /// Cada actividad que ya se puede jugar: `play-<slug>-tutorial`, `play-<slug>-<segundo>` y
-/// `play-<slug>-final`, y lo mismo con `drill-<slug>` para los retos. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan y `OPTION` y
+/// `play-<slug>-final`, y lo mismo con `drill-<slug>` para los retos. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan, `PEOPLE` entre cuántas
+/// vistas se parte la pantalla y `OPTION`,
 /// `LESSON=5,9` añade instantes del tutorial y `TIME` (0 día, 1 atardecer, 2 noche) lo demás. Los juega todos la CPU, para que haya acción.
 fn activities(s: &mut Studio) {
     let var = |name: &str| std::env::var(name).ok();
@@ -806,6 +807,7 @@ fn activities(s: &mut Studio) {
             }
             lobby.daytime = Daytime::ALL[number("TIME").unwrap_or(0) % 3];
         }
+        crate::play::court::GHOSTS.store(number("PEOPLE").unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         s.act(drill.map_or(UiAction::Start, UiAction::PickDrill));
         s.run(1.0);
         s.snap(&format!("{name}-tutorial"));

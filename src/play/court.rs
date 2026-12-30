@@ -33,6 +33,11 @@ pub struct Court<'w, 's> {
     buzz: MessageWriter<'w, Buzz>,
 }
 
+/// Solo en las capturas: cuántas CPU tienen vista propia, como si fueran personas, para ver la
+/// pantalla partida con acción.
+#[cfg(test)]
+pub static GHOSTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 impl Court<'_, '_> {
     /// Participantes, CPU incluidas.
     pub fn n(&self) -> usize {
@@ -56,6 +61,10 @@ impl Court<'_, '_> {
 
     /// Quién juega de verdad ahora mismo: para repartir las vistas de la pantalla.
     pub fn people(&self) -> Vec<usize> {
+        #[cfg(test)]
+        if let n @ 1.. = GHOSTS.load(std::sync::atomic::Ordering::Relaxed) {
+            return (0..self.n().min(n)).collect();
+        }
         (0..self.n()).filter(|i| !self.bot(*i)).collect()
     }
 

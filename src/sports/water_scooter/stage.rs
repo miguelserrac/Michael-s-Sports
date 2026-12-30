@@ -38,6 +38,8 @@ struct Craft {
     wake: Entity,
     /// Rumbo suavizado de su cámara, y segundos que lleva en el agua.
     heading: Vec3,
+    /// Cuánto se levanta su cámara para mirar por encima de quien le sigue de cerca, de 0 a 1.
+    hop: f32,
     swim: Option<f32>,
     /// Inclinación con la que se dibuja: persigue a la de la física.
     roll: f32,
@@ -84,7 +86,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         fx::name_for_others(&mut kit, ski, i, &session, 2.35, &people, 32.0);
         let wake = wake::spawn(&mut kit, Shape { wide: 0.5, spread: 1.05, life: 5.2, ..default() });
         kids.push(ski);
-        crafts.push(Craft { ski, avatar, wake, heading: at.dir(), swim: None, roll: 0.0, pitch: 0.0, tilted: false, drip: 0.0 });
+        crafts.push(Craft { ski, avatar, wake, heading: at.dir(), hop: 0.0, swim: None, roll: 0.0, pitch: 0.0, tilted: false, drip: 0.0 });
     }
     wake::pool(&mut kit, if views > 0 { 320 } else { 240 });
     kit.adopt(root, &kids);
@@ -455,12 +457,19 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
         let ski = &st.run.riders[i].ski;
         let f = Vec3::new(yaw.sin(), 0.0, yaw.cos());
         let along = if ski.speed() > 4.0 { (f * 0.6 + ski.vel.with_y(0.0).normalize_or(f) * 0.4).normalize_or(f) } else { f };
+        // Alguien pegado a la popa taparía la moto propia: la cámara mira por encima.
+        let tail = (0..st.crafts.len()).filter(|k| *k != i).any(|k| {
+            let d = pos - st.run.pose(k).0;
+            (1.2..8.0).contains(&d.dot(along)) && d.dot(right(along)).abs() < 2.2
+        });
         let c = &mut st.crafts[i];
+        c.hop += (f32::from(tail) - c.hop) * (1.0 - (-3.0 * dt).exp());
+        let hop = c.hop;
         c.heading = c.heading.lerp(along, 1.0 - (-3.8 * dt).exp()).normalize_or(along);
         let (eye, look, fov) = behind(pos + lead(ski.vel, SPEED), c.heading, ski.speed(), ski.boost > 0.0);
         let rig = cams.rig(i);
         rig.speed = SPEED;
-        rig.aim(eye, look, fov);
+        rig.aim(eye + Vec3::Y * 2.1 * hop, look, fov);
     }
     // La tele: persigue la cabeza de la carrera y cambia de plano cada pocos segundos.
     if people.is_empty() || people.len() == 3 {
