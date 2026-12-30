@@ -413,6 +413,7 @@ impl Flow<'_> {
                 self.go(to);
             }
             Screen::PadTest => self.go(Screen::Options),
+            Screen::Studio if self.studio.from_options => self.go(Screen::Options),
             Screen::Studio => self.go(Screen::Avatars),
             Screen::Match => self.modal.0 = Some(Overlay::Pause),
         }
@@ -442,7 +443,7 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
             UiAction::Back => f.back(),
             UiAction::Goto(Screen::Studio) => {
                 let first = f.library.avatars[0].clone();
-                *f.studio = Studio { draft: first, seat: None, ..default() };
+                *f.studio = Studio { draft: first, from_options: screen == Screen::Options, ..default() };
                 f.go(Screen::Studio);
             }
             UiAction::Goto(s) => {
@@ -509,7 +510,7 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
             }
             UiAction::SeatAvatar(i, id) => {
                 if let Some(a) = f.library.avatars.iter().find(|a| a.id == id).cloned() {
-                    f.seats.0[i].spec = a;
+                    f.seats.wear(i, a);
                 }
                 f.modal.0 = None;
             }
@@ -575,7 +576,7 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
                     f.seats.0.iter_mut().filter(|s| s.spec.id == a.id).for_each(|s| s.spec = a.clone());
                     f.studio.message = "¡Guardado!";
                     if let Some(i) = f.studio.seat {
-                        f.seats.0[i].spec = a;
+                        f.seats.wear(i, a);
                         f.go(Screen::Avatars);
                     }
                 } else {
@@ -698,6 +699,9 @@ mod tests {
         let app = &mut app;
         go(app, UiAction::Default, Screen::Room);
         go(app, UiAction::Default, Screen::Avatars);
+        go(app, UiAction::Goto(Screen::Options), Screen::Options);
+        go(app, UiAction::Goto(Screen::Studio), Screen::Studio);
+        go(app, UiAction::Back, Screen::Options);
         go(app, UiAction::EditFor(0), Screen::Studio);
         go(app, UiAction::StudioSave, Screen::Avatars);
         go(app, UiAction::Default, Screen::Sports);

@@ -14,6 +14,8 @@ pub struct Studio {
     pub draft: AvatarSpec,
     /// Asiento para el que se está creando, si se vino desde la sala.
     pub seat: Option<usize>,
+    /// Se ha abierto desde Opciones: ahí se vuelve.
+    pub from_options: bool,
     /// Se está escribiendo el nombre.
     pub naming: bool,
     pub message: &'static str,
