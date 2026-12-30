@@ -271,6 +271,12 @@ impl Hud {
         self.items.retain(|i| i.key != (name, k));
     }
 
+    /// De esas piezas, solo se quedan las de `who`: al cambiar a quién se sigue, las del anterior
+    /// se amontonarían con las del nuevo.
+    pub fn follow(&mut self, names: &[&str], who: &[usize]) {
+        self.items.retain(|i| !names.contains(&i.key.0) || who.contains(&i.key.1));
+    }
+
     fn set(&mut self, item: Item) {
         match self.items.iter_mut().find(|i| i.key == item.key) {
             Some(i) => *i = item,
@@ -1070,6 +1076,18 @@ mod tests {
         let p = panes(split.max(1));
         let views = move |i: usize| (split > 1 && i < split).then(|| p[i]);
         layout(hud, &Table { n, views: &views, split })
+    }
+
+    #[test]
+    fn a_new_star_takes_the_place_of_the_old_one() {
+        let mut hud = Hud::default();
+        let fact = |hud: &mut Hud, name, i| hud.pin(name, i, None, Corner::TopLeft, Piece::Fact("Altura".into(), "3 m".into()));
+        for i in [0, 2] {
+            fact(&mut hud, "altura", i);
+        }
+        fact(&mut hud, "reloj", 0);
+        hud.follow(&["altura"], &[2]);
+        assert_eq!(hud.items.iter().map(|i| i.key).collect::<Vec<_>>(), [("altura", 2), ("reloj", 0)]);
     }
 
     /// Con cualquier número de jugadores y de vistas, nada se pisa ni se sale.

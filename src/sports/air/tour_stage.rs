@@ -373,6 +373,7 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     }
     let lead = [star(st)];
     let views = if people.is_empty() { &lead[..] } else { people };
+    court.hud.follow(&["mapa", "tiempo", "cuaderno", "cerca", "hallazgo"], views);
     for i in views.iter().copied() {
         let own = (views.len() > 1).then_some(i);
         let f = &t.flyers[i];

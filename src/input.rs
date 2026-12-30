@@ -207,7 +207,8 @@ fn play(
             }
         }
 
-        // Tecla: mantener carga y soltar golpea; en lo demás, cada pulsación cuenta.
+        // Tecla: mantener carga y soltar golpea; en lo demás, cada pulsación cuenta. Donde manda
+        // el momento no se espera a soltar: serían unas décimas de retraso.
         let key = KEYS[i].0;
         if !dragging {
             if g.alternates() {
@@ -218,6 +219,11 @@ fn play(
                 } else if keys.just_pressed(key) {
                     let side = if (now * 2.0) as i32 % 2 == 0 { Side::Left } else { Side::Right };
                     did.push(Act::Stroke(side, 0.75));
+                }
+            } else if g.snaps() {
+                if keys.just_pressed(key) {
+                    did.push(Act::Grab);
+                    did.push(Act::Swing(Swing { power: 0.75, side: way.x * 0.6, lift: way.y * 0.6, spin: way.x * 0.5, ago: 0.0 }));
                 }
             } else if g.releases() || g.strikes() {
                 if keys.just_pressed(key) {
@@ -293,6 +299,43 @@ pub fn bend(trail: &[(f32, Vec2)]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::ActivityId;
+    use crate::avatar::AvatarLibrary;
+
+    /// Lo que sale al pulsar y al soltar el espacio en el tutorial de una actividad.
+    fn tap(id: ActivityId) -> [Vec<Act>; 2] {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(Screen::Match);
+        app.init_resource::<ButtonInput<KeyCode>>().init_resource::<ButtonInput<MouseButton>>().init_resource::<Modal>().init_resource::<Typing>();
+        app.init_resource::<PhoneViews>().insert_resource(Seats::new(&AvatarLibrary::default())).init_resource::<Controls>().add_message::<Move>().add_systems(Update, play);
+        app.insert_resource(Session { players: vec![Player { spec: default(), cpu: false }] }).insert_resource(Match::new(id, 0));
+        app.world_mut().resource_mut::<Match>().phase = Phase::Tutorial;
+        let mut step = |f: fn(&mut ButtonInput<KeyCode>)| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.clear();
+            f(&mut keys);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            app.update();
+            app.world_mut().resource_mut::<Messages<Move>>().drain().map(|m| m.act).collect::<Vec<_>>()
+        };
+        step(|_| ());
+        [step(|k| k.press(KeyCode::Space)), step(|k| k.release(KeyCode::Space))]
+    }
+
+    /// Con un aro que se cierra o una bola que llega, la tecla golpea al pulsarla; lo que se carga
+    /// o se cubre manteniéndola sigue saliendo al soltar.
+    #[test]
+    fn a_timed_hit_comes_out_when_the_key_goes_down() {
+        let hits = |v: &[Act]| v.iter().filter(|a| matches!(a, Act::Swing(_) | Act::Throw(_))).count();
+        for id in [ActivityId::Tennis, ActivityId::PingPong, ActivityId::Baseball] {
+            let [down, up] = tap(id);
+            assert_eq!((hits(&down), hits(&up)), (1, 0), "{id:?}");
+        }
+        for id in [ActivityId::Boxing, ActivityId::TenFrames, ActivityId::Golf] {
+            let [down, up] = tap(id);
+            assert_eq!((hits(&down), hits(&up)), (0, 1), "{id:?}");
+        }
+    }
 
     #[test]
     fn player_one_leaves_the_a_key_to_its_owner() {
