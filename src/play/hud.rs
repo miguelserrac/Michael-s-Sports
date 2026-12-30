@@ -899,7 +899,7 @@ fn medals(p: &mut Ui, s: Vec2, mark: f32, goals: &[f32; 4], unit: &str, cast: &m
         // Lo recorrido desde la última medalla hasta la siguiente.
         let from = if won == 0 { 0.0 } else { goals[won - 1] };
         let (part, text) = match goals.get(won) {
-            Some(to) => ((mark - from) / (to - from), format!("Faltan {:.0} {unit}", to - mark)),
+            Some(to) => ((mark - from) / (to - from), if to - mark < 1.5 { "¡Solo falta 1!".into() } else { format!("Faltan {:.0} {unit}", to - mark) }),
             None => (1.0, "¡Platino!".into()),
         };
         meter(p, [14.0, 73.0, s.x - 34.0, 12.0], part.clamp(0.0, 1.0), METALS[(won + 1).min(4)]);
