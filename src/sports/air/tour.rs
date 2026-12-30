@@ -141,6 +141,10 @@ impl Tour {
 
     /// La CPU va de rincón en rincón; cuanto mejor es, menos se entretiene.
     fn pilot(&mut self, i: usize, skill: f32) -> Stick {
+        // Tras cada hallazgo da una vuelta para mirarlo, como haría cualquiera.
+        if self.flyers[i].last.is_some_and(|l| self.clock - l.1 < 3.0 + 26.0 * (1.0 - skill)) {
+            return Stick { turn: 0.75, climb: ((55.0 - self.flyers[i].plane.pos.y) / 40.0).clamp(-0.4, 0.4), ..default() };
+        }
         let done = |t: &Self, k: usize| t.flyers[i].seen[k];
         if self.flyers[i].goal.is_none_or(|(k, t)| done(self, k) || t > 26.0) {
             // El siguiente, y nunca el que se le acaba de resistir.
@@ -189,7 +193,8 @@ mod tests {
             assert_eq!(t.flyers[i].count(), found[i]);
         }
         // Un buen piloto llega a la insignia de 25.
-        assert!(found[0] >= 25 && found[0] >= found[1], "{found:?}");
+        println!("rincones de la CPU, la mejor y la peor: {found:?}");
+        assert!((25..=60).contains(&found[0]) && (6..=24).contains(&found[1]), "{found:?}");
         assert!(t.flyers[0].total() >= found[0]);
     }
 

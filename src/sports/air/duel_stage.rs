@@ -19,7 +19,7 @@ use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Map, Piece, over_card, small_map};
 use crate::play::rush::Rush;
-use crate::play::views::Cameras;
+use crate::play::views::{Cameras, Only, slot};
 use crate::play::{Court, Match, crowd, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
@@ -155,10 +155,10 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     for i in people.iter().copied() {
         for j in (0..n).filter(|j| *j != i) {
             let mesh = craft::arrow(&mut kit, PLAYER_COLORS[j], j);
-            kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Sign::Foe(i, j), NotShadowCaster)).id());
+            kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Sign::Foe(i, j), Only(i), NotShadowCaster)).id());
         }
         let mesh = kit.cached_kind("mira de avioneta", i, || sight(PLAYER_COLORS[i]));
-        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::default(), Sign::Sight(i), NotShadowCaster)).id());
+        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::default(), Sign::Sight(i), Only(i), NotShadowCaster)).id());
     }
     // Boyas de aire que marcan la zona de vuelo.
     for k in 0..14 {
@@ -306,14 +306,14 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             fx::burst(kit, at, PLAYER_COLORS[of], if cams.on() { 8 } else { 14 }, 0.28, 6.0);
             fx::ring(kit, at, Vec3::Y, Color::WHITE, 1.3);
             if human {
-                fx::pop_on(kit, st.crafts[i].plane, 3.6, &format!("+{worth}"), 44.0, GOLD, 1.0);
+                fx::pop_on(kit, st.crafts[i].plane, slot(&st.split, i), 3.6, &format!("+{worth}"), 44.0, GOLD, 1.0);
                 court.buzz(i, Haptic::Good);
                 w.crowd.cheer(0.3);
             }
             if !court.bot(of) {
                 court.buzz(of, Haptic::Hit);
                 cams.rig(of).shake += 0.12;
-                fx::pop_on(kit, st.crafts[of].plane, 3.4, "¡Te han pinchado uno!", 26.0, CORAL, 0.9);
+                fx::pop_on(kit, st.crafts[of].plane, slot(&st.split, of), 3.4, "¡Te han pinchado uno!", 26.0, CORAL, 0.9);
             }
         }
         Event::Gold { at, worth } => {
@@ -321,17 +321,17 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             sfx_with(&mut kit.commands, Sfx::Burst, if human { 1.0 } else { 0.2 }, 0.7);
             if human {
                 sfx(&mut kit.commands, Sfx::Good);
-                fx::pop_on(kit, st.crafts[i].plane, 3.6, &format!("+{worth}"), 52.0, GOLD, 1.2);
+                fx::pop_on(kit, st.crafts[i].plane, slot(&st.split, i), 3.6, &format!("+{worth}"), 52.0, GOLD, 1.2);
                 court.buzz(i, Haptic::Good);
             }
         }
         Event::Bare if human => {
             sfx_with(&mut kit.commands, Sfx::Aww, 0.8, 1.0);
-            fx::pop_on(kit, st.crafts[i].plane, 3.4, "¡Sin globos!", 34.0, CORAL, 1.4);
+            fx::pop_on(kit, st.crafts[i].plane, slot(&st.split, i), 3.4, "¡Sin globos!", 34.0, CORAL, 1.4);
         }
         Event::Fresh if human => {
             sfx_with(&mut kit.commands, Sfx::Good, 0.6, 0.9);
-            fx::pop_on(kit, st.crafts[i].plane, 3.4, "¡Globos nuevos!", 30.0, hex(0x18b6b0), 1.2);
+            fx::pop_on(kit, st.crafts[i].plane, slot(&st.split, i), 3.4, "¡Globos nuevos!", 30.0, hex(0x18b6b0), 1.2);
         }
         Event::Boost if human => sfx_with(&mut kit.commands, Sfx::Whoosh, 0.9, 0.7),
         Event::Bounce if human => {
@@ -483,7 +483,14 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         let dots = (0..n).filter(|j| *j != i).chain([i]).map(|j| (j, d.who[j].plane.pos.xz()));
         let marks = d.golds.iter().filter(|g| g.wait <= 0.0).map(|g| (g.pos.xz(), true));
         let map = Piece::Map(st.map.dots(dots).marks(marks));
-        if views.len() > 2 { court.hud.put("mapa", i, small_map(views.len(), k), map) } else { court.hud.pin("mapa", i, own, Corner::TopRight, map) }
+        if views.len() > 2 {
+            // En la primera, algo más adentro: el rincón es del reloj.
+            let r = small_map(views.len(), k);
+            let dx = Vec2::X * if k == 0 { 86.0 } else { 0.0 };
+            court.hud.put("mapa", i, Rect { min: r.min - dx, max: r.max - dx }, map);
+        } else {
+            court.hud.pin("mapa", i, own, Corner::TopRight, map);
+        }
         let full = f.tank >= 1.0;
         let label = if f.boost > 0.0 { "¡Acelerón!" } else if full { "Acelerón listo" } else { "Acelerón" };
         let bar = Piece::Bar(Gauge { label: label.into(), value: if f.boost > 0.0 { 1.0 } else { (f.tank * 20.0).round() / 20.0 }, color: if full { GOLD } else { hex(0x18b6b0) }, sweet: None });
