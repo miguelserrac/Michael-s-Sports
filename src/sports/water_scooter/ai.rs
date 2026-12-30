@@ -164,6 +164,17 @@ mod tests {
         }
     }
 
+    /// En los tres recorridos, una criatura gana en fácil, quien empieza se lo pasa bien en medio y
+    /// quien ya le ha cogido el truco puede con difícil.
+    #[test]
+    fn every_level_has_someone_who_wins() {
+        for option in 0..3 {
+            let wins = |f: Fake, skill: f32| (1..=12).filter(|k| play(option, Some(f), &[0.0, skill, skill, skill], k * 31 + option as u64).0.race.reports(|_| default())[0].place == 1).count();
+            let (easy, medium, hard) = (wins(KID, 0.35), wins(ADULT, 0.62), wins(ACE, 0.86));
+            assert!(easy >= 5 && (3..=10).contains(&medium) && hard >= 3, "{option}: de 12, {easy} {medium} {hard}");
+        }
+    }
+
     /// Reparto de resultados. `cargo test skis_balance -- --ignored --nocapture`
     #[test]
     #[ignore = "simulación larga"]

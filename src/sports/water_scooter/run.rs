@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use super::ai::{Pilot, Rand};
 use super::course::{Course, bay, course};
 use super::physics::{Drive, Jolt, STEP, Sea, Ski, TANK};
-use crate::play::race::{Pass, Race, bump, draft};
+use crate::play::race::{self, Pass, Race, bump, draft};
 
 /// Segundos que cuesta saltarse una boya en el eslalon.
 pub const FINE: f32 = 2.0;
@@ -119,7 +119,7 @@ impl Run {
         let mut k = 1.0 + 0.012 * r.combo.min(FULL) as f32;
         if rule.drive.is_none() {
             // En los eslálones las personas se dejan algún segundo en las boyas; la CPU, casi nunca.
-            k *= if self.course.race { 0.50 + 0.46 * rule.skill } else { 0.42 + 0.50 * rule.skill };
+            k *= race::rung(rule.skill, self.course.pace);
             k *= self.race.leash(i, people);
         }
         if self.course.race {
