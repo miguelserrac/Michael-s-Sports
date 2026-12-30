@@ -1,7 +1,9 @@
 //! Persistencia en JSON junto al ejecutable: `avatars.json`, `progress.json`, `records.json` y,
 //! si se toca algún ajuste, `settings.json`.
 
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use bevy::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
@@ -11,13 +13,12 @@ use crate::avatar::AvatarLibrary;
 use crate::music::Settings;
 use crate::progress::{Progress, Records};
 
-/// Carpeta de datos: la del ejecutable, o la actual si no se puede escribir en ella.
+/// Carpeta de datos: la del ejecutable o, si no se puede escribir en ella (un sitio protegido, un
+/// disco de solo lectura), la del usuario. La actual, si tampoco.
 pub fn data_dir() -> PathBuf {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    match exe {
-        Some(dir) if writable(&dir) => dir,
-        _ => PathBuf::from("."),
-    }
+    let own = || crate::network::private_dir().filter(|d| std::fs::create_dir_all(d).is_ok() && writable(d));
+    exe.filter(|d| writable(d)).or_else(own).unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn writable(dir: &Path) -> bool {
@@ -33,8 +34,16 @@ fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
 }
 
 fn load_with<T: Default>(path: &Path, parse: impl Fn(&str) -> serde_json::Result<T>) -> T {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return T::default();
+    let text = match insist(|| std::fs::read(path)) {
+        // Con algún carácter ilegible, lo demás sigue valiendo.
+        Ok(bytes) => String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string(),
+        Err(e) if e.kind() == ErrorKind::NotFound => return T::default(),
+        // Está, pero no se deja leer: se aparta, o el primer guardado lo borraría.
+        Err(e) => {
+            warn!("No se puede leer {}: {e}; se aparta y se empieza de cero", path.display());
+            let _ = std::fs::rename(path, path.with_extension("json.bak"));
+            return T::default();
+        }
     };
     parse(&text).unwrap_or_else(|e| {
         let _ = std::fs::write(path.with_extension("json.bak"), &text);
@@ -74,14 +83,29 @@ fn rescue(v: Value, good: &dyn Fn(&Value) -> bool) -> Value {
     }
 }
 
-/// Escribe en un temporal y renombra, para no dejar archivos a medias.
+/// Un antivirus o una copia de seguridad pueden tener el archivo cogido un momento: se insiste.
+fn insist<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    for _ in 0..4 {
+        match f() {
+            Err(e) if e.kind() != ErrorKind::NotFound => std::thread::sleep(Duration::from_millis(15)),
+            done => return done,
+        }
+    }
+    f()
+}
+
+/// Escribe en un temporal, espera a que esté en el disco y renombra: ni un apagón a medias deja un
+/// archivo vacío.
 fn save<T: Serialize>(path: &Path, value: &T) {
     let tmp = path.with_extension("json.tmp");
-    let result = serde_json::to_string_pretty(value)
-        .map_err(std::io::Error::other)
-        .and_then(|s| std::fs::write(&tmp, s))
-        .and_then(|_| std::fs::rename(&tmp, path));
+    let write = |s: String| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(s.as_bytes())?;
+        f.sync_all()
+    };
+    let result = serde_json::to_string_pretty(value).map_err(std::io::Error::other).and_then(write).and_then(|_| insist(|| std::fs::rename(&tmp, path)));
     if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
         error!("No se pudo guardar {}: {e}", path.display());
     }
 }
@@ -103,8 +127,10 @@ impl Plugin for StoragePlugin {
         library.sanitize();
         let mut progress: Progress = load(&dir.join("progress.json"));
         progress.sanitize();
+        let mut records: Records = load(&dir.join("records.json"));
+        records.sanitize();
         app.insert_resource(library)
-            .insert_resource(load::<Records>(&dir.join("records.json")))
+            .insert_resource(records)
             .insert_resource(progress)
             .insert_resource(load_with(&dir.join("settings.json"), Settings::parse))
             .insert_resource(DataDir(dir.clone()))
@@ -178,6 +204,36 @@ mod tests {
         assert!(!ana.skill.contains_key("tenis") && !got.profiles.contains_key("c3"));
         assert_eq!(got.of("b2").unwrap().played, 3);
         assert!(p.with_extension("json.bak").exists());
+    }
+
+    /// Un carácter ilegible o la marca que pone el Bloc de notas no borran el progreso.
+    #[test]
+    fn a_strange_character_does_not_wipe_the_file() {
+        let p = temp("bytes").join("progress.json");
+        std::fs::write(&p, b"\xef\xbb\xbf{\"profiles\":{\"a1\":{\"name\":\"I\xf1aki\",\"played\":9}}}").unwrap();
+        assert_eq!(load::<Progress>(&p).of("a1").unwrap().played, 9);
+    }
+
+    /// Lo que está pero no se puede leer se aparta: no se pisa con uno vacío.
+    #[test]
+    fn what_cannot_be_read_is_set_aside() {
+        let p = temp("unreadable").join("progress.json");
+        std::fs::create_dir_all(p.join("dentro")).unwrap();
+        assert_eq!(load::<Progress>(&p), Progress::default());
+        assert!(p.with_extension("json.bak").join("dentro").exists());
+        save(&p, &Progress::default());
+        assert!(p.is_file() && !p.with_extension("json.tmp").exists());
+    }
+
+    /// Un número imposible en los récords no se queda ahí para siempre.
+    #[test]
+    fn impossible_records_are_dropped() {
+        use crate::catalog::ActivityId;
+        let p = temp("inf").join("records.json");
+        std::fs::write(&p, r#"{"marks":{"bolos-10":{"name":"Ana","value":1e300},"golf":{"name":"Leo","value":3.0}}}"#).unwrap();
+        let mut r: Records = load(&p);
+        r.sanitize();
+        assert!(r.best(ActivityId::TenFrames).is_none() && r.best(ActivityId::Golf).is_some());
     }
 
     #[test]
