@@ -161,7 +161,7 @@ pub fn today() -> i64 {
 /// Segundos desde 1970 tal como los marca el reloj de la pared.
 #[cfg(windows)]
 fn local_seconds() -> i64 {
-    /// Año, mes, día de la semana, día, hora, minuto, segundo y milésimas.
+    // Año, mes, día de la semana, día, hora, minuto, segundo y milésimas.
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetLocalTime(out: *mut [u16; 8]);
