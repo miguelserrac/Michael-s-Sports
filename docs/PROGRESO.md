@@ -9,9 +9,9 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 | 1. Base | Copia y limpieza de Michael's Party, contrato común, protocolo de sensores, menús, `release.yml` | Hecha |
 | 2. Cimientos | Red y sensores · Isla Brisa y gráficos · Avatares y animación · Interfaz y progresión | Hecha |
 | 3. Primeros deportes | Bolos (3 actividades), Tenis y Tiro con arco | Hecha |
-| 4. Resto | Raqueta y combate · Campo · Equipo · Agua · Ruta y aire | En marcha |
-| 5. Extras | Entrenamiento, test de forma, insignias, público | Pendiente |
-| 6. Auditoría | Código, capturas, jugabilidad, reconexión; corregir y repetir | Pendiente |
+| 4. Resto | Raqueta y combate · Campo · Equipo · Agua · Ruta y aire | Hecha |
+| 5. Extras | Entrenamiento, test de forma, insignias, público | Hecha |
+| 6. Auditoría | Código, capturas, jugabilidad, reconexión; corregir y repetir | En marcha: código y conexión, terminadas; aspecto y jugabilidad, a medias |
 
 ## Hecho
 
@@ -29,14 +29,22 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 - **Bolos**: diez entradas, cien bolos, y efecto y obstáculos con diez pistas; física propia.
 - **Tenis**: dobles a 1, 3 o 5 juegos, con opción «3, cara a cara» para dos personas en pantalla partida.
 - **Tiro con arco**: tres recorridos de cuatro puestos, con viento.
+- **Resto de los 15 deportes**: las 24 actividades se juegan, con 1 y con el máximo de personas en `playtest.rs`.
+- **Entrenamiento**: 15 retos con medallas, y Test de forma diario.
+- **Calidad automática** (`pulse.rs`): mide los fotogramas y ajusta la imagen; `F3` los enseña y quedan en `michaels-plus.log`.
+- **Auditoría de código**: nada se queda esperando aunque nadie toque nada (24 actividades y 15 retos), los archivos dañados o bloqueados no se pisan, y una tarde entera de partidas no acumula memoria.
 
 ## Pendiente
 
-- Falta lanzar Ruta y aire (ciclismo; paracaidismo, sobrevuelo y globos), que aprovechará `play/race.rs` del grupo de agua.
-- El Test de forma sale como «Próximamente»: la pestaña Forma ya dibuja `Profile.fitness`, que rellenará la ola 5.
-- Sin medir en una gráfica de verdad: los 60 FPS a 1080p. La isla es lo que más cuesta; se está aligerando, con una calidad automática y los FPS anotados en `michaels-plus.log`. Sin escuchar: los sonidos, que solo tienen tests numéricos.
+- Terminar las auditorías de aspecto y jugabilidad.
+- Con el modo «Solo táctil» (HTTP) el navegador no deja mantener la pantalla encendida: puede apagarse entre turnos.
+- Sin medir en una gráfica de verdad: los 60 FPS a 1080p.
+- Sin escuchar: los sonidos, que solo tienen tests numéricos.
+- Sin probar en móviles reales ni, jugando, en Windows: los umbrales de los gestos salen de trazas sintéticas.
 
-Lo que diga la tabla. Mientras una actividad no esté terminada, sale como «Próximamente».
+## Pruebas del mando con navegador
+
+En `tests/mando/`, con el servidor de verdad: `prueba.js ws|sse|rescate` (una partida por cada camino), `caminos.js` (cortes, bloqueo, vuelta), `mandos.js` (los gestos), `vistas.js <carpeta>` (cada pantalla a seis tamaños) y `recorrido.js` (a mano: las 24 actividades reales). Las cuatro primeras corren en Actions.
 
 ## Decisiones
 
@@ -49,6 +57,7 @@ Lo que diga la tabla. Mientras una actividad no esté terminada, sale como «Pr�
 7. **Actions arranca el `.exe`** en Windows y comprueba que sirve la página del mando: compilar no basta.
 8. **Sin CA local en la v0.1.0.** El certificado se conserva entre arranques y, si Safari rechaza el WebSocket, el mando pasa solo a POST + SSE por HTTPS. Instalar una CA añade riesgo y pasos; se hará solo si un iPhone real demuestra que hace falta.
 9. **Ejes de `rotationRate`**: alpha, beta y gamma giran sobre x, y, z (W3C, WebKit y Chromium). El iPhone da la aceleración con el signo contrario y la web lo iguala.
+10. **Dos personas no llevan el mismo avatar**, porque sus partidas irían al mismo perfil: si alguien elige el de otro, se los cambian.
 
 ## Qué debe probar el autor en el salón
 

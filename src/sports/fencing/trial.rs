@@ -84,7 +84,7 @@ fn people_with_swords() {
             if let bout::Stage::Down(at) = b.stage {
                 let left = at - now;
                 let last = b.men.iter().any(|m| m.wins >= bout::WINS);
-                if (1.30..1.317).contains(&left) { name = Some(if last { "gana".into() } else { "agua".into() }) }
+                if (if last { 0.50..0.517 } else { 1.30..1.317 }).contains(&left) { name = Some(if last { "gana".into() } else { "agua".into() }) }
                 if ((if last { 2.75 } else { 1.95 })..(if last { 2.767 } else { 1.967 })).contains(&left) { name = Some("vuelo".into()) }
             }
             was = hits;
