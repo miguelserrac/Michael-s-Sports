@@ -61,9 +61,12 @@ pub fn draw(commands: &mut Commands, o: Overlay, in_game: bool, qr: Option<Handl
 /// El código, su dirección y cómo se conecta. Lo comparten la sala y la ventana del QR.
 pub(super) fn qr_code(p: &mut Ui, x: f32, y: f32, side: f32, qr: Option<Handle<Image>>, d: &mut Data) {
     let (Some(image), Some(url)) = (qr, d.net.url()) else {
-        p.spawn(at(x, y + 60.0, 560.0, 200.0)).with_children(|p| {
-            paragraph(p, "No se ha podido abrir la conexión para móviles. Puedes jugar con el teclado; los detalles están en michaels-plus.log.", 26.0, INK, 560.0)
-        });
+        let why = if d.net.port.is_some() {
+            "Este PC no está en ninguna red. Conéctalo a la Wi-Fi o al cable y el código saldrá aquí solo. Mientras tanto, puedes jugar con el teclado."
+        } else {
+            "No se ha podido abrir la conexión para móviles. Puedes jugar con el teclado; los detalles están en michaels-plus.log."
+        };
+        p.spawn(at(x, y + 60.0, 560.0, 200.0)).with_children(|p| paragraph(p, why, 26.0, INK, 560.0));
         return;
     };
     p.spawn((

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use super::cuts::Thing;
 use super::rules::way;
-use crate::avatar::{Action, Anim, AvatarAnim, AvatarSpec};
+use crate::avatar::{Action, Anim, AvatarAnim};
 use crate::booth::View;
 use crate::decor::*;
 use crate::gear;

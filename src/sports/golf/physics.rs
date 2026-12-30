@@ -95,10 +95,6 @@ pub enum Club {
 impl Club {
     pub const ALL: [Club; 4] = [Club::Wood, Club::Iron, Club::Wedge, Club::Putter];
 
-    pub fn name(self) -> &'static str {
-        ["Madera", "Hierro", "Cuña", "Putter"][self as usize]
-    }
-
     /// Metros con toda la fuerza en llano, botes incluidos.
     pub fn reach(self) -> f32 {
         [104.0, 76.0, 44.0, 22.0][self as usize]

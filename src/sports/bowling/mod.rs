@@ -57,10 +57,10 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Curva el trazo, o aguanta izquierda o derecha al soltar.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [90.0, 140.0, 190.0],
             badges: [
-                Badge { title: "Primer dos cientos", text: "Llega a 200 puntos en una partida.", test: Test::Mark(200.0) },
+                Badge { title: "Los primeros doscientos", text: "Llega a 200 puntos en una partida.", test: Test::Mark(200.0) },
                 Badge { title: "Trescientos", text: "Firma la partida perfecta.", test: Test::Mark(300.0) },
                 Badge { title: "Pavo servido", text: "Encadena tres plenos seguidos.", test: Test::Stat("strikes_row", 3.0) },
                 Badge { title: "Mil bolos al suelo", text: "Derriba 1000 bolos entre todas tus partidas.", test: Test::Total("pins", 1000.0) },
@@ -96,7 +96,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Apunta un poco al lado del centro.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "bolos", digits: 0, lower: false },
+            mark: Mark { unit: "bolos", digits: 0, lower: false },
             solo: [450.0, 650.0, 820.0],
             badges: [
                 Badge { title: "Avalancha", text: "Derriba 90 bolos de una sola bola.", test: Test::Stat("best_ball", 90.0) },
@@ -135,7 +135,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Más despacio, más efecto. Más deprisa, más recto.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [70.0, 110.0, 170.0],
             badges: [
                 Badge { title: "Ingeniería", text: "Suma 150 puntos en una partida.", test: Test::Mark(150.0) },

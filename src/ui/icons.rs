@@ -40,7 +40,6 @@ pub enum Icon {
     Hand,
     Wifi,
     Note,
-    Speaker,
     Brush,
     Body,
     Flag,
@@ -54,10 +53,11 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const PLAIN: [Icon; 32] = [
+    #[cfg(test)]
+    pub const PLAIN: [Icon; 31] = [
         Icon::Star, Icon::Bolt, Icon::Flame, Icon::Stack, Icon::Crown, Icon::Key, Icon::Target, Icon::Clock, Icon::Shield, Icon::Dumbbell, Icon::Trophy,
         Icon::Medal, Icon::Gear, Icon::Person, Icon::Chart, Icon::Lock, Icon::Check, Icon::Cross, Icon::Phone, Icon::Waves, Icon::Hand, Icon::Wifi,
-        Icon::Note, Icon::Speaker, Icon::Brush, Icon::Body, Icon::Flag, Icon::Sun, Icon::Sunset, Icon::Moon, Icon::Arrow, Icon::Surf,
+        Icon::Note, Icon::Brush, Icon::Body, Icon::Flag, Icon::Sun, Icon::Sunset, Icon::Moon, Icon::Arrow, Icon::Surf,
     ];
 
     /// El que cuenta cómo se gana una insignia; `k` es su puesto entre las cinco.
@@ -362,10 +362,6 @@ fn draw(p: &mut Pen, icon: Icon) {
             }
         }
         Icon::Note => { p.oval(0.3, 0.76, 0.14, 0.11, -0.35).oval(0.72, 0.68, 0.14, 0.11, -0.35).line((0.41, 0.74), (0.41, 0.24), 0.07).line((0.83, 0.66), (0.83, 0.16), 0.07).poly(&[(0.4, 0.2), (0.84, 0.12), (0.84, 0.25), (0.4, 0.33)], 0.02); }
-        Icon::Speaker => {
-            p.poly(&[(0.13, 0.38), (0.28, 0.38), (0.48, 0.2), (0.48, 0.8), (0.28, 0.62), (0.13, 0.62)], 0.03);
-            p.arc(0.5, 0.5, 0.17, 0.075, -0.8, 0.8).ink(SOFT).arc(0.5, 0.5, 0.33, 0.075, -0.8, 0.8);
-        }
         Icon::Brush => {
             p.line((0.52, 0.5), (0.84, 0.16), 0.13).ink(SOFT).slab(0.45, 0.57, 0.1, 0.08, 0.02, -0.8);
             p.ink(FULL).oval(0.3, 0.71, 0.17, 0.15, -0.7).poly(&[(0.12, 0.88), (0.2, 0.7), (0.4, 0.82)], 0.02);

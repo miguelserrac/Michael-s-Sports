@@ -24,7 +24,7 @@ pub mod views;
 pub mod wake;
 
 pub use court::Court;
-pub use fx::{Ttl, burst, jolt, loose, pop_text, shout, splash};
+pub use fx::{Ttl, shout};
 pub use views::Cameras;
 
 use std::collections::BTreeMap;
@@ -295,12 +295,18 @@ fn enter(
     mut views: ResMut<PhoneViews>,
     mut rig: ResMut<CameraRig>,
     mut mood: ResMut<Mood>,
-    lobby: Res<Lobby>,
+    (mut lobby, mut seats, mut session): (ResMut<Lobby>, ResMut<Seats>, ResMut<Session>),
     mut split: ResMut<views::Views>,
     old: Query<Entity, With<SceneRoot>>,
 ) {
     *split = default();
     old.iter().for_each(|e| commands.entity(e).despawn());
+    // Quien ha entrado en la sala durante la partida juega la siguiente. En un reto la mesa no cambia.
+    if game.drill.is_none() {
+        Lobby::fit(&mut lobby.reborrow(), &mut seats.reborrow());
+        *session = session.again(&lobby, &seats);
+        game.champion = game.champion.and_then(|_| session.crown(game.id.sport()));
+    }
     // Una revancha empieza de cero, sin repetir el tutorial.
     let phase = if game.again { Phase::Center } else { Phase::Tutorial };
     *game = Match { phase, intro: !game.again, champion: game.champion, drill: game.drill, relay: std::mem::take(&mut game.relay), ..Match::new(game.id, game.option) };

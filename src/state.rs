@@ -400,6 +400,23 @@ impl Session {
         }
     }
 
+    /// La misma mesa para otra partida: quien ha llegado mientras tanto entra en lugar de una CPU, y
+    /// a quien se ha quedado sin móvil se le guarda el sitio por si vuelve.
+    pub fn again(&self, lobby: &Lobby, seats: &Seats) -> Self {
+        let mut new = Self::start(lobby, seats);
+        for (p, old) in new.players.iter_mut().zip(&self.players) {
+            p.cpu &= old.cpu || p.spec.id != old.spec.id;
+        }
+        new
+    }
+
+    /// Sienta al campeón o la campeona del deporte en el primer sitio de CPU.
+    pub fn crown(&mut self, sport: Sport) -> Option<usize> {
+        let i = self.players.iter().position(|p| p.cpu)?;
+        self.players[i].spec = (sport.def().champion.look)();
+        Some(i)
+    }
+
     pub fn len(&self) -> usize {
         self.players.len()
     }

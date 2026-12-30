@@ -25,7 +25,6 @@ use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
-pub const GOLD: Color = hex(0xffb800);
 const RUST: Color = hex(0xe0704a);
 
 #[derive(Resource)]
@@ -306,7 +305,7 @@ fn pads(a: &Arena, court: &mut Court) {
                 };
                 court.pad(i, title, text, true, pad("Mantén el botón para bloquear."));
             }
-            Stage::Salute(_) => court.pad(i, "En guardia", "Prepárate.", false, pad("La espada copia el móvil.")),
+            Stage::Salute(_) => court.pad(i, "En guardia", "Prepárate.", false, pad(court.say(i, "La espada copia el móvil.", "La espada sigue a tu dedo."))),
             _ if a.fallen.is_some_and(|f| f.0 == i) => court.watch(i, "¡Al agua!", "Está fresquita."),
             _ => court.watch(i, "¡Bien!", "Asalto para ti."),
         }

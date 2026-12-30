@@ -57,7 +57,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Si te bloquean, pierdes el equilibrio un instante.",
                 },
             ],
-            mark: Mark { name: "Asaltos", unit: "asaltos", digits: 0, lower: false },
+            mark: Mark { unit: "asaltos", digits: 0, lower: false },
             solo: [0.0, 1.0, 2.0],
             badges: [
                 Badge { title: "Al agua, patos", text: "Gana un asalto en menos de diez segundos.", test: Test::Stat("quick", 1.0) },
@@ -96,7 +96,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Rápido, pero sin equivocarte: un corte malo te para.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "cortes", digits: 0, lower: false },
+            mark: Mark { unit: "cortes", digits: 0, lower: false },
             solo: [8.0, 14.0, 20.0],
             badges: [
                 Badge { title: "Macedonia", text: "Haz 18 cortes buenos en una partida.", test: Test::Mark(18.0) },
@@ -135,7 +135,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Mantén tu tecla para bloquear.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "rivales", digits: 0, lower: false },
+            mark: Mark { unit: "rivales", digits: 0, lower: false },
             solo: [20.0, 40.0, 60.0],
             badges: [
                 Badge { title: "Sesenta de una vez", text: "Tumba a 60 rivales en un asalto.", test: Test::Mark(60.0) },

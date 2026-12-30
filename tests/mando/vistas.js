@@ -1,20 +1,22 @@
-// Cada pantalla y cada mando a tres tamaños: nada se sale, nada se corta y todo se puede tocar.
+// Cada pantalla y cada mando a seis tamaños: nada se sale, nada se corta y todo se puede tocar.
 // Uso: node tests/mando/vistas.js [carpeta de capturas]. Las vistas se inyectan en la conexión.
 const fs = require("fs");
 const path = require("path");
-const { juego, navegador, exige, TELEFONO } = require("./comun");
+const { juego, navegador, exige, defectos, TELEFONO } = require("./comun");
 
 const CAPTURAS = process.argv[2], SOLO = process.env.SOLO;
-const TALLAS = [[360, 640], [390, 844], [640, 360]];
+// Alto, bajo, apaisado; el iPhone con sus barras puestas y con la muesca a los lados; y una letra
+// de sistema enorme, que deja menos sitio para lo mismo.
+const TALLAS = [[360, 640], [390, 844], [640, 360], [390, 664, { top: 0, bottom: 34 }], [844, 340, { left: 47, right: 47, bottom: 21 }], [300, 533]];
 const b = (id, label, style = "", mas = {}) => ({ id, label, style, ...mas });
 const ANFITRION = [b("pause", "Pausa", "gris"), b("again", "Repetir", "gris"), b("menu", "Menú", "gris")];
 const teclas = (l, on) => l.map((label, i) => ({ label, on: i === on }));
 const MANDOS = {
   bowl: { grip: "Coger la bola" }, racket: {}, paddle: {}, bow: { grip: "Tensar" }, blade: { grip: "Bloquear" },
-  golf: { keys: teclas(["Madera", "Hierro", "Wedge", "Putt"], 0) }, disc: { grip: "Coger el disco", keys: teclas(["Rápido", "Medio", "Lento"], 1) },
+  golf: { grip: "Dar a la bola", keys: teclas(["Madera", "Hierro", "Cuña", "Putter", "Izquierda", "Derecha"], 0) }, disc: { grip: "Coger el disco", keys: teclas(["Rápido", "Medio", "Lento"], 1) },
   hoop: { grip: "Coger el balón" }, bat: {}, pitch: { grip: "Coger la bola", keys: teclas(["Recta", "Curva", "Slider", "Lenta"], 0) },
-  punch: { grip: "Cubrirse", gauge: 70 }, canoe: {}, board: {}, handlebar: { grip: "Gas", gauge: 18 }, pedal: { gauge: 82 },
-  fly_body: { keys: [{ label: "Abrir paracaídas", color: "coral" }] }, fly_plane: { grip: "Acelerar" },
+  punch: { grip: "Cubrirse", gauge: 70 }, canoe: {}, board: { gauge: 60, keys: teclas(["Agarre", "Giro", "Mortal", "Saludar"]) }, handlebar: { grip: "Gas", gauge: 18 }, pedal: { gauge: 82 },
+  fly_body: { keys: [{ label: "Abrir paracaídas", color: "coral" }] }, fly_plane: { grip: "Acelerar", keys: teclas(["Frenar"]) },
 };
 const pasos = [["Mantén pulsado el botón: tienes la bola agarrada.", "Pon el dedo sobre la bola."], ["Balancea el brazo atrás y luego hacia delante, como en la bolera.", "Desliza hacia arriba: cuanto más rápido, más fuerza."], ["Suelta el botón (¡no el móvil!) y gira la muñeca para dar efecto.", "Curva el trazo para que la bola gire."]];
 const VISTAS = {
@@ -31,50 +33,21 @@ const VISTAS = {
 };
 for (const [gesture, p] of Object.entries(MANDOS)) VISTAS["mando-" + gesture] = { screen: "pad", title: "¡Te toca!", text: "Ronda 3 de 10 · 87 puntos", enabled: true, pad: { gesture, ...p } };
 
-/// Lo que está mal en la pantalla de ahora mismo.
-function defectos() {
-  const mal = [], W = innerWidth, H = innerHeight, d = document.documentElement;
-  if (d.scrollWidth > W || document.body.scrollWidth > W) mal.push(`desborda a lo ancho: ${d.scrollWidth}`);
-  const visible = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return e.checkVisibility() && r.width > 0 && s.visibility !== "hidden" && s.opacity !== "0" };
-  const capa = document.querySelector("#editor.ver") || document.querySelector("#hoja.ver") || document.querySelector("#app");
-  for (const e of capa.querySelectorAll("button,h1,h2,p,li,dd,select,input,.zona,.correa,.rotulo")) {
-    if (!visible(e)) continue;
-    const r = e.getBoundingClientRect(), que = `${e.tagName}.${e.className}#${e.id} «${(e.textContent || "").trim().slice(0, 24)}»`;
-    // Dentro de algo que se desplaza vale estar más abajo, pero nunca a un lado.
-    let baja = false, lados = false;
-    for (let p = e.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p); if (/auto|scroll/.test(o.overflowY) && p.scrollHeight > p.clientHeight + 1) baja = true; if (/auto|scroll/.test(o.overflowX) && p.scrollWidth > p.clientWidth + 1) lados = true }
-    if (!lados && (r.left < -1 || r.right > W + 1)) mal.push(`se sale a un lado: ${que}`);
-    if (!baja && (r.top < -1 || r.bottom > H + 1)) mal.push(`se sale por arriba o por abajo: ${que}`);
-    if (e.tagName === "BUTTON" && (r.width < 40 || r.height < 36)) mal.push(`difícil de tocar (${r.width | 0}×${r.height | 0}): ${que}`);
-    if (e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).overflow !== "visible" && e.id !== "yo" && !e.matches(".zona,.lateral,.guardia")) mal.push(`texto cortado: ${que}`);
-    if (!e.children.length && e.textContent.trim() && parseFloat(getComputedStyle(e).fontSize) < 12) mal.push(`letra pequeña: ${que}`);
-  }
-  const z = document.querySelector(".pad .juego");
-  if (z && z.clientHeight < H * .38) mal.push(`zona de juego baja: ${z.clientHeight}`);
-  // Los botones no se tapan unos a otros.
-  const l = [...capa.querySelectorAll("button")].filter(visible).map(e => {
-    let { left, right, top, bottom } = e.getBoundingClientRect();
-    // Lo que queda fuera de una lista que se desplaza no se ve.
-    for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowY !== "visible") { const q = p.getBoundingClientRect(); top = Math.max(top, q.top); bottom = Math.min(bottom, q.bottom) }
-    return [e, { left, right, top, bottom }];
-  });
-  l.forEach(([a, r], i) => l.slice(i + 1).forEach(([c, s]) => { if (!a.contains(c) && !c.contains(a) && Math.min(r.right, s.right) - Math.max(r.left, s.left) > 2 && Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top) > 2 && !a.closest("#vista") === !c.closest("#vista")) mal.push(`se tapan: «${a.textContent.trim()}» y «${c.textContent.trim()}»`) }));
-  return mal;
-}
-
 (async () => {
   const j = await juego(), n = await navegador();
   if (CAPTURAS) fs.mkdirSync(CAPTURAS, { recursive: true });
   let malas = 0, vistas = 0;
-  for (const [width, height] of TALLAS) {
+  for (const [width, height, muesca] of TALLAS) {
     const c = await n.newContext({ ...TELEFONO, viewport: { width, height } }), p = await c.newPage();
     p.on("pageerror", e => { malas++; console.log("  ✗ error en la página: " + e.message) });
+    if (muesca) await (await c.newCDPSession(p)).send("Emulation.setSafeAreaInsetsOverride", { insets: muesca });
     let movil;
     await p.routeWebSocket(/\/ws$/, ws => { movil = ws; const pc = ws.connectToServer(); pc.onMessage(m => { if (!/^\{"t":"(view|buzz)"/.test(m)) ws.send(m) }) });
     await p.goto(j.http + "/?via=ws");
     await p.waitForFunction(() => document.querySelector("#pildora").textContent.includes("Conectado") && document.querySelector("#cara svg"));
     const mira = async nombre => {
-      await p.waitForTimeout(420);
+      // Con el reloj de la página y sin esperar a las animaciones: lo que se mira es cómo queda.
+      await p.evaluate(async () => { const paso = () => new Promise(f => setTimeout(f, 40)); await paso(); document.getAnimations().forEach(a => { try { a.finish() } catch {} }); await paso() });
       const mal = await p.evaluate(defectos);
       vistas++; malas += mal.length;
       mal.forEach(m => console.log(`  ✗ ${nombre} a ${width}×${height}: ${m}`));

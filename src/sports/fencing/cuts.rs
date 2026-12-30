@@ -19,6 +19,8 @@ pub const PENALTY: f32 = 1.3;
 pub const REACH: f32 = 0.13;
 /// Lo que aguanta algo en el tocón sin que nadie lo corte.
 const PATIENCE: f32 = 3.5;
+/// Cosas seguidas que nadie intenta cortar antes de dar la ronda por acabada.
+const IGNORED: u8 = 5;
 /// Y lo que hay que respetar la campana.
 const HUSH: f32 = 1.5;
 
@@ -40,22 +42,8 @@ pub enum Thing {
 
 impl Thing {
     pub const PLAIN: [Thing; 8] = [Thing::Melon, Thing::Pineapple, Thing::Orange, Thing::Bread, Thing::Cheese, Thing::Bamboo, Thing::Log, Thing::Candle];
+    #[cfg(test)]
     pub const ALL: [Thing; 10] = [Thing::Melon, Thing::Pineapple, Thing::Orange, Thing::Bread, Thing::Cheese, Thing::Bamboo, Thing::Log, Thing::Candle, Thing::Cake, Thing::Bell];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Thing::Melon => "Sandía",
-            Thing::Pineapple => "Piña",
-            Thing::Orange => "Naranja",
-            Thing::Bread => "Hogaza",
-            Thing::Cheese => "Queso",
-            Thing::Bamboo => "Bambú",
-            Thing::Log => "Tronco",
-            Thing::Candle => "Velón",
-            Thing::Cake => "Tarta",
-            Thing::Bell => "Campana",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,6 +123,8 @@ pub struct Table {
     level: f32,
     luck: Luck,
     served: u32,
+    /// Las que se han ido, seguidas, sin que nadie lo intentara.
+    ignored: u8,
     pub events: Vec<News>,
 }
 
@@ -144,7 +134,7 @@ impl Table {
     pub fn new(human: [bool; 2], skill: [f32; 2], level: f32, seed: u64) -> Self {
         let men = std::array::from_fn(|i| Cutter { human: human[i], skill: skill[i], fastest: 99.0, ..default() });
         let mut t = Self {
-            clock: 0.0, left: 0.0, stage: Stage::Greet(0.0), round: 0, thing: Thing::Melon, dir: 4, men, slack: mix(1.05, 0.62, level), level, luck: Luck::new(seed), served: 0, events: vec![],
+            clock: 0.0, left: 0.0, stage: Stage::Greet(0.0), round: 0, thing: Thing::Melon, dir: 4, men, slack: mix(1.05, 0.62, level), level, luck: Luck::new(seed), served: 0, ignored: 0, events: vec![],
         };
         t.greet();
         t
@@ -178,6 +168,7 @@ impl Table {
         }
         m.flying = Some((dir, line, self.clock + wait));
         m.ready = self.clock + 0.38;
+        self.ignored = 0;
         self.events.push(News::Swing { who: i, dir, wait });
     }
 
@@ -201,7 +192,11 @@ impl Table {
             Stage::Risen(at) if now >= at => self.show(),
             Stage::Shown(at) if now - at > if self.thing == Thing::Bell { HUSH } else { PATIENCE } => {
                 self.events.push(News::Leave(self.thing));
+                self.ignored += u8::from(self.thing != Thing::Bell);
                 self.clear(0.5);
+                if self.ignored >= IGNORED {
+                    self.forfeit();
+                }
             }
             Stage::Won(at) if now >= at => match (0..2).find(|i| self.men[*i].wins >= WINS) {
                 Some(w) => {
@@ -221,6 +216,20 @@ impl Table {
                 self.land(i, dir, line);
             }
         }
+    }
+
+    /// Nadie juega: la ronda es de quien vaya por delante, y si van iguales, a suertes.
+    fn forfeit(&mut self) {
+        self.ignored = 0;
+        let [a, b] = [0, 1].map(|i| self.men[i].points);
+        let heads = self.luck.unit() < 0.5;
+        self.win(usize::from(if a == b { heads } else { b > a }));
+    }
+
+    fn win(&mut self, i: usize) {
+        self.men[i].wins += 1;
+        self.stage = Stage::Won(self.clock + 2.6);
+        self.events.push(News::RoundTo(i));
     }
 
     fn serve(&mut self) {
@@ -323,9 +332,7 @@ impl Table {
         (m.cuts, m.points, m.fastest) = (m.cuts + u32::from(points), (m.points + points).min(GOAL), m.fastest.min(react));
         self.events.push(News::Cut { who: i, dir, thing: self.thing, react, points });
         if self.men[i].points >= GOAL {
-            self.men[i].wins += 1;
-            self.stage = Stage::Won(now + 2.6);
-            self.events.push(News::RoundTo(i));
+            self.win(i);
         } else {
             // Se coge ritmo según avanza la ronda.
             self.clear(mix(0.75, 0.40, f32::from(self.men[0].points + self.men[1].points) / 14.0));
@@ -404,10 +411,15 @@ pub mod tests {
             t.advance(0.1);
             assert!(t.clock < 400.0);
         }
-        // Y si nadie corta nada, tampoco se queda parado: los objetos se van.
-        let mut t = Table::new([true; 2], [0.5; 2], 0.0, 9);
-        (0..600).for_each(|_| t.advance(0.1));
-        assert!(t.events.iter().filter(|e| matches!(e, News::Leave(_))).count() > 8);
+        // Y si nadie corta nada, los objetos se van y la partida también se acaba.
+        for seed in 0..10 {
+            let mut t = Table::new([true; 2], [0.5; 2], 0.0, seed);
+            while t.stage != Stage::Over {
+                t.advance(0.1);
+                assert!(t.clock < 200.0);
+            }
+            assert!(t.events.iter().filter(|e| matches!(e, News::Leave(_))).count() >= 10 && t.men.iter().all(|m| m.cuts == 0));
+        }
     }
 
     #[test]

@@ -53,12 +53,12 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 
-pub use flora::{Trunk, trunks};
+pub use flora::trunks;
 pub use life::{Shown, sailboats};
 pub use pieces::hot_air_balloon;
 pub use sights::When;
 pub use curve::{Curve, Spot};
-pub use relief::{Soil, height, normal, soil};
+pub use relief::{height, normal, soil};
 
 use crate::catalog::Sport;
 use crate::kit::Kit;
@@ -232,6 +232,7 @@ impl Ground {
     }
 
     /// Una colocación entera, de la isla al mundo: la de un hoyo o un punto del río.
+    #[cfg(test)]
     pub fn place(&self, t: Transform) -> Transform {
         let turn = self.frame().rotation.inverse();
         Transform { translation: self.to_world(t.translation), rotation: turn * t.rotation, scale: t.scale }

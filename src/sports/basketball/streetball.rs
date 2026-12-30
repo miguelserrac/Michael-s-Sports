@@ -301,7 +301,7 @@ fn tell(e: News, c: &mut Scrap, kit: &mut Kit, court: &mut Court, rig: &mut Came
             fx::burst(kit, HOOP - Vec3::Y * 0.3, DYES[team], if dunk { 26 } else { 14 }, 0.08, 2.8);
             // Sobre el tablero y no en el centro: lo bonito está pasando debajo.
             let word = if dunk { "¡Mate! " } else if worth == 3 { "¡Triple! " } else { "" };
-            fx::pop_text(kit, HOOP + Vec3::Y * 1.25, &format!("{word}+{worth} {}", names[by]), if word.is_empty() { 42.0 } else { 54.0 }, if dunk { hex(0xe09a00) } else { DYES[team] }, 1.6);
+            fx::pop_text(kit, HOOP - Vec3::Y * 0.85, &format!("{word}+{worth} {}", names[by]), if word.is_empty() { 42.0 } else { 54.0 }, if dunk { hex(0xe09a00) } else { DYES[team] }, 1.6);
             mood.cheer(if dunk || worth == 3 { 0.9 } else { 0.55 });
             if dunk {
                 rig.shake = rig.shake.max(0.22);
@@ -507,14 +507,14 @@ fn pads(c: &Scrap, court: &mut Court) {
             _ if !live => court.pad(i, if b.team == s.ours { "Atacáis" } else { "Defendéis" }, "Prepárate.", false, pad()),
             _ if s.holder() == Some(i) && s.clear => court.pad(i, "¡Es tuyo!", "Tu jugador sale del arco.", true, pad().gauge(gauge).hint("A un lado, pase.")),
             _ if s.holder() == Some(i) => {
-                let text = if b.far() < DUNK { "¡Machaca! Levanta y suelta." } else if s.cover(i) < 0.35 { "¡Solo! Levanta y suelta." } else { "Regatea o pasa." };
+                let text = if b.far() < DUNK { court.say(i, "¡Machaca! Levanta y suelta.", "¡Machaca! Desliza arriba.") } else if s.cover(i) < 0.35 { court.say(i, "¡Solo! Levanta y suelta.", "¡Solo! Desliza arriba.") } else { "Regatea o pasa." };
                 court.pad(i, "¡Tienes el balón!", text, true, pad().gauge(gauge).hint("Arriba, tiro. Abajo, regate. A un lado, pase."));
             }
-            _ if matches!(s.held, Held::Shot { .. } | Held::Loose(_)) => court.pad(i, "¡Rebote!", "Levanta el móvil para saltar.", true, pad().hint("Salta cuando caiga el balón.")),
-            _ if b.team == s.ours => court.pad(i, "Atacáis", "Agita para pedir el balón.", true, pad().hint("Si te dejan solo, pídela.")),
+            _ if matches!(s.held, Held::Shot { .. } | Held::Loose(_)) => court.pad(i, "¡Rebote!", court.say(i, "Levanta el móvil para saltar.", "Desliza arriba para saltar."), true, pad().hint("Salta cuando caiga el balón.")),
+            _ if b.team == s.ours => court.pad(i, "Atacáis", court.say(i, "Agita para pedir el balón.", "Desliza para pedir el balón."), true, pad().hint("Si te dejan solo, pídela.")),
             _ if s.holder().is_some_and(|h| s.bodies[h].at.distance(b.at) < 2.2) => {
                 let shooting = s.holder().is_some_and(|h| matches!(s.bodies[h].doing, Doing::Shoot(..) | Doing::Slam(..)));
-                court.pad(i, if shooting { "¡Tapona!" } else { "¡Es tu rival!" }, if shooting { "Levanta el móvil, ¡ya!" } else { "A un lado, roba." }, true, pad().hint("Arriba, tapón. A un lado, robo."));
+                court.pad(i, if shooting { "¡Tapona!" } else { "¡Es tu rival!" }, if shooting { court.say(i, "Levanta el móvil, ¡ya!", "Desliza arriba, ¡ya!") } else { "A un lado, roba." }, true, pad().hint("Arriba, tapón. A un lado, robo."));
             }
             _ => court.pad(i, "Defendéis", "Tu jugador marca al suyo.", true, pad().hint("Arriba, tapón. A un lado, robo.")),
         }

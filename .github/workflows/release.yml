@@ -59,9 +59,11 @@ jobs:
         run: node tests/mando/prueba.js sse
       - name: Paso automático de uno a otro
         run: node tests/mando/prueba.js rescate
+      - name: Ocho móviles, bloqueos, cortes y reinicio del juego
+        run: node tests/mando/caminos.js
       - name: Mandos táctiles, sensores y grabadora
         run: node tests/mando/mandos.js capturas-mando/gestos
-      - name: Todas las pantallas a tres tamaños
+      - name: Todas las pantallas a seis tamaños
         run: node tests/mando/vistas.js capturas-mando/pantallas
       - uses: actions/upload-artifact@v4
         if: always()

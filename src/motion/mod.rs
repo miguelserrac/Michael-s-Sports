@@ -70,6 +70,7 @@ pub enum Gesture {
 }
 
 impl Gesture {
+    #[cfg(test)]
     pub const ALL: [Gesture; 17] = [
         Gesture::Bowl, Gesture::Racket, Gesture::Paddle, Gesture::Bow, Gesture::Blade, Gesture::Golf,
         Gesture::Disc, Gesture::Hoop, Gesture::Bat, Gesture::Pitch, Gesture::Punch, Gesture::Canoe,
@@ -89,11 +90,6 @@ impl Gesture {
     /// Un lado y luego el otro.
     pub fn alternates(self) -> bool {
         matches!(self, Gesture::Canoe | Gesture::Pedal)
-    }
-
-    /// Se conduce: lo que cuenta es la inclinación.
-    pub fn steers(self) -> bool {
-        matches!(self, Gesture::Board | Gesture::Handlebar | Gesture::Pedal | Gesture::FlyBody | Gesture::FlyPlane | Gesture::Punch)
     }
 
     /// Hay que mover el brazo con fuerza: antes se avisa de la correa o la funda.
@@ -193,6 +189,7 @@ impl Swing {
         self
     }
 
+    #[cfg(test)]
     pub fn spin(mut self, spin: f32) -> Self {
         self.spin = spin;
         self

@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use super::flight::{self, CHAINS, GOLF, Toss};
+use super::flight::{self, GOLF, Toss};
 use crate::audio::{Sfx, sfx, sfx_with};
 use crate::avatar::{Action, Anim};
 use crate::catalog::Sport;
@@ -43,10 +43,6 @@ fn from(f: &Field, p: Vec3) -> f32 {
         Lie::Sand => 0.90,
         _ => 1.0,
     }
-}
-
-fn shot(tool: usize, t: Toss) -> Shot {
-    Shot { tool, dir: t.dir, power: t.power, curve: t.bank, loft: 0.0 }
 }
 
 impl DiscGolf {
@@ -162,13 +158,14 @@ impl Craft for DiscGolf {
     }
 
     fn words(&self, _tool: usize) -> Words {
-        Words { text: "Gesto plano y suelta", grip: "Coger el disco", hint: "Inclina para curvarlo" }
+        Words { text: "Lanza hacia la cesta", grip: "Coger el disco", hint: "" }
     }
 
     fn delay(&self, _tool: usize) -> f32 {
         0.15
     }
 
+    #[cfg(test)]
     fn reach_of(&self, _tool: usize) -> f32 {
         0.0
     }

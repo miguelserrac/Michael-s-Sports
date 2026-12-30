@@ -4,7 +4,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use super::physics::*;
 use super::rally::*;
 use super::rules::*;
 use super::scene::{self, Central, Digit, InHand, MARKS, Prop, Sight, Streak};
@@ -350,13 +349,17 @@ fn point(to: usize, how: How, by: usize, duel: &mut Duel, kit: &mut Kit, court: 
     }
 }
 
+fn spin_tip(court: &Court, i: usize) -> &'static str {
+    court.say(i, "Gira la muñeca para dar efecto.", "Curva el trazo para dar efecto.")
+}
+
 /// Aviso del efecto que trae la bola: cómo se le contesta.
-pub fn advice(shot: &Shot) -> &'static str {
+pub fn advice(court: &Court, i: usize, shot: &Shot) -> &'static str {
     match scene::kind(shot) {
         1 => "Viene liftada: tápala hacia abajo.",
         2 => "Viene cortada: levántala hacia arriba.",
         3 => "Viene torcida: espérala.",
-        _ => "Gira la muñeca para dar efecto.",
+        _ => spin_tip(court, i),
     }
 }
 
@@ -369,9 +372,9 @@ fn pads(duel: &Duel, court: &mut Court) {
                 let hint = if r.clock - since > r.limit() - WARN { "Golpea ya o sacará solo." } else { "Un golpe la lanza y saca." };
                 court.pad(i, "¡Sacas tú!", "Golpea para sacar.", true, pad().hint(hint));
             }
-            Stage::Live if r.countdown(i).is_some() => court.pad(i, "¡Tu bola!", "Golpea al cerrarse el aro.", true, pad().hint(advice(&r.shot))),
+            Stage::Live if r.countdown(i).is_some() => court.pad(i, "¡Tu bola!", "Golpea al cerrarse el aro.", true, pad().hint(advice(court, i, &r.shot))),
             Stage::Live | Stage::Toss(_) | Stage::Ready(_) => court.pad(i, "Atento", "Espera tu bola.", true, pad().hint("Pronto cruza; tarde, al otro lado.")),
-            _ => court.pad(i, "Atento", "Prepárate para el punto.", false, pad().hint("Gira la muñeca para dar efecto.")),
+            _ => court.pad(i, "Atento", "Prepárate para el punto.", false, pad().hint(spin_tip(court, i))),
         }
     }
 }

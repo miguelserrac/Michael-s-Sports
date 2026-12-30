@@ -708,10 +708,10 @@ fn pads(court: &mut Court, st: &Stage) {
         match d.mode {
             _ if st.end.is_some() => court.watch(i, "¡En tierra!", format!("Tienes {} puntos.", d.score)),
             Mode::Down { far, .. } => court.watch(i, "¡En tierra!", format!("A {} m del centro. Espera a los demás.", decimal(far, 1))),
-            Mode::Aboard => court.pad(i, "Prepárate", "Pon el móvil plano: es tu cuerpo.", true, pad),
+            Mode::Aboard => court.pad(i, "Prepárate", court.say(i, "Pon el móvil plano: es tu cuerpo.", "La palanca mueve tu cuerpo."), true, pad),
             Mode::Fall if d.pos.y < OPEN => court.pad(i, "¡Abre!", "Cuanto más aguantes, más puntos.", true, pad.grip("Abrir")),
             Mode::Fall if j.notice().is_some() => court.pad(i, if d.joined { "¡Sonríe!" } else { "¡Al corro!" }, "Júntate a los demás para la foto.", true, pad),
-            Mode::Fall => court.pad(i, "En caída libre", "Inclina hacia los aros dorados.", true, pad),
+            Mode::Fall => court.pad(i, "En caída libre", court.say(i, "Inclina hacia los aros dorados.", "Lleva la palanca hacia los aros dorados."), true, pad),
             Mode::Canopy => court.pad(i, "Hacia la diana", if d.pos.y - j.target.y < 14.0 { "¡Frena ahora!" } else { "Gira a los lados. Frena justo al tocar." }, true, pad.grip("Frenar")),
         }
     }

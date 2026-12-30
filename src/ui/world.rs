@@ -31,10 +31,6 @@ impl WorldLabel {
 }
 
 impl WorldLabel {
-    pub fn in_view(mut self, k: usize) -> Self {
-        self.view = Some(k);
-        self
-    }
 }
 
 /// Alto a partir del cual un rótulo es un cartel, y no un nombre que deba hacer sitio.

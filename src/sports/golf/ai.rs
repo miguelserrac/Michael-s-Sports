@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 
 use super::course::Field;
-use super::physics::{CUP, Club, Lie, Stroke, Trace, Turf, strike, turn};
+use super::physics::{Club, Lie, Stroke, Turf, strike, turn};
 
 /// Azar de campana: recibe lo ancha que es.
 pub type Dice<'a> = &'a mut dyn FnMut(f32) -> f32;
@@ -106,11 +106,6 @@ pub fn help(s: Stroke, need: f32, aid: f32) -> Stroke {
     let off = (s.power - need) / need.max(0.12);
     let near = (1.0 - (off.abs() / 0.34).powi(2)).max(0.0);
     Stroke { power: s.power + (need - s.power) * near * aid, curve: s.curve * (1.0 - 0.75 * aid), ..s }
-}
-
-/// ¿Ha sido un putt de los que se quedan al borde?
-pub fn close_call(f: &Field, t: &Trace) -> bool {
-    !t.holed && t.nearest(f.cup) < CUP * 1.6
 }
 
 #[cfg(test)]

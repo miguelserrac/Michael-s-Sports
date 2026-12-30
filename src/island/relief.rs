@@ -538,6 +538,7 @@ pub struct Soil {
     pub mown: f32,
     /// 0,5 tierra pisada, 1 adoquín.
     pub trod: f32,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub shade: f32,
 }
 

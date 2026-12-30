@@ -7,7 +7,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use rcgen::{CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256, SanType};
@@ -18,6 +18,8 @@ use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio_rustls::server::TlsStream;
+
+use super::Lan;
 
 /// Lo que puede tardar un móvil en saludar antes de que se le cuelgue.
 const HANDSHAKE: Duration = Duration::from_secs(6);
@@ -120,15 +122,41 @@ pub fn home() -> Option<PathBuf> {
     base.map(|b| b.join("MichaelsPlus"))
 }
 
-/// La conexión cifrada para estas direcciones, con el certificado guardado en `dir` si aún vale.
-/// Sin carpeta, o si no se puede escribir en ella, el certificado dura lo que la partida.
-pub fn config(ips: &[IpAddr], dir: Option<&Path>) -> Result<ServerConfig, Error> {
-    config_at(ips, dir, time::OffsetDateTime::now_utc().unix_timestamp())
+/// El certificado en uso. Se puede cambiar con la puerta abierta: quien ya está dentro sigue con
+/// el suyo y los siguientes ven el nuevo.
+#[derive(Clone)]
+pub struct Lock(Arc<RwLock<Arc<ServerConfig>>>);
+
+impl Lock {
+    pub fn new(lan: &Lan, dir: Option<&Path>) -> Result<Self, Error> {
+        Ok(Self(Arc::new(RwLock::new(Arc::new(config(lan, dir)?)))))
+    }
+
+    /// El PC ha cambiado de red.
+    pub fn renew(&self, lan: &Lan, dir: Option<&Path>) {
+        match config(lan, dir) {
+            Ok(c) => *self.0.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(c),
+            Err(e) => bevy::log::warn!("Se sigue con el certificado de antes: {e}"),
+        }
+    }
+
+    fn current(&self) -> Arc<ServerConfig> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
 }
 
-fn config_at(ips: &[IpAddr], dir: Option<&Path>, now: i64) -> Result<ServerConfig, Error> {
+/// La conexión cifrada para estas direcciones, con el certificado guardado en `dir` si aún vale.
+/// Sin carpeta, o si no se puede escribir en ella, el certificado dura lo que la partida.
+fn config(lan: &Lan, dir: Option<&Path>) -> Result<ServerConfig, Error> {
+    config_at(&lan.ips, lan.real, dir, time::OffsetDateTime::now_utc().unix_timestamp())
+}
+
+/// `real`: cuántas de las direcciones, desde la primera, son de adaptadores de verdad. Las
+/// virtuales (Hyper-V, WSL…) cambian en cada arranque de Windows: van en el certificado si toca
+/// hacerlo, pero que falten no obliga a hacer otro, que el móvil tendría que volver a aceptar.
+fn config_at(ips: &[IpAddr], real: usize, dir: Option<&Path>, now: i64) -> Result<ServerConfig, Error> {
     let old: Option<Identity> = dir.and_then(|d| std::fs::read(d.join(FILE)).ok()).and_then(|b| serde_json::from_slice(&b).inspect_err(|e| bevy::log::warn!("El certificado guardado está dañado ({e}); se hace otro")).ok());
-    if let Some(old) = old.as_ref().filter(|o| o.fits(ips, now)) {
+    if let Some(old) = old.as_ref().filter(|o| o.fits(&ips[..real.min(ips.len())], now)) {
         match old.config() {
             Ok(c) => return Ok(c),
             Err(e) => bevy::log::warn!("El certificado guardado no sirve ({e}); se hace otro"),
@@ -157,9 +185,8 @@ pub struct Listener {
 }
 
 impl Listener {
-    pub fn new(tcp: TcpListener, config: ServerConfig) -> std::io::Result<Self> {
+    pub fn new(tcp: TcpListener, lock: Lock) -> std::io::Result<Self> {
         let local = tcp.local_addr()?;
-        let acceptor = TlsAcceptor::from(Arc::new(config));
         let (tx, ready) = mpsc::channel(8);
         let slots = Arc::new(Semaphore::new(PENDING));
         tokio::spawn(async move {
@@ -173,7 +200,7 @@ impl Listener {
                         continue;
                     }
                 };
-                let (acceptor, tx) = (acceptor.clone(), tx.clone());
+                let (acceptor, tx) = (TlsAcceptor::from(lock.current()), tx.clone());
                 tokio::spawn(async move {
                     let _slot = slot;
                     super::server::tune(&stream);
@@ -241,7 +268,7 @@ mod tests {
     fn the_certificate_survives_restarts_and_changes_only_when_needed() {
         let t = Temp::new();
         let open = |ips: &[IpAddr], now| {
-            config_at(ips, Some(&t.0), now).unwrap();
+            config_at(ips, ips.len(), Some(&t.0), now).unwrap();
             t.stored()
         };
         let first = open(&[ip(20)], NOW);
@@ -257,10 +284,26 @@ mod tests {
         assert_eq!(std::fs::read_dir(&t.0).unwrap().count(), 1, "sin temporales olvidados");
     }
 
+    /// Los adaptadores virtuales estrenan dirección cada vez que arranca Windows, y sin red no hay
+    /// ninguna: el móvil no tiene por qué enterarse.
+    #[test]
+    fn virtual_adapters_and_no_network_do_not_change_the_certificate() {
+        let t = Temp::new();
+        let open = |ips: &[IpAddr], real| {
+            config_at(ips, real, Some(&t.0), NOW).unwrap();
+            t.stored()
+        };
+        let first = open(&[ip(20), [172, 28, 16, 1].into()], 1);
+        assert_eq!(first.ips.len(), 2);
+        assert_eq!(open(&[ip(20), [172, 19, 80, 1].into()], 1), first);
+        assert_eq!(open(&[], 0), first);
+        assert_ne!(open(&[ip(20), ip(21)], 2), first, "un cable además de la Wi-Fi sí cuenta");
+    }
+
     #[test]
     fn broken_files_are_replaced() {
         let t = Temp::new();
-        config_at(&[ip(20)], Some(&t.0), NOW).unwrap();
+        config_at(&[ip(20)], 1, Some(&t.0), NOW).unwrap();
         let good = t.stored();
         let whole = serde_json::to_string(&good).unwrap();
         let other = Identity::new(vec![ip(20)], NOW).unwrap();
@@ -276,7 +319,7 @@ mod tests {
             serde_json::to_string(&Identity { key: String::new(), ..good.clone() }).unwrap(),
         ] {
             std::fs::write(t.0.join(FILE), &bad).unwrap();
-            config_at(&[ip(20)], Some(&t.0), NOW).unwrap();
+            config_at(&[ip(20)], 1, Some(&t.0), NOW).unwrap();
             assert!(t.stored().config().is_ok() && t.stored() != good, "{bad:.60}");
         }
     }
@@ -285,9 +328,9 @@ mod tests {
     fn a_folder_that_cannot_be_written_is_not_fatal() {
         let t = Temp::new();
         std::fs::write(&t.0, b"no soy una carpeta").unwrap();
-        assert!(config_at(&[ip(20)], Some(&t.0), NOW).is_ok());
+        assert!(config_at(&[ip(20)], 1, Some(&t.0), NOW).is_ok());
         let _ = std::fs::remove_file(&t.0);
-        assert!(config_at(&[ip(20)], None, NOW).is_ok());
+        assert!(config_at(&[ip(20)], 1, None, NOW).is_ok());
     }
 
     /// Lo que mira iOS, buscado en el propio DER.

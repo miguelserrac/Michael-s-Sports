@@ -283,8 +283,3 @@ pub fn phone(game: &Match, _i: usize, host: bool) -> PhoneView {
         buttons: if host { vec![Button::new("begin", "¡A jugar!", UiAction::Begin).style("grande")] } else { vec![] },
     }
 }
-
-/// Tecla de cada uno en el PC, para los textos.
-pub fn key_name(i: usize) -> &'static str {
-    KEYS[i].1
-}

@@ -12,11 +12,9 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{PipelineCache, TextureFormat};
 use bevy::render::{Render, RenderApp};
 
-use crate::avatar::{Anim, AvatarSpec, spec};
+use crate::avatar::{AvatarSpec, spec};
 use crate::catalog::ActivityId;
-use crate::geo::*;
 use crate::kit::Kit;
-use crate::props;
 use crate::ui::icons::{self, Icon};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -202,21 +200,6 @@ pub fn cast(i: usize) -> AvatarSpec {
     let mut p = spec::presets();
     let n = p.len();
     p.swap_remove(i % n)
-}
-
-fn ground(kit: &mut Kit, kids: &mut Vec<Entity>, c: Color) {
-    let mut g = Geo::new();
-    g.cylinder(Vec3::NEG_Y * 0.2, 60.0, 0.2, 0.01, c);
-    let m = kit.mats.toy.clone();
-    kids.push(kit.geo(g, &m, Transform::IDENTITY));
-}
-
-/// Foto de recurso para una actividad que aún no tiene la suya.
-pub fn plain_poster(kit: &mut Kit, c: Color, kids: &mut Vec<Entity>) -> View {
-    ground(kit, kids, lighten(c, 0.2));
-    kids.push(kit.toy(props::pedestal(1.5, 0.2, c), Transform::IDENTITY));
-    kids.push(kit.avatar_playing(&cast(2), Transform::from_xyz(0.0, 0.2, 0.0), Anim::Cheer, 0.4));
-    (Vec3::new(0.0, 1.8, 7.2), Vec3::new(0.0, 1.05, 0.0), 0.5, lighten(c, 0.55))
 }
 
 impl Shots {

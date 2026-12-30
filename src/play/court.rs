@@ -132,6 +132,11 @@ impl Court<'_, '_> {
         self.views.0[i] = Some(PhoneView::Pad { title: title.into(), text: text.into(), enabled, pad });
     }
 
+    /// Lo que hay que hacer, dicho para quien mueve el móvil o para quien solo toca la pantalla.
+    pub fn say(&self, i: usize, arm: &'static str, finger: &'static str) -> &'static str {
+        if self.trackers.live(i) { arm } else { finger }
+    }
+
     /// A este no le toca: que mire y anime.
     pub fn watch(&mut self, i: usize, title: impl Into<String>, text: impl Into<String>) {
         self.views.0[i] = Some(PhoneView::Watch { title: title.into(), text: text.into() });

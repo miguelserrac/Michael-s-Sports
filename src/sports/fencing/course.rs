@@ -1,7 +1,7 @@
 //! Los tres recorridos del asalto, tendidos sobre la bahía: el Puente Roto, la rampa de la Torre del
 //! Vigía y la escalinata del Templo de la Brisa. Y la tripulación que los defiende.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::prelude::*;
 
@@ -371,9 +371,6 @@ pub fn coconut() -> Geo {
     }
     g
 }
-
-/// Media vuelta, para quien mira hacia atrás.
-pub const BACK: f32 = PI;
 
 #[cfg(test)]
 mod tests {

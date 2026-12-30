@@ -205,32 +205,6 @@ impl Geo {
         self
     }
 
-    /// Malla en rejilla con normales y colores ya calculados. Donde `at` no da nada queda un
-    /// hueco: sirve para relieves enormes de los que solo se ve una parte.
-    pub fn grid(&mut self, nu: usize, nv: usize, at: impl Fn(usize, usize) -> Option<(Vec3, Vec3, Color)>) -> &mut Self {
-        let mut ids = vec![u32::MAX; (nu + 1) * (nv + 1)];
-        for j in 0..=nv {
-            for i in 0..=nu {
-                if let Some((p, n, c)) = at(i, j) {
-                    ids[j * (nu + 1) + i] = self.pos.len() as u32;
-                    self.pos.push(p);
-                    self.nor.push(n);
-                    self.col.push(rgba(c));
-                }
-            }
-        }
-        for j in 0..nv {
-            for i in 0..nu {
-                let k = j * (nu + 1) + i;
-                let [a, b, c, d] = [k, k + 1, k + nu + 2, k + nu + 1].map(|k| ids[k]);
-                if [a, b, c, d].iter().all(|v| *v != u32::MAX) {
-                    self.idx.extend([a, c, b, a, d, c]);
-                }
-            }
-        }
-        self
-    }
-
     pub fn ellipsoid(&mut self, c: Vec3, r: Vec3, color: Color) -> &mut Self {
         self.ellipsoid_res(c, r, color, 24, 14)
     }
@@ -679,18 +653,6 @@ pub fn star_outline(n: usize, outer: f32, inner: f32) -> Vec<Vec2> {
         .collect()
 }
 
-/// Contorno de corazón centrado en el origen.
-pub fn heart_outline(size: f32) -> Vec<Vec2> {
-    (0..40)
-        .map(|i| {
-            let t = -(i as f32) / 40.0 * TAU;
-            let x = 16.0 * t.sin().powi(3);
-            let y = 13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos();
-            Vec2::new(x, y + 2.0) / 17.0 * size
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -788,9 +750,7 @@ mod tests {
             let ring = Vec3::new(p.x, 0.0, p.z).normalize();
             assert!((*p - ring).dot(*n) > 0.0);
         }
-        for o in [star_outline(5, 1.0, 0.5), heart_outline(1.0)] {
-            let area: f32 = (0..o.len()).map(|i| o[i].perp_dot(o[(i + 1) % o.len()])).sum();
-            assert!(area > 0.0);
-        }
+        let o = star_outline(5, 1.0, 0.5);
+        assert!((0..o.len()).map(|i| o[i].perp_dot(o[(i + 1) % o.len()])).sum::<f32>() > 0.0);
     }
 }

@@ -184,16 +184,16 @@ pub enum Piece {
     Backpack,
     Canopy,
     Plane,
-    Balloon,
     Phone,
 }
 
 impl Piece {
-    pub const ALL: [Piece; 39] = {
+    #[cfg(test)]
+    pub const ALL: [Piece; 38] = {
         use Piece::*;
         [
             BowlingBall, Pin, Racket, TennisBall, Paddle, TableBall, Bow, Arrow, Quiver, Sword, Driver, Iron, Wedge, Putter, GolfBall, Flag, Disc, Basketball, Bat, Mitt, Baseball, BattingHelmet,
-            BoxingGlove, Headguard, Oar, Canoe, Wakeboard, LifeVest, TowHandle, Scooter, Bike, BikeHelmet, WaterHelmet, JumpHelmet, Backpack, Canopy, Plane, Balloon, Phone,
+            BoxingGlove, Headguard, Oar, Canoe, Wakeboard, LifeVest, TowHandle, Scooter, Bike, BikeHelmet, WaterHelmet, JumpHelmet, Backpack, Canopy, Plane, Phone,
         ]
     };
 
@@ -244,7 +244,7 @@ impl Piece {
     fn shines(self, skin: Skin) -> bool {
         use Piece::*;
         match self {
-            TennisBall | TableBall | Basketball | Baseball | Balloon | Phone | GolfBall => false,
+            TennisBall | TableBall | Basketball | Baseball | Phone | GolfBall => false,
             Driver | Iron | Wedge | Putter | Bow | Arrow | Bike | Scooter | Plane | Backpack | Flag | Oar | TowHandle | LifeVest | JumpHelmet => true,
             _ => skin != Skin::Standard,
         }
@@ -373,22 +373,6 @@ pub fn give(commands: &mut Commands, avatar: Entity, hand: usize, e: Entity, pie
         }
         if let Some(mut a) = world.get_mut::<AvatarAnim>(avatar) {
             a.clench[hand] = piece.clench();
-        }
-    });
-}
-
-/// Suelta una pieza: se queda en la escena donde estaba y los dedos se abren.
-pub fn free(commands: &mut Commands, e: Entity) {
-    commands.queue(move |world: &mut World| {
-        let Some(held) = world.get::<Held>(e).copied() else { return };
-        let at = {
-            let mut s = SystemState::<TransformHelper>::new(world);
-            s.get(world).compute_global_transform(e).map(|g| g.compute_transform())
-        };
-        let Ok(at) = at else { return };
-        world.entity_mut(e).remove::<(ChildOf, Held)>().insert(Transform { scale: Vec3::ONE, ..at });
-        if let (Some(hand), Some(mut a)) = (held.hand, world.get_mut::<AvatarAnim>(held.by)) {
-            a.clench[hand] = 0.0;
         }
     });
 }

@@ -8,7 +8,6 @@ use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::window::{Monitor, PrimaryMonitor};
 
-use crate::geo::*;
 use crate::island::quality::{Choice, Quality};
 use crate::music::Settings;
 use crate::play::views::Views;
@@ -85,9 +84,12 @@ enum Verdict {
 ///   otra fase) y, si no llega, unos segundos.
 /// - Sube solo en un corte y tras un buen rato bueno. Con sincronía vertical no se sabe si sobra
 ///   tarjeta gráfica, así que lo prueba; si sale mal, vuelve, y cada vez tarda más en repetirlo.
+/// - Los menús cuestan menos que un deporte: que vayan bien no da permiso para subir.
 #[derive(Clone, Debug)]
 pub struct Governor {
     pub rung: usize,
+    /// En una partida, no en los menús.
+    pub playing: bool,
     /// Hasta dónde se prueba sin saber si sobra.
     pub blind: usize,
     span: Vec<f32>,
@@ -107,7 +109,7 @@ pub struct Governor {
 
 impl Governor {
     pub fn new(rung: usize, blind: usize) -> Self {
-        Self { rung: rung.min(TOP), blind: blind.min(TOP), span: vec![], settle: 3.0, bad: 0, good: 0.0, roomy: false, trial: 0.0, failed: [0; LADDER.len()], owed: 0 }
+        Self { rung: rung.min(TOP), playing: true, blind: blind.min(TOP), span: vec![], settle: 3.0, bad: 0, good: 0.0, roomy: false, trial: 0.0, failed: [0; LADDER.len()], owed: 0 }
     }
 
     /// Olvida el tramo a medias: ha cambiado lo que se ve.
@@ -135,11 +137,13 @@ impl Governor {
         let v = verdict(&mut self.span, budget);
         self.span.clear();
         let trying = self.trial > 0.0;
-        self.trial = (self.trial - took).max(0.0);
+        if self.playing { self.trial = (self.trial - took).max(0.0) }
         if matches!(v, Verdict::Good | Verdict::Roomy) {
             (self.bad, self.owed) = (0, 0);
-            self.good += took;
-            self.roomy = v == Verdict::Roomy;
+            if self.playing {
+                self.good += took;
+                self.roomy = v == Verdict::Roomy;
+            }
             return false;
         }
         (self.good, self.roomy) = (0.0, false);
@@ -176,7 +180,7 @@ impl Governor {
             return self.fall(self.owed);
         }
         let next = self.rung + 1;
-        if next > TOP || (next > self.blind && !self.roomy) {
+        if !self.playing || next > TOP || (next > self.blind && !self.roomy) {
             return false;
         }
         let wait = (PATIENCE.0 * 4f32.powi(self.failed[next] as i32)).min(PATIENCE.1) * if self.roomy { 0.5 } else { 1.0 };
@@ -313,6 +317,7 @@ fn beat(
                 start.map(|s| Governor::new(s, blind))
             });
             let g = &mut both[usize::from(n > 1)];
+            g.playing = screen.get().in_game();
             let mut changed = moved && g.cut();
             // Sin el foco, Windows no da fotogramas a su ritmo; y al arrancar se hacen las fotos.
             match window.filter(|w| w.focused && !booth.busy()) {
@@ -489,6 +494,37 @@ mod tests {
             assert!(calm < 45.0, "{cost} ms a {hertz} Hz: tarda {calm} s en ir fluido");
             // En la última media hora apenas se mueve.
             assert!(path.iter().filter(|p| p.0 > 1800.0).count() <= 4, "{cost} ms a {hertz} Hz: {path:?}");
+        }
+    }
+
+    /// Menús ligeros y deportes que pesan distinto, uno tras otro durante una hora.
+    #[test]
+    fn going_through_the_menus_does_not_make_it_swing() {
+        for (light, heavy) in [(8.0, 21.0), (15.0, 26.0), (4.0, 40.0)] {
+            for hertz in [60.0, 0.0] {
+                let mut g = Governor::new(MEDIUM, TOP);
+                let (mut t, mut moves, mut ups) = (0.0, 0, 0);
+                for round in 0..30 {
+                    // Menú, partida ligera, menú y partida pesada, con tutorial, juego y resultados.
+                    for (cost, playing, seconds) in [(6.0, false, 40.0), (light, true, 8.0), (light, true, 60.0), (6.0, false, 20.0), (heavy, true, 8.0), (heavy, true, 80.0)] {
+                        let before = g.rung;
+                        g.playing = playing;
+                        let mut changed = g.cut();
+                        assert!(playing || g.rung <= before, "en un menú no se sube");
+                        let end = t + seconds;
+                        while t < end {
+                            let dt = Pc { cost, hertz }.frame(g.rung);
+                            t += dt;
+                            let was = g.rung;
+                            changed |= g.frame(dt, budget(Some(hertz)));
+                            assert!(g.rung <= was, "a mitad de jugada solo se baja");
+                        }
+                        ups += u32::from(g.rung > before);
+                        moves += u32::from(changed && round >= 15);
+                    }
+                }
+                assert!(moves <= 6 && ups <= 8, "{light}/{heavy} ms a {hertz} Hz: {moves} cambios en la segunda media hora, {ups} subidas");
+            }
         }
     }
 
