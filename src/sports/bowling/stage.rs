@@ -247,6 +247,10 @@ impl Stage {
         if rack > 0.0 {
             kids.push(alley::rack(kit, rack));
         }
+        // Luz cálida de las guirnaldas: de día ni se nota y de noche da ambiente.
+        for z in [1.8, -5.5, -12.5] {
+            kids.push(fx::lamp(kit, Vec3::new(0.0, LIFT + 3.2, z), hex(0xffc68a), 190_000.0, 9.5));
+        }
         let balls: Vec<Entity> = (0..n).map(|i| {
             let e = gear::spawn(kit, Piece::BowlingBall, Look::plain(PLAYER_COLORS[i]), Transform::from_translation(alley::slot(i) + Vec3::new(rack, LIFT, 0.0)));
             kit.commands.entity(e).insert((Prop, Recorded, Visibility::Inherited));
