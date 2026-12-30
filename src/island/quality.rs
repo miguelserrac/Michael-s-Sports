@@ -60,14 +60,22 @@ impl Quality {
     }
 
     fn msaa(self) -> Msaa {
+        #[cfg(test)]
+        if PROBE.load(std::sync::atomic::Ordering::Relaxed) & 1 != 0 { return Msaa::Off }
         if self == Quality::Low { Msaa::Off } else { Msaa::Sample4 }
     }
 
     /// Borde de las sombras: difuminado, o de una sola lectura.
     fn soften(self) -> ShadowFilteringMethod {
+        #[cfg(test)]
+        if PROBE.load(std::sync::atomic::Ordering::Relaxed) & 2 != 0 { return ShadowFilteringMethod::Hardware2x2 }
         if self == Quality::Low { ShadowFilteringMethod::Hardware2x2 } else { ShadowFilteringMethod::Gaussian }
     }
 }
+
+/// Para medir lo que pesa cada cosa: 1 quita el suavizado de bordes y 2, el de las sombras.
+#[cfg(test)]
+pub static PROBE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Planta prescindible: se ve solo si `Quality::plants` llega a su número, de 0 a 1.
 #[derive(Component)]

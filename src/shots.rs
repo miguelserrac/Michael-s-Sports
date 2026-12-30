@@ -35,6 +35,7 @@ pub struct Studio {
     target: Handle<Image>,
     folder: PathBuf,
     only: Option<String>,
+    size: UVec2,
 }
 
 impl Studio {
@@ -48,6 +49,9 @@ impl Studio {
         )
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 20.0)));
         crate::build(&mut app, None);
+        if std::env::var("ONLY").is_ok_and(|o| o.contains("isla-coste")) {
+            app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
+        }
         // Para `isla-coste`: los triángulos de cada malla solo los sabe el lado que dibuja.
         app.sub_app_mut(bevy::render::RenderApp).add_systems(bevy::render::Render, |meshes: Res<bevy::render::render_asset::RenderAssets<bevy::render::mesh::RenderMesh>>| {
             let count = |m: &bevy::render::mesh::RenderMesh| match m.buffer_info {
@@ -58,7 +62,8 @@ impl Studio {
         });
         app.finish();
         app.cleanup();
-        let image = Image::new_target_texture(1280, 720, TextureFormat::Rgba8UnormSrgb, None);
+        let size = std::env::var("TAMANO").ok().and_then(|t| { let (w, h) = t.split_once('x')?; Some(UVec2::new(w.parse().ok()?, h.parse().ok()?)) }).unwrap_or(UVec2::new(1280, 720));
+        let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
         let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
         app.update();
         let world = app.world_mut();
@@ -72,7 +77,7 @@ impl Studio {
         if only.as_ref().is_some_and(|o| !o.split(',').any(|o| cards.iter().any(|c| o.contains(c) || c.contains(o)))) {
             crate::booth::skip_cards(app.world_mut());
         }
-        Self { app, target, folder, only }
+        Self { app, target, folder, only, size }
     }
 
     pub fn wants(&self, name: &str) -> bool {
@@ -312,58 +317,156 @@ fn island(s: &mut Studio) {
 /// Triángulos de cada malla.
 static TRIANGLES: std::sync::Mutex<Vec<(AssetId<Mesh>, u32)>> = std::sync::Mutex::new(Vec::new());
 
-/// `isla-coste`: lo que cuesta cada vista cargada, en triángulos, lotes (malla y material
-/// distintos: las copias van juntas) y milisegundos de esta máquina, que dibuja por software.
+/// `isla-coste`: lo que cuesta dibujar cada vista cargada, en segundos de procesador por fotograma
+/// (aquí se dibuja por software, y así estorba menos lo que haga el resto de la máquina), píxeles
+/// sombreados, triángulos y lotes (malla y material distintos: las copias van juntas).
+///
+/// `VISTAS=sur,rio`, `CALIDAD=0|1|2`, `TAMANO=640x360` y `SIN=nada/sombras/agua,cielo`: una medida
+/// por cada grupo separado por barras, quitando lo que se diga. `VISTAS=play-golf@6` mide una
+/// partida en ese segundo, con `PLAYERS` personas (y sus vistas).
 fn cost(s: &mut Studio) {
     use crate::island::{self, views::VIEWS};
-    use bevy::camera::visibility::CascadesVisibleEntities;
     if s.only.is_none() || !s.wants("isla-coste") {
         return;
     }
-    let clock = |s: &mut Studio, on: bool| { let t = std::time::Instant::now(); s.frames(8, on); t.elapsed().as_secs_f32() / 8.0 * 1000.0 };
-    for screen in [Screen::Title, Screen::Avatars] {
-        s.act(UiAction::Goto(screen));
-        s.run(3.0);
-        s.frames(4, true);
-        println!("coste {screen:?}: {:.0} ms", clock(s, true));
-    }
-    bare(s);
     let which = std::env::var("VISTAS").unwrap_or("sur,bahia,pueblo,rio".into());
+    let without = std::env::var("SIN").unwrap_or("nada".into());
     let quality = [Quality::Low, Quality::Medium, Quality::High][var_number("CALIDAD").unwrap_or(1) % 3];
     s.app.world_mut().resource_mut::<crate::music::Settings>().quality = quality;
-    let views: Vec<_> = VIEWS.iter().filter(|v| which.split(',').any(|w| w == v.name)).collect();
-    println!("calidad {}", quality.label());
-    for (v, hidden) in views.iter().map(|v| (*v, false)).chain(views.first().map(|v| (*v, true))) {
-        let world = s.app.world_mut();
-        world.resource_mut::<crate::sky::Mood>().cut(crate::sky::Look::ISLE);
-        island::settle(world, v.at);
-        if hidden { island::hide(world) }
-        world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(v.eye.into(), v.look.into(), v.fov);
-        s.frames(4, true);
-        let drawn = clock(s, true);
-        // La imagen que queda en camino no cuenta para la siguiente medida.
-        s.frames(3, false);
-        let idle = clock(s, false);
-        s.frames(3, true);
-        let sizes: std::collections::HashMap<_, _> = TRIANGLES.lock().unwrap().iter().copied().collect();
-        let world = s.app.world_mut();
-        let main: Vec<Entity> = world.query_filtered::<&bevy::camera::visibility::VisibleEntities, With<MainCamera>>().single(world).unwrap().entities.values().flatten().copied().collect();
-        let shade: Vec<Entity> = world.query::<&CascadesVisibleEntities>().iter(world).flat_map(|c| c.entities.values().flatten().flat_map(|v| v.entities.iter().copied())).collect();
-        let tally = |world: &mut World, list: &[Entity]| {
-            let mut lots: std::collections::HashMap<AssetId<Mesh>, (u32, u32, Vec3)> = default();
-            for e in list {
-                let Some(m) = world.get::<Mesh3d>(*e) else { continue };
-                let at = v.at.map_or(Transform::IDENTITY, |s| island::venue(s).transform()) * world.get::<GlobalTransform>(*e).unwrap().compute_transform();
-                let k = lots.entry(m.id()).or_default();
-                *k = (k.0 + 1, k.1 + sizes.get(&m.id()).copied().unwrap_or(0), at.translation);
+    println!("calidad {}, {:?}", quality.label(), s.size);
+    for name in which.split(',') {
+        let mut place = Transform::IDENTITY;
+        if let Some(play) = name.strip_prefix("play-") {
+            let (slug, second) = play.split_once('@').unwrap_or((play, "4"));
+            let Some(id) = ActivityId::ALL.into_iter().find(|a| a.spec().slug == slug) else { continue };
+            s.app.world_mut().resource_mut::<Lobby>().choose(id);
+            s.app.world_mut().resource_mut::<Lobby>().players = var_number("PLAYERS").unwrap_or(4).min(id.spec().players.1);
+            s.act(UiAction::Start);
+            s.act(UiAction::Begin);
+            s.run(second.parse().unwrap_or(4.0));
+        } else {
+            let Some(v) = VIEWS.iter().find(|v| v.name == name) else { continue };
+            bare(s);
+            let world = s.app.world_mut();
+            world.resource_mut::<crate::sky::Mood>().cut(crate::sky::Look::ISLE);
+            island::settle(world, v.at);
+            place = v.at.map_or(place, |s| island::venue(s).transform());
+            world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(v.eye.into(), v.look.into(), v.fov);
+        }
+        for group in without.split('/') {
+            let undo = strip(s, group);
+            s.frames(5, true);
+            let base = cpu(s, 6, true);
+            println!("coste {name} sin {group}: {:.0} ms de procesador | {}", base, passes(s));
+            if group == "nada" {
+                println!("  {}", census(s, place));
             }
-            let total: u32 = lots.values().map(|l| l.1).sum();
-            let mut top: Vec<(u32, u32, Vec3)> = lots.values().copied().collect();
-            top.sort_by_key(|l| std::cmp::Reverse(l.1));
-            (list.len(), lots.len(), total / 1000, top.into_iter().take(12).map(|(n, t, p)| format!("{n}x{} en {:.0},{:.0}", t / n, p.x, p.z)).collect::<Vec<_>>().join(" "))
-        };
-        println!("coste {}{}: imagen {:?} | sombras {:?} | {drawn:.0} ms dibujando, {idle:.1} ms sin dibujar", v.name, if hidden { " sin isla" } else { "" }, tally(world, &main), tally(world, &shade));
+            undo(s);
+        }
+        if name.starts_with("play-") {
+            s.act(UiAction::ExitToMenu);
+            s.run(0.3);
+        }
     }
+}
+
+/// Milisegundos de procesador, de todos los hilos, que gasta un fotograma: el menor de `n`.
+fn cpu(s: &mut Studio, n: usize, on: bool) -> f32 {
+    let used = || -> f32 {
+        let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+        let f: Vec<f32> = stat.rsplit(')').next().unwrap_or("").split_whitespace().skip(11).take(2).filter_map(|v| v.parse().ok()).collect();
+        f.iter().sum::<f32>() * 10.0
+    };
+    (0..n).map(|_| { let t = used(); s.frames(1, on); used() - t }).fold(f32::MAX, f32::min)
+}
+
+/// Quita algo de la escena para saber lo que pesa, y dice cómo devolverlo.
+fn strip(s: &mut Studio, group: &str) -> Box<dyn FnOnce(&mut Studio)> {
+    use crate::kit::Mats;
+    use crate::surface::Surface;
+    use bevy::core_pipeline::prepass::DepthPrepass;
+    let has = |k: &str| group.split(',').any(|g| g == k);
+    let mut gone: Vec<Entity> = vec![];
+    let world = s.app.world_mut();
+    let mats = world.resource::<Mats>();
+    let (mut hide, mut flat) = (vec![], vec![]);
+    if has("agua") { hide.extend([mats.sea.id(), mats.river.id()]) }
+    if has("cielo") { hide.push(mats.sky.id()) }
+    if has("terreno") { hide.push(mats.terrain.id()) }
+    if has("objetos") { hide.push(mats.toy.id()) }
+    // Lo mismo, pero dibujado con el material más sencillo que hay.
+    if has("suelo-liso") { flat.push(mats.terrain.id()) }
+    if has("agua-lisa") { flat.extend([mats.sea.id(), mats.river.id()]) }
+    if has("objetos-lisos") { flat.push(mats.toy.id()) }
+    let plain = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial { unlit: true, fog_enabled: false, ..default() });
+    let all: Vec<(Entity, Handle<Surface>)> = world.query::<(Entity, &MeshMaterial3d<Surface>)>().iter(world).map(|(e, m)| (e, m.0.clone())).collect();
+    let mut painted = vec![];
+    for (e, m) in all {
+        if hide.contains(&m.id()) {
+            // Fuera de todas las capas de dibujo: sin tocar su visibilidad.
+            world.entity_mut(e).insert(bevy::camera::visibility::RenderLayers::none());
+            gone.push(e);
+        } else if flat.contains(&m.id()) {
+            world.entity_mut(e).remove::<MeshMaterial3d<Surface>>().insert(MeshMaterial3d(plain.clone()));
+            painted.push((e, m));
+        }
+    }
+    let shade = !has("sombras");
+    world.query::<&mut DirectionalLight>().iter_mut(world).for_each(|mut l| l.shadows_enabled = shade);
+    crate::island::quality::PROBE.store(u8::from(has("msaa")) + 2 * u8::from(has("suavizado")), std::sync::atomic::Ordering::Relaxed);
+    if has("tapado") {
+        let cams: Vec<Entity> = world.query_filtered::<Entity, (With<Camera3d>, With<Camera>)>().iter(world).collect();
+        cams.into_iter().for_each(|c| { world.entity_mut(c).insert(DepthPrepass); });
+    }
+    Box::new(move |s| {
+        let world = s.app.world_mut();
+        gone.into_iter().for_each(|e| { world.entity_mut(e).remove::<bevy::camera::visibility::RenderLayers>(); });
+        painted.into_iter().for_each(|(e, m)| { world.entity_mut(e).remove::<MeshMaterial3d<StandardMaterial>>().insert(MeshMaterial3d(m)); });
+        world.query::<&mut DirectionalLight>().iter_mut(world).for_each(|mut l| l.shadows_enabled = true);
+        crate::island::quality::PROBE.store(0, std::sync::atomic::Ordering::Relaxed);
+        let cams: Vec<Entity> = world.query_filtered::<Entity, With<DepthPrepass>>().iter(world).collect();
+        cams.into_iter().for_each(|c| { world.entity_mut(c).remove::<DepthPrepass>(); });
+    })
+}
+
+/// Lo que cuenta la tarjeta gráfica de cada pase: miles de píxeles sombreados y de triángulos.
+fn passes(s: &mut Studio) -> String {
+    let store = s.app.world().resource::<bevy::diagnostic::DiagnosticsStore>();
+    let mut sums: std::collections::BTreeMap<String, [f64; 4]> = default();
+    for d in store.iter() {
+        let path = d.path().as_str();
+        let Some((pass, field)) = path.strip_prefix("render/").and_then(|p| p.rsplit_once('/')) else { continue };
+        let k = match field { "fragment_shader_invocations" => 0, "clipper_primitives_out" => 1, "clipper_invocations" => 2, "elapsed_gpu" => 3, _ => continue };
+        // Los de fotogramas pasados, con otra cámara, no cuentan.
+        let Some(m) = d.measurement().filter(|m| m.time.elapsed().as_secs() < 6) else { continue };
+        let pass = if pass.contains("shadow") { "sombras".into() } else { pass.trim_start_matches("main_").replace("_pass_3d", "") };
+        sums.entry(pass).or_default()[k] += m.value;
+    }
+    let screen = (s.size.x * s.size.y) as f64;
+    sums.into_iter().filter(|(_, v)| v[0] + v[2] > 0.0).map(|(k, v)| format!("{k}: {:.2} pant. {:.0}k/{:.0}k tri. {:.0} ms", v[0] / screen, v[1] / 1000.0, v[2] / 1000.0, v[3])).collect::<Vec<_>>().join(" · ")
+}
+
+/// Lo que hay en la imagen y en las sombras, y las mallas que más triángulos ponen.
+fn census(s: &mut Studio, place: Transform) -> String {
+    use bevy::camera::visibility::{CascadesVisibleEntities, VisibleEntities};
+    let sizes: std::collections::HashMap<_, _> = TRIANGLES.lock().unwrap().iter().copied().collect();
+    let world = s.app.world_mut();
+    let main: Vec<Entity> = world.query::<(&VisibleEntities, &Camera)>().iter(world).filter(|(_, c)| c.is_active && c.order >= 0).flat_map(|(v, _)| v.entities.values().flatten().copied()).collect();
+    let shade: Vec<Entity> = world.query::<&CascadesVisibleEntities>().iter(world).flat_map(|c| c.entities.values().flatten().flat_map(|v| v.entities.iter().copied())).collect();
+    let tally = |world: &World, list: &[Entity]| {
+        let mut lots: std::collections::HashMap<AssetId<Mesh>, (u32, u32, Vec3)> = default();
+        for e in list {
+            let Some(m) = world.get::<Mesh3d>(*e) else { continue };
+            let at = place * world.get::<GlobalTransform>(*e).unwrap().compute_transform();
+            let k = lots.entry(m.id()).or_default();
+            *k = (k.0 + 1, k.1 + sizes.get(&m.id()).copied().unwrap_or(0), at.translation);
+        }
+        let total: u32 = lots.values().map(|l| l.1).sum();
+        let mut top: Vec<(u32, u32, Vec3)> = lots.values().copied().collect();
+        top.sort_by_key(|l| std::cmp::Reverse(l.1));
+        format!("{} objetos, {} mallas, {}k triángulos ({})", list.len(), lots.len(), total / 1000, top.into_iter().take(8).map(|(n, t, p)| format!("{n}x{} en {:.0},{:.0}", t / n, p.x, p.z)).collect::<Vec<_>>().join(" "))
+    };
+    format!("imagen: {} | sombras: {}", tally(world, &main), tally(world, &shade))
 }
 
 /// Los 80 rincones de cerca: `isla-rincon-00` a `isla-rincon-79`, los que salgan a esa hora.
