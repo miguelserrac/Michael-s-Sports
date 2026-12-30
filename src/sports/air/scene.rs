@@ -37,7 +37,7 @@ pub fn posts() -> &'static [(Vec2, f32, f32)] {
 /// Centro de la diana, en la playa.
 pub fn target() -> Vec3 {
     static AT: LazyLock<Vec3> = LazyLock::new(|| {
-        let at = Vec2::new(240.0, 210.0);
+        let at = Vec2::new(254.0, 148.0);
         // La colchoneta tapa la cuesta de la playa.
         let top = (0..32).map(|k| at + Vec2::from_angle(k as f32 * 0.7854) * (PAD * [0.0, 0.45, 0.8, 1.0][k / 8])).map(|p| height(p.x, p.y)).fold(0.0, f32::max);
         Vec3::new(at.x, top + 0.18, at.y)
@@ -183,29 +183,4 @@ pub fn jump_poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
         kids.push(kit.toy(props::cloud(k), put(x, y, z, 0.0, 1.5)));
     }
     (Vec3::new(1.2, 3.6, 5.0), Vec3::new(0.0, 0.75, 0.0), 0.78, hex(0x8fd8f4))
-}
-
-#[cfg(test)]
-mod probe {
-    use super::*;
-    #[test]
-    fn beaches() {
-        let mut v = vec![];
-        for i in -80..80 {
-            for j in -80..80 {
-                let p = Vec2::new(i as f32 * 8.0, j as f32 * 8.0);
-                let h: Vec<f32> = (0..16).flat_map(|k| [8.0, 15.0].map(|r| p + Vec2::from_angle(k as f32 * 0.3927) * r)).map(|q| height(q.x, q.y)).collect();
-                let (a, b) = h.iter().fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(*y), b.max(*y)));
-                if a < 0.6 || b > 5.0 || b - a > 1.6 { continue }
-                let s = crate::island::sights::SIGHTS.iter().map(|s| (s.at().xz().distance(p), s.name)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
-                let ven = Sport_all().into_iter().map(|s| (crate::island::venue(s).center().xz().distance(p), format!("{s:?}"))).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
-                let c = crate::island::road();
-                let q = c.at(c.nearest(p.extend(0.0).xzy()).0).pos.xz().distance(p);
-                if s.0 > 26.0 && ven.0 > 50.0 && q > 24.0 { v.push((p, a, b, s, ven, q)); }
-            }
-        }
-        for x in v { println!("PLAYA {:?}", x); }
-    }
-    #[allow(non_snake_case)]
-    fn Sport_all() -> Vec<crate::catalog::Sport> { crate::catalog::Sport::ALL.to_vec() }
 }

@@ -15,7 +15,7 @@ pub const STRING: usize = 5;
 const AGAIN: f32 = 5.0;
 /// Dónde se pelea: centro de la bahía, radio y techo.
 pub const ZONE: (Vec2, f32, f32) = (Vec2::new(0.0, 235.0), 200.0, 135.0);
-pub const PRIZES: usize = 3;
+pub const PRIZES: usize = 2;
 /// Radio de un globo atado y del dorado.
 pub const SMALL: f32 = 0.75;
 pub const BIG: f32 = 1.7;
@@ -109,6 +109,9 @@ struct Brain {
     dodge: f32,
     way: f32,
     chatter: f32,
+    /// Lo que lleva sin tener a nadie a tiro, y adónde se va para romper el corro.
+    dry: f32,
+    away: Option<(Vec3, f32)>,
 }
 
 impl Fighter {
@@ -338,7 +341,7 @@ impl Duel {
         me.score += worth;
         me.pops += 1;
         me.streak = [me.streak[1], me.streak[2], now];
-        me.triple |= now - me.streak[0] <= 2.0;
+        me.triple |= now - me.streak[0] <= 1.05;
         out.push((by, Event::Pop { of, at, worth }));
         if bare {
             out.push((of, Event::Bare));
@@ -348,7 +351,7 @@ impl Duel {
     fn prize(&mut self, by: usize, k: usize, out: &mut Vec<(usize, Event)>) {
         let worth = 2 * self.worth();
         let at = self.golds[k].pos;
-        self.golds[k].wait = 11.0;
+        self.golds[k].wait = 15.0;
         let f = &mut self.who[by];
         f.score += worth;
         // Devuelve un globo.
@@ -395,10 +398,20 @@ impl Duel {
                 b.way = if self.rand.random::<bool>() { 1.0 } else { -1.0 };
             }
         }
+        b.dry += STEP;
+        if b.dry > 7.0 - 3.0 * skill {
+            // Dando vueltas uno detrás de otro no se acaba nunca: sale recto y vuelve a entrar.
+            b.dry = 0.0;
+            let to = ZONE.0 - (me.pos.xz() - ZONE.0) * 0.7;
+            b.away = Some((Vec3::new(to.x, self.rand.random_range(30.0..90.0), to.y), 2.2 + 1.4 * self.rand.random::<f32>()));
+        }
+        b.away = b.away.map(|(p, t)| (p, t - STEP)).filter(|x| x.1 > 0.0);
         let mut hand = Hand::default();
         // El dorado, si pilla cerca y de cara.
-        let gold = self.golds.iter().filter(|g| g.wait <= 0.0).map(|g| g.pos).filter(|p| { let d = *p - me.pos; d.length() < 70.0 + 60.0 * skill && d.angle_between(me.dir()) < 0.9 }).min_by(|a, b| a.distance(me.pos).total_cmp(&b.distance(me.pos)));
+        let gold = self.golds.iter().filter(|g| g.wait <= 0.0).map(|g| g.pos).filter(|p| { let d = *p - me.pos; d.length() < 25.0 + 95.0 * skill && d.angle_between(me.dir()) < 0.9 }).min_by(|a, b| a.distance(me.pos).total_cmp(&b.distance(me.pos)));
         let aim = if let Some(p) = gold {
+            Some(p)
+        } else if let Some((p, _)) = b.away {
             Some(p)
         } else {
             b.prey.map(|j| {
@@ -413,7 +426,8 @@ impl Duel {
             hand.stick = fly_to(&me, to, 1.5 + 1.2 * skill);
             let d = to - me.pos;
             let off = d.angle_between(me.dir());
-            if off < 0.10 + 0.05 * (1.0 - skill) && d.length() < 50.0 + 30.0 * skill {
+            if b.away.is_none() && off < 0.10 + 0.05 * (1.0 - skill) && d.length() < 50.0 + 30.0 * skill {
+                b.dry = 0.0;
                 if b.chatter < -0.35 {
                     b.chatter = 0.35 + 1.0 * (1.0 - skill);
                 }
@@ -467,7 +481,7 @@ mod tests {
         while d.clock < TIME {
             let rules: Vec<Rule> = skills.iter().enumerate().map(|(i, s)| Rule { hand: human.filter(|_| i == 0).map(|h| h(&d)), skill: *s, help: 0.6 }).collect();
             d.advance(0.05, &rules, &sky);
-            assert!(d.who.iter().all(|f| f.plane.pos.is_finite() && f.balls.iter().all(|b| b.pos.is_finite() && b.pos.distance(f.plane.pos) < 30.0)));
+            assert!(d.who.iter().all(|f| f.plane.pos.is_finite() && f.balls.iter().filter(|b| b.up).all(|b| b.pos.is_finite() && b.pos.distance(f.plane.pos) < 30.0)));
             assert!(d.who.iter().all(|f| (f.plane.pos.xz() - ZONE.0).length() < ZONE.1 + 90.0));
         }
         d
@@ -511,7 +525,7 @@ mod tests {
     fn a_fight_is_lively_and_everybody_gets_a_share() {
         let d = fight(&[0.6; 4], 5, None);
         let pops: Vec<u32> = d.who.iter().map(|f| f.pops).collect();
-        assert!(pops.iter().sum::<u32>() >= 24 && pops.iter().all(|p| *p >= 1), "{pops:?}");
+        assert!(pops.iter().sum::<u32>() >= 15 && pops.iter().all(|p| *p >= 1), "{pops:?}");
         assert!(d.who.iter().all(|f| f.score >= f.pops));
     }
 

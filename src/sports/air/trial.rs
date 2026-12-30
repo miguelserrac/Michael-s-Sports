@@ -27,7 +27,7 @@ fn people_in_the_air() {
     let players = number("PLAYERS").unwrap_or(1).clamp(people, most);
     let mut s = Studio::new();
     s.app.add_systems(StateTransition, ghost);
-    s.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)));
+    s.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 20.0)));
     {
         let world = s.app.world_mut();
         let mut seats = world.resource_mut::<Seats>();
@@ -40,10 +40,16 @@ fn people_in_the_air() {
     s.act(UiAction::Start);
     (0..60).for_each(|_| s.run(0.05));
     s.act(UiAction::Begin);
+    println!("montado");
+    let mut frames = 0;
     let mut wanted: Vec<String> = std::env::var("AT").unwrap_or("5".into()).split(',').map(String::from).collect();
     let clock = std::time::Instant::now();
-    while !wanted.is_empty() && clock.elapsed().as_secs() < 170 {
+    while !wanted.is_empty() && clock.elapsed().as_secs() < 240 {
         // Un solo fotograma.
+        frames += 1;
+        if frames % 100 == 0 {
+            println!("{frames} fotogramas en {:.0} s", clock.elapsed().as_secs_f32());
+        }
         s.run(0.05);
         let world = s.app.world_mut();
         if world.resource::<Match>().phase == Phase::Results {

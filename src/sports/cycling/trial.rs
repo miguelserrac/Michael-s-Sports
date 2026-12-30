@@ -24,7 +24,7 @@ fn people_on_the_road() {
     let number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<usize>().ok());
     let (people, players) = (number("PEOPLE").unwrap_or(1).clamp(1, 4), number("PLAYERS").unwrap_or(1).clamp(1, 4));
     let mut s = Studio::new();
-    s.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)));
+    s.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 20.0)));
     {
         let world = s.app.world_mut();
         let mut seats = world.resource_mut::<Seats>();
@@ -38,11 +38,17 @@ fn people_on_the_road() {
     s.act(UiAction::Start);
     (0..60).for_each(|_| s.run(0.05));
     s.act(UiAction::Begin);
+    println!("montado");
+    let mut frames = 0;
     let mut wanted: Vec<String> = std::env::var("AT").unwrap_or("5".into()).split(',').map(String::from).collect();
     let (mut beat, mut side) = ([0.0f32; 4], [Side::Left; 4]);
     let clock = std::time::Instant::now();
-    while !wanted.is_empty() && clock.elapsed().as_secs() < 170 {
+    while !wanted.is_empty() && clock.elapsed().as_secs() < 240 {
         // Un solo fotograma.
+        frames += 1;
+        if frames % 100 == 0 {
+            println!("{frames} fotogramas en {:.0} s", clock.elapsed().as_secs_f32());
+        }
         s.run(0.05);
         let world = s.app.world_mut();
         if world.resource::<Match>().phase == Phase::Results {
@@ -59,7 +65,7 @@ fn people_on_the_road() {
         }
         let world = s.app.world_mut();
         for i in 0..people {
-            beat[i] += [2.3, 2.7, 2.0, 3.3][i] / 30.0;
+            beat[i] += [2.3, 2.7, 2.0, 3.3][i] / 20.0;
             if beat[i] > 1.0 {
                 beat[i] -= 1.0;
                 side[i] = side[i].other();

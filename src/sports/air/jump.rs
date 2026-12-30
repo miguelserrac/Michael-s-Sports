@@ -17,9 +17,9 @@ const GLIDE: f32 = 15.0;
 pub const PHOTOS: [f32; 3] = [1500.0, 1080.0, 690.0];
 pub const NOTICE: f32 = 4.0;
 /// Alturas de los aros, y lo que se apartan del grupo.
-const HOOPS: [(f32, f32, f32); 6] = [(1770.0, 16.0, 4.0), (1650.0, -18.0, 8.0), (1340.0, 24.0, -6.0), (1230.0, -22.0, 6.0), (930.0, -24.0, 0.0), (820.0, 20.0, 10.0)];
+const HOOPS: [(f32, f32, f32); 6] = [(1730.0, 14.0, 3.0), (1610.0, -10.0, 6.0), (1350.0, 17.0, -4.0), (1230.0, -8.0, 5.0), (930.0, -17.0, 0.0), (815.0, 9.0, 7.0)];
 pub const HOOP: f32 = 6.5;
-pub const HOOP_POINTS: u32 = 5;
+pub const HOOP_POINTS: u32 = 8;
 /// Puntos por cada compañero en la foto.
 const FRIEND: u32 = 4;
 /// Gente en el aire, contando al club que forma el corro.
@@ -171,7 +171,7 @@ impl Jump {
     /// Una gaviota que da vueltas por donde se planea.
     fn gull_at(&self, t: f32) -> Vec3 {
         let c = self.target.xz() - self.ahead * 170.0 + self.right() * 45.0;
-        Vec3::new(c.x + 26.0 * (t * 0.4).cos(), 128.0 + 5.0 * (t * 0.7).sin(), c.y + 26.0 * (t * 0.4).sin())
+        Vec3::new(c.x + 26.0 * (t * 0.16).cos(), 128.0 + 5.0 * (t * 0.7).sin(), c.y + 26.0 * (t * 0.16).sin())
     }
 
     /// Segundos para la próxima foto, si ya se ha avisado.
@@ -264,6 +264,8 @@ impl Jump {
         let (slot, center, level, sink) = (self.slot(i), self.center(self.level), self.level, self.sink);
         let (ahead, right) = (self.ahead, self.right());
         let shot = self.shots;
+        // El aire lleva a todos por igual: quien no se inclina baja junto al corro.
+        let drift = (self.center(level - 1.0) - self.center(level + 1.0)) / 2.0 * sink;
         let d = &mut self.who[i];
         let mut go = (right * d.lean.x + ahead * d.lean.y) * GLIDE;
         // Cerca del corro, los demás te tienden la mano; para soltarse basta con irse de verdad.
@@ -275,6 +277,7 @@ impl Jump {
             go = go * (1.0 - 0.8 * k) + (to * 2.4).clamp_length_max(GLIDE) * k;
             d.joined = to.length() < 1.1 && (d.pos.y - level).abs() < 1.5;
         }
+        let go = go + drift;
         let flat = d.vel.xz() + (go - d.vel.xz()) * (1.0 - (-2.6 * STEP).exp());
         // Todos acaban cayendo a la altura del grupo, un poco más deprisa inclinados.
         let to = -sink + ((level - d.pos.y) * 0.9).clamp(-16.0, 13.0) - if d.joined { 0.0 } else { 1.5 * d.lean.length() };
@@ -317,7 +320,7 @@ impl Jump {
             out.push((i, Event::Flare));
         }
         let soft = d.flare > 0.0;
-        let (fwd, sink) = if soft { (4.0, 2.2) } else { (11.0 - 5.0 * back + 4.0 * dive, 5.6 - 1.4 * back + 3.4 * dive) };
+        let (fwd, sink) = if soft { (4.0, 2.2) } else { (11.0 - 8.0 * back + 4.0 * dive, 5.6 - 1.2 * back + 3.4 * dive) };
         let dir = Vec2::new(d.yaw.sin(), d.yaw.cos());
         let mut flat = dir * fwd * open + wind * 0.8;
         // Un empujoncito hacia el centro cuando ya se va bien.
@@ -353,28 +356,42 @@ impl Jump {
                 let a = i as f32 * 1.9;
                 Hand { lean: Vec2::from_angle(a) * 0.9, pull: d.pos.y < 520.0 - 40.0 * (i - self.seats) as f32 }
             }
-            _ => self.steer(d, Vec2::from_angle(i as f32 * 1.9) * 19.0, 0.8),
+            _ => self.steer(d, self.target + Vec2::from_angle(i as f32 * 1.9).extend(0.0).xzy() * 19.0, 0.8),
         }
+    }
+
+    /// Dónde hay que estar ahora para pasar luego por `p`, si el aire lleva a todos.
+    fn lined(&self, d: &Diver, p: Vec3) -> Vec2 {
+        p.xz() + self.center(d.pos.y) - self.center(p.y)
     }
 
     /// Inclinación para ir a un punto en plena caída.
     fn lean_to(&self, d: &Diver, to: Vec2, k: f32) -> Vec2 {
-        let off = to - d.pos.xz() - d.vel.xz() * 0.35;
+        let drift = (self.center(d.pos.y - 1.0) - self.center(d.pos.y + 1.0)) / 2.0 * self.sink;
+        let off = to - d.pos.xz() - (d.vel.xz() - drift) * 0.35;
         (Vec2::new(off.dot(self.right()), off.dot(self.ahead)) * k / 4.0).clamp_length_max(1.0)
     }
 
-    /// Cómo lleva el paracaídas quien quiere caer a `miss` metros del centro.
-    fn steer(&self, d: &Diver, miss: Vec2, skill: f32) -> Hand {
-        let to = self.target.xz() + miss - d.pos.xz() - self.wind * 0.8 * ((d.pos.y - self.target.y) / 5.6);
-        let up = d.pos.y - self.target.y;
+    /// Cómo lleva el paracaídas quien quiere llegar a `to`: da vueltas encima mientras
+    /// le sobre altura y entra de frente, frenando lo justo.
+    fn steer(&self, d: &Diver, to: Vec3, skill: f32) -> Hand {
+        let up = (d.pos.y - to.y).max(0.0);
+        // En el aire que se mueve con el viento, la diana viene hacia ti.
+        let to = to.xz() - d.pos.xz() - self.wind * 0.8 * (up / 5.2);
         let far = to.length();
-        // Si sobra altura, da vueltas a la diana; si falta, va derecho.
-        let spare = up / 5.6 * 11.0 - far;
-        let aim = if spare > 60.0 && far < 70.0 { to.perp() + to * 0.35 } else { to };
+        // Metros que hay que avanzar por cada uno que se baja.
+        let glide = far / (up - 1.5).max(1.0);
+        let wait = up > 22.0 && glide < 0.95;
+        let aim = if wait {
+            // Tangente a un corro de veinte metros.
+            to.perp() + to * ((far - 20.0) / 14.0).clamp(-0.9, 2.0)
+        } else {
+            to
+        };
         let off = super::flight::swing(d.yaw, aim.x.atan2(aim.y));
-        let brake = if spare > 0.0 && far < 30.0 { -0.6 * skill } else { 0.0 };
-        let dive = if far > 60.0 && spare > 60.0 { 0.5 } else { 0.0 };
-        Hand { lean: Vec2::new((-off * 1.6).clamp(-1.0, 1.0), brake + dive), pull: up < 4.5 && skill > 0.5 }
+        let brake = if wait { 0.0 } else { ((11.0 - 5.6 * glide) / (8.0 - 1.2 * glide)).clamp(0.0, 0.95) };
+        let dive = if wait && up > 70.0 { 0.7 } else { 0.0 };
+        Hand { lean: Vec2::new((-off * 1.8).clamp(-1.0, 1.0), dive - brake), pull: up < 3.0 && skill > 0.5 }
     }
 
     pub fn pilot(&self, i: usize, skill: f32) -> Hand {
@@ -385,15 +402,16 @@ impl Jump {
                 // Un aro, si da tiempo a cogerlo y volver.
                 let hoop = self.hoops.iter().filter(|h| h.y < d.pos.y - 10.0 && d.pos.y - h.y < 150.0).max_by(|a, b| a.y.total_cmp(&b.y));
                 let to = match hoop {
-                    Some(h) if d.greedy && soon > 1.5 + 2.0 * (1.0 - skill) => h.xz(),
-                    _ if soon < 9.0 => self.slot(i).xz(),
+                    Some(h) if d.greedy && soon > 1.5 + 2.0 * (1.0 - skill) => self.lined(d, *h),
+                    // A los flojos se les pasa alguna foto.
+                    _ if soon < 9.0 && (d.miss.x.abs() * 37.0 + 0.41 * self.shots as f32).fract() > 0.75 * (1.0 - skill) => self.slot(i).xz(),
                     _ => self.center(self.level) + self.right() * 9.0,
                 };
                 // Los flojos llegan tarde y se pasan.
-                let lean = self.lean_to(d, to + d.miss * 7.0 * (1.0 - skill), 0.35 + 0.5 * skill);
+                let lean = self.lean_to(d, to + d.miss * 11.0 * (1.0 - skill), 0.35 + 0.5 * skill);
                 Hand { lean, pull: d.pos.y < d.pull_at + 140.0 * (1.0 - skill) }
             }
-            _ => self.steer(d, d.miss * (0.8 + 14.0 * (1.0 - skill)), skill),
+            _ => self.steer(d, self.target + d.miss.extend(0.0).xzy() * (0.8 + 22.0 * (1.0 - skill)), skill),
         }
     }
 }
@@ -402,7 +420,7 @@ impl Jump {
 mod tests {
     use super::*;
 
-    const BEACH: Vec3 = Vec3::new(200.0, 2.0, 20.0);
+    const BEACH: Vec3 = Vec3::new(254.0, 2.0, 148.0);
     const FROM: Vec2 = Vec2::new(-60.0, -440.0);
 
     fn salto(n: usize, rules: &dyn Fn(&Jump, usize) -> Rule, seed: u64) -> (Jump, Vec<(usize, Event)>) {
@@ -437,7 +455,7 @@ mod tests {
         let (j, _) = salto(1, &|j, i| {
             let d = &j.who[i];
             let h = j.hoops.iter().filter(|h| h.y < d.pos.y).max_by(|a, b| a.y.total_cmp(&b.y));
-            Rule { hand: Some(Hand { lean: h.map_or(Vec2::ZERO, |h| j.lean_to(d, h.xz(), 1.0)), pull: false }), ..default() }
+            Rule { hand: Some(Hand { lean: h.map_or(Vec2::ZERO, |h| j.lean_to(d, j.lined(d, *h), 1.0)), pull: false }), ..default() }
         }, 3);
         assert_eq!(j.who[0].hoops.len(), HOOPS.len());
     }
@@ -448,10 +466,21 @@ mod tests {
         let v = [0.35, 0.62, 0.86, 1.0].map(mean);
         println!("puntos por nivel: {v:?}");
         assert!(v.windows(2).all(|w| w[1] > w[0]), "{v:?}");
-        assert!((30.0..95.0).contains(&v[0]) && v[3] > 115.0, "{v:?}");
+        assert!((30.0..95.0).contains(&v[0]) && v[3] > 135.0, "{v:?}");
         let best = (0..10).map(|k| salto(1, &|_, _| Rule { skill: 1.0, ..default() }, 90 + k).0).max_by_key(|j| j.who[0].score).unwrap();
-        assert!(best.who[0].score >= 150, "{}", best.who[0].score);
+        assert!(best.who[0].score >= 160, "{}", best.who[0].score);
         assert!(landing(1.0) == 60 && landing(30.0) == 0 && nerve(OPEN) == 0 && nerve(LAST + 1.0) == 20);
+    }
+
+    #[test]
+    #[ignore = "para ajustar los niveles"]
+    fn table() {
+        for skill in [0.35, 0.62, 0.86, 1.0] {
+            let all: Vec<Jump> = (0..12).map(|k| salto(4, &|_, _| Rule { skill, ..default() }, 40 + k).0).collect();
+            let w: Vec<&Diver> = all.iter().flat_map(|j| &j.who[..4]).collect();
+            let mean = |f: &dyn Fn(&Diver) -> f32| w.iter().map(|d| f(d)).sum::<f32>() / w.len() as f32;
+            println!("puntos: CPU {skill}: aros {:.1}, foto {:.1}, a {:.1} m, {:.0} s", mean(&|d| d.hoops.len() as f32), mean(&|d| d.group as f32), mean(&|d| if let Mode::Down { far, .. } = d.mode { far } else { 0.0 }), all[0].clock);
+        }
     }
 
     /// La gaviota se deja alcanzar por quien va a buscarla.
@@ -461,10 +490,7 @@ mod tests {
             let (j, _) = salto(1, &|j, i| {
                 let d = &j.who[i];
                 if d.mode != Mode::Canopy { return Rule { hand: Some(Hand { lean: Vec2::ZERO, pull: d.pos.y < 330.0 + 20.0 * k as f32 }), ..default() } }
-                let to = j.gull - d.pos;
-                let off = crate::sports::air::flight::swing(d.yaw, to.x.atan2(to.z));
-                let deep = -to.y / to.xz().length().max(1.0);
-                Rule { hand: Some(Hand { lean: Vec2::new((-off * 1.6).clamp(-1.0, 1.0), ((deep - 0.5) * 4.0).clamp(-0.7, 1.0)), pull: false }), ..default() }
+                Rule { hand: Some(j.steer(d, j.gull, 0.0)), ..default() }
             }, 5 + k);
             j.who[0].gull
         });
