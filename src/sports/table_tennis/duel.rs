@@ -24,7 +24,6 @@ use crate::play::{Actor, Cameras, Court, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
-use crate::ui::world::{WorldLabel, tag};
 
 pub const GOLD: Color = hex(0xffb800);
 const RUST: Color = hex(0xe0704a);
@@ -111,22 +110,14 @@ pub fn action(s: Stroke) -> Action {
     }
 }
 
-/// Un jugador con su pala, su bola en la mano, su aro y su nombre en cada vista (cuál es, y si en
-/// ella se le ve de espaldas).
-pub fn seat(kit: &mut Kit, session: &Session, progress: &Progress, i: usize, human: bool, at: Transform, views: &[(Option<usize>, bool)]) -> Entity {
+/// Un jugador con su pala, su bola en la mano y su aro. El nombre ya está en el marcador.
+pub fn seat(kit: &mut Kit, session: &Session, progress: &Progress, i: usize, human: bool, at: Transform) -> Entity {
     let e = fx::player(kit, session, i, at, Anim::PaddleReady);
     let look = gear::Look::of(PLAYER_COLORS[i], if human { progress.skill(&session.players[i].spec.id, Sport::TableTennis) } else { 0.0 });
     gear::hold(kit, e, gear::RIGHT, gear::Piece::Paddle, look);
     let ball = gear::hold(kit, e, gear::LEFT, gear::Piece::TableBall, gear::Look::plain(scene::BALL));
     kit.commands.entity(ball).insert((InHand(i), Visibility::Hidden));
     crate::sports::tennis::scene::halo(kit, e, i);
-    // El nombre, a los pies de quien se ve de espaldas: el del otro flotaría sobre el público y ya
-    // está en el marcador.
-    for (view, _) in views.iter().filter(|v| v.1) {
-        let label = WorldLabel { view: *view, ..WorldLabel::over(e, -0.20) };
-        let t = tag(&mut kit.commands, label, session.name(i), 20.0, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
-        kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
-    }
     e
 }
 
@@ -149,8 +140,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     for i in 0..2 {
         let b = &r.bodies[i];
         let at = Transform::from_xyz(b.at.x, 0.0, b.at.y).with_rotation(facing(Vec2::new(0.0, -end(i))));
-        let near = if owners.is_empty() { vec![(None, end(i) == view)] } else { vec![(Some(0), i == 0), (Some(1), i == 1)] };
-        kids.push(seat(&mut kit, &session, &progress, i, human[i], at, &near));
+        kids.push(seat(&mut kit, &session, &progress, i, human[i], at));
     }
     kit.adopt(root, &kids);
     cams.split(&owners);
