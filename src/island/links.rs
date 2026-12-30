@@ -66,20 +66,88 @@ const PLANS: [Plan; 18] = [
     ([-424.0, -146.0], Some([-470.0, -118.0]), [-522.0, -118.0], 9.0, &[[-11.0, -6.0, 3.4], [-1.0, 13.0, 3.6]]),
 ];
 
+/// Un estanque: centro (con la altura del agua) y semiejes, sin girar.
+#[derive(Clone, Copy, Debug)]
+pub struct Pond {
+    pub at: Vec3,
+    pub half: Vec2,
+}
+
+impl Pond {
+    /// Cuánto de dentro está un punto: 0 en el centro, 1 en la orilla.
+    pub fn depth(&self, p: Vec2) -> f32 {
+        ((p - self.at.xz()) / self.half).length()
+    }
+
+    pub fn over(&self, p: Vec2) -> bool {
+        self.depth(p) < 1.0
+    }
+}
+
+/// Hoyo (desde 0), metros por la calle, metros a un lado (derecha, positivo) y semiejes.
+const WATER: [(usize, f32, f32, [f32; 2]); 6] = [
+    (4, 28.0, 20.5, [11.0, 9.5]),
+    (12, 32.0, 22.0, [13.0, 11.0]),
+    (13, 84.0, -20.5, [10.0, 11.5]),
+    (15, 104.0, -21.0, [12.0, 10.5]),
+    (16, 50.0, -22.5, [11.5, 13.0]),
+    // El último cruza la calle: o se vuela entero o se queda uno corto adrede.
+    (17, 72.0, 1.0, [6.0, 15.0]),
+];
+
+/// ¿Ha de quedar sin matas? El pasillo por el que se mira y se tira desde cada salida.
+pub(super) fn view(p: Vec2) -> bool {
+    lies().iter().any(|l| {
+        let d = (l.axis[1] - l.axis[0]).normalize();
+        let q = p - l.axis[0];
+        // Y alrededor de cada green, donde se patea, se posa y está la cesta de los discos.
+        (-9.0..60.0).contains(&q.dot(d)) && q.perp_dot(d).abs() < 8.0 || p.distance(l.green.0) < l.green.1 + 12.0
+    })
+}
+
+/// Centro y semiejes de cada estanque, sin su altura.
+pub(super) fn basins() -> Vec<(Vec2, Vec2)> {
+    let lies = lies();
+    WATER.iter().map(|(k, along, side, half)| {
+        let (mut left, mut at) = (*along, (Vec2::ZERO, Vec2::X));
+        for w in lies[*k].axis.windows(2) {
+            let (len, d) = (w[0].distance(w[1]), (w[1] - w[0]).normalize());
+            at = (w[0] + d * left, d);
+            if left <= len { break }
+            left -= len;
+        }
+        (at.0 + Vec2::new(-at.1.y, at.1.x) * *side, Vec2::from(*half))
+    }).collect()
+}
+
+/// Los estanques del campo, con el agua un poco por debajo de la orilla.
+pub fn ponds() -> &'static [Pond] {
+    static PONDS: LazyLock<Vec<Pond>> = LazyLock::new(|| {
+        basins().into_iter().map(|(c, half)| Pond { at: Vec3::new(c.x, relief::shore(c, half) - 0.28, c.y), half }).collect()
+    });
+    &PONDS
+}
+
 /// Ejes de las calles en planta, con todo lo que hace falta para dar forma al terreno.
 pub(super) struct Lie {
     pub axis: Vec<Vec2>,
     pub green: (Vec2, f32),
     pub bunkers: Vec<(Vec2, f32)>,
+    /// Lo que sube el green por metro en cada dirección.
+    pub tilt: Vec2,
 }
 
 pub(super) fn lies() -> [Lie; 18] {
+    let mut k = 0;
     PLANS.map(|(tee, bend, green, r, sand)| {
+        k += 1;
         let v = |p: [f32; 2]| Vec2::new(p[0], p[1]);
         let axis: Vec<Vec2> = [Some(v(tee)), bend.map(v), Some(v(green))].into_iter().flatten().collect();
         let ahead = (axis[axis.len() - 1] - axis[axis.len() - 2]).normalize();
         let right = Vec2::new(-ahead.y, ahead.x);
-        Lie { bunkers: sand.iter().map(|[f, s, r]| (v(green) + ahead * *f + right * *s, *r)).collect(), axis, green: (v(green), r) }
+        // Casi todos los greens miran a quien llega, y caen además a un lado.
+        let tilt = ahead * (0.016 + 0.008 * (k as f32 * 1.7).sin()) + right * 0.024 * (k as f32 * 2.3).sin();
+        Lie { tilt, bunkers: sand.iter().map(|[f, s, r]| (v(green) + ahead * *f + right * *s, *r)).collect(), axis, green: (v(green), r) }
     })
 }
 

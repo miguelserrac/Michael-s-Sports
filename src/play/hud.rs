@@ -140,8 +140,8 @@ pub enum Piece {
     Rally(Vec<Side>),
     /// Tarjeta de golf completa: par de cada hoyo y golpes de cada jugador.
     Golf { pars: Vec<u8>, rows: Vec<(usize, Vec<Option<u8>>)>, hole: usize },
-    /// Golf, en pequeño: hoyo, par, golpe que toca y metros a la bandera.
-    Hole { hole: usize, par: u8, stroke: u8, meters: f32 },
+    /// Golf, en pequeño: hoyo, par, golpe que toca («Golpe» o «Tiro») y metros a la bandera.
+    Hole { hole: usize, par: u8, stroke: u8, meters: f32, word: &'static str },
 }
 
 /// Un lado de `Piece::Versus`.
@@ -695,7 +695,7 @@ impl Piece {
             Piece::Rally(rows) => rally(p, s, rows, cast),
             Piece::Medals { mark, goals, unit } => medals(p, s, *mark, goals, unit, cast),
             Piece::Golf { pars, rows, hole } => golf(p, s, pars, rows, *hole, cast),
-            Piece::Hole { hole, par, stroke, meters } => plate(p, all, 20.0, MINT, false, |p| {
+            Piece::Hole { hole, par, stroke, meters, word } => plate(p, all, 20.0, MINT, false, |p| {
                 p.spawn((Node { border_radius: BorderRadius::all(px(15.0)), ..centered(at(6.0, 6.0, 74.0, 90.0)) }, jelly(MINT))).with_children(|p| {
                     p.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }).with_children(|p| {
                         label(p, "Hoyo", 20.0, Color::WHITE);
@@ -703,7 +703,7 @@ impl Piece {
                     });
                 });
                 let meters = if *meters < 10.0 { format!("{} m", decimal(*meters, 1)) } else { format!("{meters:.0} m") };
-                for (k, (t, size, c)) in [(format!("Par {par}"), 22.0, DIM), (format!("Golpe {stroke}"), 22.0, INK), (meters, 26.0, darken(MINT, 0.25))].into_iter().enumerate() {
+                for (k, (t, size, c)) in [(format!("Par {par}"), 22.0, DIM), (format!("{word} {stroke}"), 22.0, INK), (meters, 26.0, darken(MINT, 0.25))].into_iter().enumerate() {
                     p.spawn(centered(at(84.0, 4.0 + 31.0 * k as f32, 136.0, 32.0))).with_children(|p| label(p, t, size, c));
                 }
             }),
@@ -1002,7 +1002,7 @@ pub fn samples(hud: &mut Hud, set: usize, people: &[usize]) {
         }
         2 => {
             hud.pin("golf", 0, None, Corner::Top, Piece::Golf { pars: vec![4, 3, 5, 4, 4, 3, 4, 5, 4], rows: (0..4).map(|i| (i, vec![Some(3), Some(3), Some(3 + i as u8), Some(6), Some(5), None, None, None, None])).collect(), hole: 5 });
-            hud.pin("hoyo", 0, None, Corner::TopLeft, Piece::Hole { hole: 6, par: 3, stroke: 2, meters: 8.4 });
+            hud.pin("hoyo", 0, None, Corner::TopLeft, Piece::Hole { hole: 6, par: 3, stroke: 2, meters: 8.4, word: "Golpe" });
         }
         _ => {
             hud.clock = "0:42".into();

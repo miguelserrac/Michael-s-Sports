@@ -1,5 +1,13 @@
 //! Disco.
 
+pub mod flight;
+pub mod kiko;
+pub mod links;
+pub mod rules;
+pub mod scene;
+#[cfg(test)]
+mod trial;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;
@@ -8,6 +16,10 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::play;
+use crate::progress::Progress;
+use crate::state::Session;
+use crate::ui::scenery::CameraRig;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Disc,
@@ -21,7 +33,7 @@ pub static SPORT: SportDef = SportDef {
             slug: "disco-perro",
             title: "Con Kiko",
             text: "Lanza el disco hacia el globo de colores y Kiko correrá a cogerlo. Más centrado, más puntos.",
-            minutes: "4-8",
+            minutes: "3-8",
             players: (1, 8),
             humans: 8,
             pace: Pace::Turns,
@@ -45,7 +57,7 @@ pub static SPORT: SportDef = SportDef {
                 },
             ],
             mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
-            solo: [350.0, 600.0, 900.0],
+            solo: [400.0, 700.0, 1000.0],
             badges: [
                 Badge { title: "Buen chico", text: "Suma 800 puntos en una partida.", test: Test::Mark(800.0) },
                 Badge { title: "Diez de diez", text: "Kiko coge los diez discos.", test: Test::Stat("catches", 10.0) },
@@ -53,7 +65,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Mejor amigo", text: "Haz que Kiko coja 200 discos.", test: Test::Total("catches", 200.0) },
                 Badge { title: "Alto vuelo", text: "A Kiko le gusta saltar. Mucho.", test: Test::Secret("super_jump", 1.0) },
             ],
-            ready: false,
+            ready: true,
         },
         Spec {
             id: ActivityId::DiscGolf,
@@ -92,7 +104,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Trotamundos", text: "Vuela 20 kilómetros de disco en total.", test: Test::Total("metres", 20000.0) },
                 Badge { title: "Doma del viento", text: "Gana a Teo Boomerang.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {
@@ -105,12 +117,22 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    play::install(app, ActivityId::DiscDog, kiko::setup, kiko::play);
+    app.add_systems(Update, kiko::names.run_if(in_state(crate::state::Screen::Match)));
+    play::install(app, ActivityId::DiscGolf, setup_links, crate::sports::golf::round::play);
+}
+
+fn setup_links(mut kit: Kit, session: Res<Session>, game: Res<play::Match>, progress: Res<Progress>, mut rig: ResMut<CameraRig>) {
+    crate::sports::golf::round::start(&mut kit, &session, &game, &progress, &mut rig, &links::DiscGolf, crate::sports::golf::first());
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
-fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+fn poster(kit: &mut Kit, id: ActivityId, kids: &mut Vec<Entity>) -> View {
+    if id == ActivityId::DiscGolf { scene::poster_golf(kit, kids) } else { scene::poster_kiko(kit, kids) }
 }
