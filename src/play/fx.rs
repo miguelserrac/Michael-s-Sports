@@ -45,7 +45,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(Screen::Match), |mut c: ResMut<Time<Virtual>>, mut s: ResMut<SlowMo>| {
             if s.left > 0.0 {
                 s.left = 0.0;
-                c.set_relative_speed(1.0);
+                c.set_relative_speed(s.base);
             }
         })
         .add_systems(Update, (expire, bits));
@@ -282,10 +282,17 @@ struct SlowMo {
     left: f32,
     seconds: f32,
     speed: f32,
+    /// La velocidad que había antes, a la que se vuelve.
+    base: f32,
 }
 
 pub fn slow_mo(kit: &mut Kit, speed: f32, seconds: f32) {
-    kit.commands.insert_resource(SlowMo { left: seconds, seconds, speed: speed.clamp(0.05, 1.0) });
+    kit.commands.queue(move |world: &mut World| {
+        // Si ya iba lento, la de antes es la que estaba apuntada.
+        let last = world.resource::<SlowMo>();
+        let base = if last.left > 0.0 { last.base } else { world.resource::<Time<Virtual>>().relative_speed() };
+        world.insert_resource(SlowMo { left: seconds, seconds, speed: speed.clamp(0.05, 1.0), base });
+    });
 }
 
 /// Velocidad del tiempo cuando queda esta parte de la cámara lenta.
@@ -300,7 +307,7 @@ fn slow(real: Res<Time<Real>>, mut clock: ResMut<Time<Virtual>>, mut slow: ResMu
     }
     slow.left -= real.delta_secs();
     let speed = if slow.left <= 0.0 { 1.0 } else { slowness(slow.speed, slow.left / slow.seconds) };
-    clock.set_relative_speed(speed);
+    clock.set_relative_speed(speed * slow.base);
 }
 
 fn bits(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Bit, &mut Transform)>, mut waves: Query<(Entity, &mut Wave, &mut Transform, &mut MeshMaterial3d<StandardMaterial>), Without<Bit>>) {
@@ -469,6 +476,24 @@ mod tests {
             assert!(v >= last - 1e-6 && v - last < 0.06, "salto de {last} a {v}");
             last = v;
         }
+    }
+
+    #[test]
+    fn slow_motion_gives_back_the_speed_there_was() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        let mut clock = Time::<Virtual>::default();
+        clock.set_relative_speed(4.0);
+        w.insert_resource(clock);
+        w.insert_resource(SlowMo { left: 0.1, seconds: 0.4, speed: 0.3, base: 4.0 });
+        let mut real = Time::<Real>::default();
+        real.advance_by(std::time::Duration::from_millis(50));
+        w.insert_resource(real);
+        w.run_system_once(slow).unwrap();
+        assert!(w.resource::<Time<Virtual>>().relative_speed() < 4.0);
+        w.run_system_once(slow).unwrap();
+        w.run_system_once(slow).unwrap();
+        assert_eq!(w.resource::<Time<Virtual>>().relative_speed(), 4.0);
     }
 
     #[test]
