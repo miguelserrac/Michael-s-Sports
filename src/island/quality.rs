@@ -99,7 +99,8 @@ impl Quality {
     }
 }
 
-/// Para medir lo que pesa cada cosa: 1 quita el suavizado de bordes y 2, el de las sombras.
+/// Para medir lo que pesa cada cosa: 1 quita el suavizado de bordes, 2, el de las sombras, y 4 deja
+/// el orden de pintado de Bevy.
 #[cfg(test)]
 pub static PROBE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 

@@ -219,7 +219,7 @@ pub fn dust(kit: &mut Kit, at: Vec3, color: Color, size: f32) {
 
 /// Pétalos que se abren en el aire y bajan girando.
 pub fn petals(kit: &mut Kit, at: Vec3, n: usize) {
-    let mesh = kit.cached("pétalo", || {
+    let mesh = kit.cached("pétalo de fiesta", || {
         let mut g = Geo::new();
         g.ellipsoid_res(Vec3::ZERO, Vec3::new(1.0, 0.10, 0.62), Color::WHITE, 12, 6).nudge(|p| p + Vec3::Y * p.x * p.x * 0.28);
         g

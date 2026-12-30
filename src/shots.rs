@@ -423,7 +423,7 @@ fn strip(s: &mut Studio, group: &str) -> Box<dyn FnOnce(&mut Studio)> {
     }
     let shade = !has("sombras");
     world.query::<&mut DirectionalLight>().iter_mut(world).for_each(|mut l| l.shadows_enabled = shade);
-    crate::island::quality::PROBE.store(u8::from(has("msaa")) + 2 * u8::from(has("suavizado")), std::sync::atomic::Ordering::Relaxed);
+    crate::island::quality::PROBE.store(u8::from(has("msaa")) + 2 * u8::from(has("suavizado")) + 4 * u8::from(has("orden")), std::sync::atomic::Ordering::Relaxed);
     if has("tapado") {
         let cams: Vec<Entity> = world.query_filtered::<Entity, (With<Camera3d>, With<Camera>)>().iter(world).collect();
         cams.into_iter().for_each(|c| { world.entity_mut(c).insert(DepthPrepass); });

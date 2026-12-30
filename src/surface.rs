@@ -158,6 +158,8 @@ fn in_order(cache: Res<PipelineCache>, mut phases: ResMut<ViewBinnedRenderPhases
         known.insert(id, r);
         r
     };
+    #[cfg(test)]
+    if crate::island::quality::PROBE.load(std::sync::atomic::Ordering::Relaxed) & 4 != 0 { return }
     for phase in phases.values_mut() {
         phase.multidrawable_meshes.sort_by_cached_key(|k, _| rank(k.pipeline));
         phase.batchable_meshes.sort_by_cached_key(|k, _| rank(k.0.pipeline));

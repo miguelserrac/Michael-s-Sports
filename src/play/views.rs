@@ -19,6 +19,7 @@
 //! que solo pinta la interfaz las coloca detrás de ella, ya a la resolución de la ventana. A
 //! pantalla entera y sin reducir nada, la cámara de siempre pinta directamente en la ventana.
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -232,7 +233,8 @@ fn arrange(
         });
         copy.insert((ViewCamera(k), target(k), Camera { order: 1 + k as isize, ..default() }));
     }
-    commands.spawn((Glass, IsDefaultUiCamera, Camera2d, Camera { order: 20, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, Msaa::Off, outlet.0.clone()));
+    // Sin capas: así no busca qué objetos de la isla vería.
+    commands.spawn((Glass, IsDefaultUiCamera, RenderLayers::none(), Camera2d, Camera { order: 20, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, Msaa::Off, outlet.0.clone()));
     commands
         .spawn((Panes, Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, GlobalZIndex(i32::MIN)))
         .with_children(|p| {
