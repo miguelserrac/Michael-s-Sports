@@ -228,6 +228,11 @@ impl Tracker {
         *self = default();
     }
 
+    /// Un corte de red: el gesto a medias se pierde, pero el móvil sigue apuntando adonde apuntaba.
+    pub fn resume(&mut self) {
+        *self = Self { zero: self.zero, pointer: self.pointer, axes: self.axes, signal: Signal { centered: self.signal.centered, ..default() }, ..default() };
+    }
+
     /// El dedo está en una palanca de la pantalla: manda él. Al soltarla, vuelven los sensores.
     pub fn finger(&mut self, down: bool) {
         self.finger = if down { 0.5 } else { 0.0 };

@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::hash::{Hash, Hasher};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -32,7 +33,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior, interval_at, sleep, timeout};
 
-use super::Link;
+use super::{Lan, Link};
 use super::outbox::{End, Mail, Outbox, outbox};
 use super::protocol::{ClientMsg, Ping};
 use super::tls;
@@ -44,6 +45,14 @@ pub static PAGE: LazyLock<String> = LazyLock::new(|| {
         .replace("/*avatar*/", include_str!("web/avatar.js"))
         .replace("/*mandos*/", include_str!("web/mandos.js"))
         .replace("/*app*/", include_str!("web/app.js"))
+        .replace("/*version*/", &VERSION)
+});
+/// Huella de la web. Un móvil que se quedó con la de un juego anterior abierta la compara con la
+/// que le dan al entrar y se recarga: si no, seguiría jugando con un mando viejo.
+pub static VERSION: LazyLock<String> = LazyLock::new(|| {
+    let mut h = std::hash::DefaultHasher::new();
+    [include_str!("web/index.html"), include_str!("web/estilo.css"), include_str!("web/avatar.js"), include_str!("web/mandos.js"), include_str!("web/app.js")].hash(&mut h);
+    format!("{:016x}", h.finish())
 });
 /// Tope de conexiones simultáneas y de tamaño de mensaje: es una red doméstica, pero
 /// cualquiera en ella puede llamar a la puerta.
@@ -144,15 +153,13 @@ impl Line {
         if let Some(p) = Ping::parse(text) {
             // Con ocho en cola ya se sabe que el PC vive: sobra el noveno.
             let _ = self.echo.try_send(p.reply);
-            return p.rtt.is_none_or(|rtt| self.tx.send(NetEvent::Echo { conn: self.conn, rtt }).is_ok());
+            return match p.rtt.filter(|_| self.afford(at)) {
+                Some(rtt) => self.tx.send(NetEvent::Echo { conn: self.conn, rtt }).is_ok(),
+                None => true,
+            };
         }
-        {
-            let mut b = self.budget.lock().unwrap_or_else(PoisonError::into_inner);
-            *b = ((b.0 + (at - b.1).as_secs_f32() * MAX_RATE).min(MAX_BURST), at);
-            if b.0 < 1.0 {
-                return true;
-            }
-            b.0 -= 1.0;
+        if !self.afford(at) {
+            return true;
         }
         match serde_json::from_str(text) {
             Ok(msg) => self.tx.send(NetEvent::Msg { conn: self.conn, msg, at }).is_ok(),
@@ -161,6 +168,17 @@ impl Line {
                 true
             }
         }
+    }
+
+    /// ¿Le queda ritmo para otro mensaje?
+    fn afford(&self, at: Instant) -> bool {
+        let mut b = self.budget.lock().unwrap_or_else(PoisonError::into_inner);
+        *b = ((b.0 + (at - b.1).as_secs_f32() * MAX_RATE).min(MAX_BURST), at);
+        let ok = b.0 >= 1.0;
+        if ok {
+            b.0 -= 1.0;
+        }
+        ok
     }
 
     /// Acaba cuando lleva demasiado callado.
@@ -214,11 +232,13 @@ pub fn tune(stream: &TcpStream) {
 }
 
 /// Puertos en los que se atiende a los móviles.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone)]
 pub struct Ports {
     pub http: u16,
     /// `None` si no se pudo montar la conexión cifrada; el juego sigue con la normal.
     pub https: Option<u16>,
+    /// Para cambiar el certificado sin cerrar la puerta.
+    pub lock: Option<tls::Lock>,
 }
 
 /// Abre un puerto: el pedido o, si está ocupado, otro libre.
@@ -231,24 +251,25 @@ fn bind(port: u16) -> std::io::Result<std::net::TcpListener> {
 
 /// Arranca el servidor, con y sin cifrar, y devuelve los puertos reales. Los dos comparten
 /// asientos: da igual por cuál entre cada móvil. `keep`: carpeta en la que guardar el certificado.
-pub fn start(port: u16, secure: u16, ips: &[IpAddr], keep: Option<&Path>, tx: Sender<NetEvent>) -> std::io::Result<Ports> {
-    start_with(port, secure, ips, keep, tx, PACE)
+pub fn start(port: u16, secure: u16, lan: &Lan, keep: Option<&Path>, tx: Sender<NetEvent>) -> std::io::Result<Ports> {
+    start_with(port, secure, lan, keep, tx, PACE)
 }
 
-fn start_with(port: u16, secure: u16, ips: &[IpAddr], keep: Option<&Path>, tx: Sender<NetEvent>, pace: Pace) -> std::io::Result<Ports> {
+fn start_with(port: u16, secure: u16, lan: &Lan, keep: Option<&Path>, tx: Sender<NetEvent>, pace: Pace) -> std::io::Result<Ports> {
     let plain = bind(port)?;
     let http = plain.local_addr()?.port();
-    let locked = tls::config(ips, keep)
+    let locked = tls::Lock::new(lan, keep)
         .and_then(|c| Ok((bind(secure)?, c)))
         .inspect_err(|e| bevy::log::warn!("Sin conexión cifrada para los sensores: {e}"))
         .ok();
     let https = locked.as_ref().and_then(|(l, _)| l.local_addr().ok()).map(|a| a.port());
+    let lock = locked.as_ref().map(|(_, c)| c.clone());
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     std::thread::Builder::new().name("mandos".into()).spawn(move || {
         runtime.block_on(async move {
             let shared = Arc::new(Shared { tx, next_id: AtomicU64::new(1), active: AtomicUsize::new(0), pace, posting: Mutex::default() });
-            if let Some((l, config)) = locked {
-                match TcpListener::from_std(l).and_then(|l| tls::Listener::new(l, config)) {
+            if let Some((l, lock)) = locked {
+                match TcpListener::from_std(l).and_then(|l| tls::Listener::new(l, lock)) {
                     Ok(l) => {
                         let app = router(Door { shared: shared.clone(), secure: true });
                         tokio::spawn(async move { axum::serve(l, app).await });
@@ -265,7 +286,7 @@ fn start_with(port: u16, secure: u16, ips: &[IpAddr], keep: Option<&Path>, tx: S
             }
         });
     })?;
-    Ok(Ports { http, https })
+    Ok(Ports { http, https, lock })
 }
 
 fn router(door: Door) -> Router {
@@ -274,7 +295,7 @@ fn router(door: Door) -> Router {
         get(move || async move { ([(header::CONTENT_TYPE, "font/ttf"), (header::CACHE_CONTROL, "max-age=86400")], bytes) })
     };
     Router::new()
-        .route("/", get(|| async { ([(header::CACHE_CONTROL, "no-store")], Html(PAGE.as_str())) }))
+        .route("/", get(page))
         .route("/assets/font-regular.ttf", font(crate::kit::FONT_MEDIUM_BYTES))
         .route("/assets/font-bold.ttf", font(crate::kit::FONT_BOLD_BYTES))
         .route("/ws", get(upgrade))
@@ -283,10 +304,40 @@ fn router(door: Door) -> Router {
         .with_state(door)
 }
 
+/// La web, siempre la de este juego. Ninguna otra puede meterla en un marco.
+async fn page() -> Response {
+    let head = [(header::CACHE_CONTROL, "no-store"), (header::X_FRAME_OPTIONS, "DENY"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::REFERRER_POLICY, "no-referrer")];
+    #[cfg(test)]
+    if let Some(text) = fresh_page() {
+        return (head, Html(text)).into_response();
+    }
+    (head, Html(PAGE.as_str())).into_response()
+}
+
+/// `WEB=src/network/web cargo test serve_phones…`: la web se lee del disco cada vez, para
+/// retocarla sin compilar.
+#[cfg(test)]
+fn fresh_page() -> Option<String> {
+    let dir = std::path::PathBuf::from(std::env::var_os("WEB")?);
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default();
+    Some([("/*estilo*/", "estilo.css"), ("/*avatar*/", "avatar.js"), ("/*mandos*/", "mandos.js"), ("/*app*/", "app.js")].iter().fold(read("index.html"), |page, (mark, file)| page.replace(mark, &read(file))).replace("/*version*/", &VERSION))
+}
+
+/// Un nombre de Internet que alguien haya hecho apuntar a este PC no es este PC: se entra por su
+/// dirección o por su nombre en la red de casa.
+fn at_home(host: &str) -> bool {
+    let name = host.rsplit_once(':').filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(name, _)| name);
+    let name = name.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
+    name.parse::<IpAddr>().is_ok() || !name.contains('.') || [".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".localhost"].iter().any(|end| name.ends_with(end))
+}
+
 /// Otra web abierta en el móvil no puede colarse en la partida: el navegador siempre dice de
 /// qué página sale cada petición.
 fn ours(headers: &HeaderMap) -> bool {
     let text = |name| headers.get(name).map(|v| v.to_str().unwrap_or_default());
+    if !text(header::HOST).is_none_or(at_home) {
+        return false;
+    }
     match (text(header::ORIGIN), text(header::HOST)) {
         (Some(origin), Some(host)) => origin.split_once("://").is_some_and(|(_, o)| o.eq_ignore_ascii_case(host)),
         (Some(_), None) => false,
@@ -522,7 +573,7 @@ mod tests {
     use super::*;
     use crate::network::protocol::{PhoneView, ServerMsg};
 
-    const HOME: [IpAddr; 1] = [IpAddr::V4(Ipv4Addr::LOCALHOST)];
+    static HOME: LazyLock<Lan> = LazyLock::new(|| Lan { ips: vec![Ipv4Addr::LOCALHOST.into()], real: 1 });
 
     fn connect(port: u16) -> TcpStream {
         let s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
@@ -962,10 +1013,38 @@ mod tests {
         assert!((200..1000).contains(&got), "{got}");
         out.send(&ServerMsg::Full);
         assert_eq!(heard(&mut p.ear).unwrap()["t"], "full");
+        // Un nombre de Internet que apunte a este PC tampoco vale, aunque la página diga ser suya.
+        let mut s = connect(port);
+        s.write_all(b"GET /sse HTTP/1.1\r\nHost: malo.example:7878\r\nOrigin: http://malo.example:7878\r\n\r\n").unwrap();
+        assert!(line(&mut s).starts_with("HTTP/1.1 403"));
         // Y el WebSocket tampoco se abre desde otra página.
         let mut s = connect(port);
         s.write_all(b"GET /ws HTTP/1.1\r\nHost: x\r\nOrigin: https://malo.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").unwrap();
         assert!(line(&mut s).starts_with("HTTP/1.1 403"));
+    }
+
+    #[test]
+    fn only_home_names_are_this_pc() {
+        for host in ["192.168.1.20", "192.168.1.20:7443", "localhost:7878", "salon", "SALON.local:7443", "pc.home.arpa", "[::1]:7878", "[fe80::1]", "x"] {
+            assert!(at_home(host), "{host}");
+        }
+        for host in ["malo.example", "malo.example:7878", "192.168.1.20.malo.example:7443", "192.168.1.20.nip.io", "local.malo.com"] {
+            assert!(!at_home(host), "{host}");
+        }
+    }
+
+    /// Una riada de latidos no llena la cola del juego.
+    #[test]
+    fn a_flood_of_heartbeats_does_not_reach_the_game() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let born = Instant::now();
+        let mut p = Poster::new(start(0, 0, &HOME, None, tx).unwrap().http, false);
+        for _ in 0..8 {
+            assert_eq!(p.post(&[r#"{"type":"ping","t":1,"rtt":9}"#; 400]), 204);
+        }
+        // Lo que cabe de golpe más lo que se gana en lo que tarda la prueba.
+        let most = MAX_BURST + MAX_RATE * born.elapsed().as_secs_f32() + 2.0;
+        assert!((rx.try_iter().count() as f32) < most);
     }
 
     #[test]

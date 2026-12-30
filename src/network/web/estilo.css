@@ -167,4 +167,6 @@ header{display:flex;align-items:center;gap:8px;flex:none;min-height:50px}
  #editor:not(.lib) .previa{grid-column:1;grid-row:1/4;height:auto;min-height:0;margin-right:0}#editor:not(.lib) .previa svg{position:absolute;inset:0;margin:auto;height:100%}#editor:not(.lib) #nombre{grid-column:1;grid-row:4;margin-right:0}
  #editor:not(.lib) .sexo{grid-column:2;grid-row:1}#editor:not(.lib) .tabs{grid-column:2;grid-row:2}#editor:not(.lib) .ops{grid-column:2;grid-row:3}#editor:not(.lib) .fila{grid-column:2;grid-row:4}#editor .sexo,#editor .fila{margin-left:14px}
 }
+/* Safari anterior al 16.2 no mezcla colores, y sin esto los botones se quedan sin fondo. */
+@supports not (color:color-mix(in srgb,red,blue)){#cara{background:var(--c)}.btn{background:var(--b)}#editor{background:#f4fcfb}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important}}

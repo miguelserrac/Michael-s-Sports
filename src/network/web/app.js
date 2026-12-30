@@ -73,6 +73,8 @@ function enchufeSse(oye,cae){
    quitan los avisos y se cierra: ni un cierre que llega tarde estropea la conexión nueva, ni
    quedan enchufes a medias, que en Chrome bloquean los siguientes hasta cerrar la aplicación.
    Si uno no llega a hablar se prueba con el otro en el acto. Nunca se deja de intentar. */
+const azar=()=>1+Math.floor(Math.random()*4e9);
+let pagina=azar(),apagado=0;
 const ESPERAS=[300,600,1200,2000,2500],LATIDO=3000,VIGILA=2000,ZOMBI=8000,MUDO=2600,SONDA=1500;
 let red=null,via=FORZADA||guarda.get("via")||"ws",hablado=false,cambios=0,gen=0,dentro=false,intento=0,fallos=0,vuelve=0,sonda=0,nacio=0,ultimo=0,eco=0,ida=null,caida=0,tic=Date.now(),lleno=false,otra=false;
 const abierto=()=>!!red&&red.abierto();
@@ -83,7 +85,7 @@ function conecta(){
   desenchufa();otra=hablado=false;nacio=ultimo=Date.now();sinRed();
   const g=gen,oye=d=>{
     if(g!==gen)return;ultimo=Date.now();
-    if(d===null){red.manda({t:"hello",token:token(),hidden:document.hidden,os:SISTEMA});return void late()}
+    if(d===null){red.manda({t:"hello",token:token(),hidden:document.hidden,os:SISTEMA,page:pagina});return void late()}
     let m;try{m=JSON.parse(d)}catch{return}
     if(!hablado){hablado=true;cambios=0;if(!FORZADA&&(via==="ws"||guarda.get("via")!=="ws"))guarda.set("via",via)}
     if(m.type==="pong"){eco=m.t;ida=Math.max(0,Date.now()-m.t)}else recibe(m);
@@ -111,11 +113,34 @@ function sondea(){
 function vigila(){
   const t=Date.now(),dormida=t-tic>VIGILA*3;tic=t;
   if(otra)return;
-  if(!red){if(!vuelve)conecta()}
+  if(!red){if(!vuelve&&!document.hidden)conecta()}
   else if(!hablado){if(t-nacio>MUDO)alterna()}
   // Con la página congelada no se oía nada: antes de darlo por muerto, se pregunta.
   else if(dormida)sondea();
   else if(t-ultimo>ZOMBI)renueva();
+}
+/* Con el móvil bloqueado o en otra aplicación no hay quien juegue: a los pocos segundos se suelta
+   la conexión, y el PC, pasado su margen, pone a la CPU. Al volver se recupera el sitio. */
+const AUSENTE=6000;
+function visible(e){
+  clearTimeout(apagado);
+  if(!document.hidden)return despierta(e);
+  // Los sensores paran, y al volver pueden medir desde otro cero.
+  pagina=azar();sueltaTodo();apagado=setTimeout(()=>{if(document.hidden){desenchufa();sinRed()}},AUSENTE);
+}
+/* Entró por el camino largo. Si ahora el WebSocket abre, la próxima vez se empieza por él. */
+let tanteo=0;
+function tantea(){
+  if(tanteo||FORZADA||via!=="sse")return;
+  tanteo=setTimeout(()=>{try{
+    const s=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/ws`);
+    s.onopen=()=>{guarda.set("via","ws");s.close()};
+  }catch{}},5000);
+}
+/* El juego se ha actualizado con esta página abierta: se recarga, una sola vez. */
+function caduca(v){
+  if(!v||v===VERSION||guarda.get("version")===v)return false;
+  guarda.set("version",v);recarga();return true;
 }
 /* Al volver a la pestaña, desbloquear el móvil o recuperar la Wi-Fi no se espera a nadie. */
 function despierta(e){
@@ -129,6 +154,10 @@ function despierta(e){
 function reconecta(){vibra(15);intento=0;conecta()}
 /* Página nueva, y con ella otra ocasión de aceptar el certificado. El sitio viaja en la dirección. */
 function recarga(){BUSCA.set("r",Date.now());location.replace(`${location.origin}/?${BUSCA}#t=${token()}`)}
+
+/* El gesto de atrás de Android sale de la partida en pleno golpe. Con una página de más debajo, el
+   primero solo avisa. Los navegadores piden que se ponga tras un toque. */
+function ancla(){if(!IOS&&!(history.state&&history.state.mando))try{history.pushState({mando:1},"")}catch{}}
 
 /* Píldora y aviso. Un microcorte solo cambia la píldora; el aviso grande sale a los 2 s. */
 function sinRed(){
@@ -180,9 +209,10 @@ function brindis(t){const b=$("#brindis");b.textContent=t;b.className="ver";clea
 /* ---------- Mensajes ---------- */
 function recibe(m){
   if(m.t==="welcome"){
+    if(caduca(m.version))return;
     seat=m.seat;fields=m.fields;look=m.look;seguro=m.secure||0;guarda.set("player_token",m.token);
     document.documentElement.style.setProperty("--c",m.color);
-    $("#hjug").textContent="Jugador "+(seat+1);conRed();ofreceSensores();vuelveAgarrar();
+    $("#hjug").textContent="Jugador "+(seat+1);conRed();ofreceSensores();vuelveAgarrar();tantea();
   }else if(m.t==="avatars"){mine=m.mine;library=m.library;cabecera();if(modo==="lib")biblioteca();else if(!modo)pinta()}
   else if(m.t==="full"){lleno=true;estadoRed()}
   else if(m.t==="view"){view=m.view;tools=m.tools||[];pinta()}
@@ -422,9 +452,14 @@ function baja0(e){
 function sube0(){clearTimeout(aguanta);const g=$("#gagarra");if(g&&g.classList.contains("on")){g.classList.remove("on");suceso("grip",0)}}
 function arranca(){
   setInterval(late,LATIDO);setInterval(vigila,VIGILA/4);setInterval(pintaRed,1000);
-  document.addEventListener("visibilitychange",e=>{if(document.hidden)sueltaTodo();despierta(e)});["focus","pageshow","online"].forEach(n=>addEventListener(n,despierta));
+  document.addEventListener("visibilitychange",visible);["focus","pageshow","online"].forEach(n=>addEventListener(n,despierta));
   addEventListener("blur",()=>sueltaTodo());
   document.addEventListener("pointerdown",baja0);["pointerup","pointercancel"].forEach(n=>document.addEventListener(n,sube0));
+  // Para el sonido y la pantalla encendida, el iPhone no da por bueno el toque hasta que se levanta.
+  ["touchend","click"].forEach(n=>document.addEventListener(n,()=>{despiertaAudio();mantenDespierto();ancla()}));
+  addEventListener("popstate",()=>{sueltaTodo();brindis("Toca atrás otra vez para salir")});
+  // En el borde, Safari toma un arrastre por «volver a la página anterior».
+  document.addEventListener("touchstart",e=>{const x=e.changedTouches[0].clientX;if(e.target.closest("[data-zona]")&&(x<30||x>innerWidth-30)&&e.cancelable)e.preventDefault()},{passive:false});
   document.addEventListener("click",toque);document.addEventListener("contextmenu",e=>e.preventDefault());
   // Ni lupa ni zum: aquí los dedos juegan. Safari no hace caso de `user-scalable`.
   ["gesturestart","dblclick"].forEach(n=>document.addEventListener(n,e=>e.preventDefault(),{passive:false}));
