@@ -47,6 +47,8 @@ enum Part {
 pub struct Stage {
     tow: Tow,
     boat: Entity,
+    /// Foco de noche.
+    lamp: Option<Entity>,
     avatars: Vec<Entity>,
     cords: Vec<Entity>,
     foam: Entity,
@@ -75,7 +77,7 @@ pub struct Stage {
     win: usize,
 }
 
-pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<Match>, progress: Res<Progress>, mut cams: Cameras) {
+pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, game: Res<Match>, progress: Res<Progress>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
     let mut tow = Tow::new();
@@ -87,11 +89,15 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<Match>, progress: Re
     for r in &tow.ramps {
         kids.push(scene::ramp(&mut kit, r));
     }
+    // De noche, un foco sigue por la espalda a quien va en el agua: es a quien hay que ver.
+    let night = lobby.daytime == Daytime::Night;
+    let lamp = night.then(|| fx::lamp(&mut kit, spot.pos, hex(0xffe6bd), 240_000.0, 11.0));
+    kids.extend(lamp);
     let (mut avatars, mut cords) = (vec![], vec![]);
     for i in 0..n {
         let points = if game.champion == Some(i) { crate::progress::skill::CHAMPION } else { progress.skill(&session.players[i].spec.id, Sport::Wakeboard) };
         let e = fx::player(&mut kit, &session, i, Transform::from_xyz(0.0, -60.0, 0.0), Anim::Board);
-        let handle = scene::equip(&mut kit, e, gear::Look::of(PLAYER_COLORS[i], points));
+        let handle = scene::equip(&mut kit, e, gear::Look::of(PLAYER_COLORS[i], points), night);
         fx::name_over(&mut kit, e, i, &session, 2.35);
         let cord = gear::cord(&mut kit, (boat, TOWER), (handle, Vec3::ZERO), 0.15, hex(0xfff3dc));
         kit.commands.entity(cord).insert(Visibility::Hidden);
@@ -108,7 +114,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<Match>, progress: Re
     let dir = tow.board(0.0).1;
     cams.main.cut_to(spot.pos + right(dir) * 6.0 + dir * 9.0 + Vec3::Y * 2.0, spot.pos + Vec3::Y * 1.0, 0.8);
     kit.commands.insert_resource(Stage {
-        tow, boat, avatars, cords, foam, trail, riders: vec![Rider::default(); n], pilot: Pilot::new(0.5, 1), turn: 0, part: Part::Rise, t: -1.0, rest: 0.0, span,
+        tow, boat, lamp, avatars, cords, foam, trail, riders: vec![Rider::default(); n], pilot: Pilot::new(0.5, 1), turn: 0, part: Part::Rise, t: -1.0, rest: 0.0, span,
         hop: None, trick: None, waved: vec![false; n], hello: false, idle: 0.0, before: 0.0, roll: 0.0, heading: dir, drip: 0.0, win: 0,
     });
 }
@@ -420,7 +426,9 @@ fn draw(st: &mut Stage, dt: f32, now: f32, kit: &mut Kit, w: &mut Around, actors
         w.spray.fan(1, stern + Vec3::Y * 0.1, boat.dir * SPEED * 0.45 + Vec3::Y * 2.6, 1.5, 0.12, 0.6);
     }
     w.loops.hum(Loop::Engine, 0, 0.24, 0.72 + 0.02 * (now * 1.7).sin());
+    let mut shine = |to: Vec3| if let Some(mut t) = st.lamp.and_then(|e| others.get_mut(e).ok()) { t.translation = to };
     if st.part == Part::Finale {
+        shine(ship * Vec3::new(0.6, 3.3, -3.4));
         // En la bañera de la lancha, con todos los honores.
         if let Ok((mut at, _)) = actors.get_mut(st.avatars[st.win]) {
             *at = ship * Transform::from_xyz(0.35, 0.45, -1.35).with_rotation(Quat::from_rotation_y(std::f32::consts::PI));
@@ -440,6 +448,7 @@ fn draw(st: &mut Stage, dt: f32, now: f32, kit: &mut Kit, w: &mut Around, actors
     st.roll += (lean * if r.air > 0.0 { 0.15 } else { 0.42 } - st.roll) * ease(9.0);
     let way = (dir * SPEED + right(dir) * r.vx * 0.8).normalize_or(dir);
     st.heading = st.heading.lerp(way, ease(10.0)).normalize_or(way);
+    shine(pos - dir * 1.9 + right(dir) * 0.7 + Vec3::Y * 2.1);
     if let Ok((mut t, mut a)) = actors.get_mut(st.avatars[i]) {
         t.translation = pos;
         // El +X del avatar va hacia delante; se tumba hacia el lado al que cruza.

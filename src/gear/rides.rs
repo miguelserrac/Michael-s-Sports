@@ -230,6 +230,59 @@ fn bike(part: Part, look: &Look, m: &mut Model) {
 
 // -------------------------------------------------------------------------------- Moto de agua
 
+fn scooter_half(z: f32) -> f32 {
+    0.42 * (1.0 - smooth(0.25, 1.30, z).powf(1.6) * 0.93)
+}
+
+fn scooter_sheer(z: f32) -> f32 {
+    0.285 + 0.17 * smooth(0.2, 1.3, z)
+}
+
+/// Luces de navegar de noche: una tira de su color por toda la borda y, en la moto y la piragua, un
+/// farol a popa. La bombilla alumbra a quien va encima por la espalda, que es lo que ve la cámara.
+pub fn night_lights(kit: &mut Kit, craft: Entity, piece: Piece, color: Color) {
+    // Con el brillo propio encima, un color corriente se queda en blanco: más cargado.
+    let c = color.to_linear().to_vec4().truncate();
+    let c = (c * c / c.max_element().max(1e-3)).lerp(c, 0.25);
+    let bright = Color::linear_rgb(c.x, c.y, c.z);
+    let mast = match piece {
+        Piece::Scooter => Some((Vec3::new(0.0, 0.26, -0.98), 0.62)),
+        Piece::Canoe => Some((Vec3::new(0.0, 0.20, -1.52), 0.60)),
+        _ => None,
+    };
+    let kind = (piece as usize) << 32 | Look::plain(color).key();
+    let mesh = kit.cached_kind("luces de navegar", kind, || {
+        let mut g = Geo::new();
+        // La borda, de popa a proa por un lado y vuelta por el otro.
+        let (from, to, thick) = match piece { Piece::Scooter => (-1.03, 1.27, 0.024), Piece::Canoe => (-1.76, 1.76, 0.017), _ => (-0.695, 0.695, 0.016) };
+        let edge = |k: f32| {
+            let a = k * TAU;
+            let z = (from + to) * 0.5 - a.cos() * (to - from) * 0.5;
+            let s = if k < 0.5 { 1.0 } else { -1.0 };
+            match piece {
+                Piece::Scooter => Vec3::new(s * (scooter_half(z) + 0.012), scooter_sheer(z) - 0.02, z),
+                Piece::Canoe => Vec3::new(s * (beam(z) + 0.010), sheer(z) + 0.004, z),
+                _ => Vec3::new(z, -0.012 + 0.085 * (z / 0.70).abs().powf(2.6), 0.045 + s * 0.225 * (1.0 - (z / 0.70).abs().powf(3.2)).max(0.0).powf(0.5)),
+            }
+        };
+        let mut rail: Vec<Vec3> = (0..72).map(|i| edge(i as f32 / 72.0)).collect();
+        rail.push(rail[0]);
+        g.tex(Tex::Lamp).tube(&rail, thick, bright);
+        if let Some((foot, high)) = mast {
+            let top = foot + Vec3::Y * high;
+            g.tex(Tex::Metal).capsule(foot, top, 0.014, 0.011, STEEL);
+            g.tex(Tex::Lamp).ball(top + Vec3::Y * 0.05, 0.062, hex(0xffc062));
+        }
+        g
+    });
+    let toy = kit.mats.toy.clone();
+    let mut own = vec![kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy), Transform::IDENTITY, bevy::light::NotShadowCaster)).id()];
+    if let Some((foot, high)) = mast {
+        own.push(crate::play::fx::lamp(kit, foot + Vec3::new(0.0, high + 0.35, -0.25), hex(0xffe0b0), if piece == Piece::Canoe { 55_000.0 } else { 120_000.0 }, 7.0));
+    }
+    kit.adopt(craft, &own);
+}
+
 fn scooter(part: Part, look: &Look, m: &mut Model) {
     let fancy = look.skin != Skin::Standard;
     let bars = seat::SCOOTER_BARS;
@@ -251,8 +304,7 @@ fn scooter(part: Part, look: &Look, m: &mut Model) {
     let plain = |p: Vec3| { let k = p.y - 0.12 - 0.13 * p.z; if k.abs() < 0.030 { CREAM } else if k < 0.0 { darken(look.color, 0.32) } else { look.color } };
     let uv = |p: Vec3| Vec2::new(p.y / 0.9, p.z / 0.62);
     // Casco: quilla en V, borda alta y el morro levantado.
-    let half = |z: f32| 0.42 * (1.0 - smooth(0.25, 1.30, z).powf(1.6) * 0.93);
-    let sheer = |z: f32| 0.285 + 0.17 * smooth(0.2, 1.3, z);
+    let (half, sheer) = (scooter_half, scooter_sheer);
     m.coated(Tex::Plain, look, uv, plain, |g| {
         g.surface(44, 50, true, |u, v| {
             let z = -1.05 + 2.38 * v;

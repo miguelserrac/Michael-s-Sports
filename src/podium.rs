@@ -81,7 +81,11 @@ fn party(time: Res<Time>, mut kit: Kit, mut q: Query<&mut Party>, mut guests: Qu
         let r = rand::random::<f32>;
         // La tabla tapa la derecha: casi todos se abren a la izquierda, a los lados del volcán.
         let x = [-40.0, -8.0, -27.0, 14.0][p.beat % 4];
-        fx::firework(&mut kit, Vec3::new(x + 8.0 * r(), 12.0 + 7.0 * r(), -48.0), lighten(PLAYER_COLORS[p.beat * 3 % 8], 0.2), 3.0 + 1.2 * r());
+        let at = Vec3::new(x + 8.0 * r(), 14.0 + 6.0 * r(), -48.0);
+        let size = 5.6 + 1.8 * r();
+        fx::firework(&mut kit, at, lighten(PLAYER_COLORS[p.beat * 3 % 8], 0.2), size);
+        // Y otro dentro, de otro color, que se queda más cerrado.
+        fx::firework(&mut kit, at, lighten(PLAYER_COLORS[(p.beat * 3 + 3) % 8], 0.3), size * 0.5);
     }
 }
 

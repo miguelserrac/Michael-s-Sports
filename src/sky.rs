@@ -97,17 +97,17 @@ impl Look {
         reach: 190.0,
         graded: true,
     };
-    /// Luna llena: azul hondo, y las luces del pueblo encendidas.
+    /// Luna llena y clara: se juega viendo bien, y las luces del pueblo encendidas.
     pub const NIGHT: Look = Look {
-        sun: hex(0xb4c8ff),
-        lux: 4_100.0,
+        sun: hex(0xc6d6ff),
+        lux: 7_400.0,
         toward: Vec3::new(0.42, 0.52, -0.78),
-        ambient: hex(0x8ea6ff),
-        brightness: 880.0,
-        haze: Color::linear_rgb(0.040, 0.082, 0.190),
-        zenith: Color::linear_rgb(0.006, 0.014, 0.060),
+        ambient: hex(0x9db4ff),
+        brightness: 1_700.0,
+        haze: Color::linear_rgb(0.085, 0.175, 0.40),
+        zenith: Color::linear_rgb(0.016, 0.040, 0.155),
         glow: Color::linear_rgba(0.80, 0.92, 1.15, 0.05),
-        cloud: Color::linear_rgb(0.085, 0.115, 0.205),
+        cloud: Color::linear_rgb(0.17, 0.23, 0.40),
         cover: 0.36,
         night: 1.0,
         fog: (200.0, 3200.0),

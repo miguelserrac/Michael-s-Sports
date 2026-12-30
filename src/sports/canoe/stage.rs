@@ -62,7 +62,7 @@ pub struct Stage {
     star: usize,
 }
 
-pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, mut cams: Cameras) {
+pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, game: Res<Match>, progress: Res<Progress>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
     let run = Run::new(game.option, n, rand::random());
@@ -80,6 +80,9 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::suit_up(&mut kit, avatar, Sport::Canoe, look);
         gear::hold(&mut kit, avatar, gear::RIGHT, Gear::Oar, look);
         kit.adopt(boat, &[avatar]);
+        if lobby.daytime == Daytime::Night {
+            gear::night_lights(&mut kit, boat, Gear::Canoe, PLAYER_COLORS[i]);
+        }
         kit.commands.entity(boat).insert(Recorded);
         fx::name_for_others(&mut kit, boat, i, &session, 1.75, &people, 32.0);
         let wake = wake::spawn(&mut kit, Shape { wide: 0.26, spread: 0.50, life: 3.4, core: 0.45, arms: 0.7, gap: 0.7 });

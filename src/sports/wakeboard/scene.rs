@@ -59,6 +59,9 @@ pub fn boat() -> Geo {
         g.tex(Tex::Leather).surface(20, 3, false, |u, v| { let k = 0.66 * if s > 0.0 { u } else { 1.0 - u }; Vec3::new(s * beam(k) * 0.93, 0.42 + v * (gunwale(k) - 0.42), z(k)) }, |p, _| if p.y > 0.7 { PINK } else { CREAM });
         let rail: Vec<Vec3> = (0..=20).map(|i| { let k = i as f32 / 20.0 * 0.98; Vec3::new(s * beam(k), gunwale(k) + 0.02, z(k)) }).collect();
         g.tex(Tex::Plain).tube(&rail, 0.05, NAVY);
+        // De noche se enciende.
+        let strip: Vec<Vec3> = rail.iter().map(|p| *p + Vec3::new(s * 0.045, -0.10, 0.0)).collect();
+        g.tex(Tex::Dusk).tube(&strip, 0.028, hex(0xffe2a6));
     }
     // Asientos, puesto de mando y parabrisas.
     g.tex(Tex::Leather).rounded_box(Vec3::new(0.0, 0.66, -2.35), Vec3::new(0.98, 0.20, 0.30), 0.12, CREAM);
@@ -244,10 +247,11 @@ pub fn crew(kit: &mut Kit, at: Transform) -> Entity {
     e
 }
 
-/// Quien va en la tabla, equipado, y su asidero.
-pub fn equip(kit: &mut Kit, avatar: Entity, look: gear::Look) -> Entity {
+/// Quien va en la tabla, equipado, y su asidero. De noche, el canto de la tabla lleva luz.
+pub fn equip(kit: &mut Kit, avatar: Entity, look: gear::Look, night: bool) -> Entity {
     gear::suit_up(kit, avatar, Sport::Wakeboard, look);
-    gear::wear(kit, avatar, gear::Piece::Wakeboard, look);
+    let board = gear::wear(kit, avatar, gear::Piece::Wakeboard, look);
+    if night { gear::night_lights(kit, board, gear::Piece::Wakeboard, look.color); }
     gear::hold(kit, avatar, gear::RIGHT, gear::Piece::TowHandle, look)
 }
 

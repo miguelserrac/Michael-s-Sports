@@ -141,7 +141,7 @@ pub fn lights(kit: &mut Kit, day: Daytime, kids: &mut Vec<Entity>) {
     let power = match day {
         Daytime::Day => return,
         Daytime::Sunset => 350_000.0,
-        Daytime::Night => 1_300_000.0,
+        Daytime::Night => 600_000.0,
     };
     for (x, z) in [(1.0f32, 1.0f32), (-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0)] {
         kids.push(fx::lamp(kit, Vec3::new(x * 3.4, FLOOR + 5.2, z * 3.4), hex(0xfff0d8), power, 15.0));
