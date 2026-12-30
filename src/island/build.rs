@@ -250,19 +250,23 @@ fn lamp_post() -> Geo {
 
 pub(super) fn lamp(kit: &mut Kit, kids: &mut Kids, p: Vec2) {
     set(kit, kids, "farola", 0, 0.0, 420.0, xyz(p.x, height(p.x, p.y), p.y), lamp_post);
-    // Sin una luz de verdad por farola: el corro del suelo y el halo van pintados.
+    glow(kit, kids, xyz(p.x, height(p.x, p.y), p.y));
+}
+
+/// Luz de farola sin luz de verdad: el corro del suelo y el halo van pintados, y solo de noche.
+fn glow(kit: &mut Kit, kids: &mut Kids, at: Transform) {
     let m = crate::decor::light_material(kit);
     let mesh = kit.cached("luz de farola", || {
         let mut g = Geo::new();
-        let lit = |k: f32| Color::linear_rgba(1.0, 0.55, 0.20, k);
-        g.surface(24, 6, true, |u, v| { let a = -u * TAU; Vec3::new(a.cos(), 0.0, a.sin()) * 6.0 * (1.0 - v) + Vec3::Y * 0.07 }, move |p, _| lit(0.40 * (1.0 - p.xz().length() / 6.0).max(0.0).powi(2)));
+        let lit = |k: f32| Color::linear_rgba(1.0, 0.50, 0.16, k);
+        g.surface(24, 6, true, |u, v| { let a = -u * TAU; Vec3::new(a.cos(), 0.0, a.sin()) * 7.5 * (1.0 - v) + Vec3::Y * 0.09 }, move |p, _| lit(0.95 * (1.0 - p.xz().length() / 7.5).max(0.0).powf(1.7)));
         for k in 0..3 {
             let q = Quat::from_rotation_y(k as f32 / 3.0 * PI);
-            g.surface(16, 4, true, |u, v| { let a = u * TAU; q * Vec3::new(a.cos(), a.sin(), 0.0) * 0.95 * (1.0 - v) + Vec3::Y * 4.0 }, move |p, _| lit(0.22 * (1.0 - p.distance(Vec3::Y * 4.0) / 0.95).max(0.0).powi(2)));
+            g.surface(16, 4, true, |u, v| { let a = u * TAU; q * Vec3::new(a.cos(), a.sin(), 0.0) * 1.3 * (1.0 - v) + Vec3::Y * 4.0 }, move |p, _| lit(0.35 * (1.0 - p.distance(Vec3::Y * 4.0) / 1.3).max(0.0).powi(2)));
         }
         g
     });
-    let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), xyz(p.x, height(p.x, p.y), p.y), NotShadowCaster, super::life::Shown(super::sights::When::Night)));
+    let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), at, NotShadowCaster, super::life::Shown(super::sights::When::Night)));
     kids.push(e.id());
 }
 
@@ -350,6 +354,7 @@ fn plaza(kit: &mut Kit, kids: &mut Kids) {
         }
     }
     kids.push(kit.toy(g, Transform::from_translation(town::PLAZA)));
+    for p in posts { glow(kit, kids, Transform::from_translation(town::PLAZA + p).with_scale(Vec3::new(1.5, 1.27, 1.5))) }
 }
 
 /// Muro del muelle con su albardilla y sus bolardos, del ángulo `a` al `b`.

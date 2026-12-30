@@ -316,6 +316,13 @@ fn cost(s: &mut Studio) {
     if s.only.is_none() || !s.wants("isla-coste") {
         return;
     }
+    let clock = |s: &mut Studio, on: bool| { let t = std::time::Instant::now(); s.frames(8, on); t.elapsed().as_secs_f32() / 8.0 * 1000.0 };
+    for screen in [Screen::Title, Screen::Avatars] {
+        s.act(UiAction::Goto(screen));
+        s.run(3.0);
+        s.frames(4, true);
+        println!("coste {screen:?}: {:.0} ms", clock(s, true));
+    }
     bare(s);
     let which = std::env::var("VISTAS").unwrap_or("sur,bahia,pueblo,rio".into());
     let quality = [Quality::Low, Quality::Medium, Quality::High][var_number("CALIDAD").unwrap_or(1) % 3];
@@ -329,7 +336,6 @@ fn cost(s: &mut Studio) {
         if hidden { island::hide(world) }
         world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(v.eye.into(), v.look.into(), v.fov);
         s.frames(4, true);
-        let clock = |s: &mut Studio, on: bool| { let t = std::time::Instant::now(); s.frames(8, on); t.elapsed().as_secs_f32() / 8.0 * 1000.0 };
         let drawn = clock(s, true);
         // La imagen que queda en camino no cuenta para la siguiente medida.
         s.frames(3, false);

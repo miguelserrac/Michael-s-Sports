@@ -748,7 +748,7 @@ pub(super) fn bandstand() -> Geo {
 pub(super) fn lanterns(kit: &mut Kit) -> Vec<Entity> {
     let mesh = kit.cached("farolillo volador", || {
         let mut g = Geo::new();
-        g.tex(Tex::Lamp).lathe(Vec3::ZERO, &[(0.42, 0.0), (0.62, 0.7), (0.5, 1.15), (0.0, 1.35)], 10, hex(0xffa64a));
+        g.tex(Tex::Lamp).lathe(Vec3::ZERO, &[(0.42, 0.0), (0.62, 0.7), (0.5, 1.15), (0.0, 1.35)], 10, hex(0xe8702a));
         g
     });
     let toy = kit.mats.toy.clone();
