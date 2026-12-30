@@ -182,7 +182,7 @@ pub fn warnings(kit: &mut Kit, who: usize, kids: &mut Vec<Entity>) {
     kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(green), hidden, Warning(who, Sign::Slip), NotShadowCaster)).id());
     let mesh = kit.cached("aro de golpe", || {
         let mut g = Geo::new();
-        g.tex(Tex::Plain).torus_oriented(Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), 1.0, 0.13, Color::WHITE).torus_oriented(Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), 0.42, 0.13, Color::WHITE);
+        g.tex(Tex::Plain).torus_oriented(Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), 1.0, 0.10, Color::WHITE);
         g
     });
     kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(amber), hidden, Warning(who, Sign::Mark), NotShadowCaster)).id());

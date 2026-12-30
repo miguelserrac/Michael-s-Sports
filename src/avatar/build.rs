@@ -258,21 +258,33 @@ fn head_geo(s: &AvatarSpec) -> Geo {
     g
 }
 
-/// Casco: por encima de su borde, el pelo se queda dentro y los complementos se quitan.
-pub fn under_helmet(kit: &mut Kit, s: &AvatarSpec) -> Handle<Mesh> {
+/// Hasta dónde baja un casco, en el espacio de la cabeza: por la frente, por los lados, por la nuca y
+/// lo que baja de más la orejera de su izquierda.
+pub type Rim = [f32; 4];
+
+fn rim_at([front, side, back, ear]: Rim, p: Vec3) -> f32 {
+    let end = if p.z > 0.0 { front } else { back };
+    side + (end - side) * smooth(0.03, 0.16, p.z.abs()) - ear * smooth(0.13, 0.19, p.x) * smooth(0.16, 0.07, p.z.abs())
+}
+
+/// Cabeza con casco: por encima de su borde, el pelo se queda dentro y los complementos se quitan.
+pub fn helmeted(s: &AvatarSpec, rim: Rim) -> Geo {
     let bare = AvatarSpec { hat: if matches!(s.hat, 4 | 7) { s.hat } else { 0 }, ..s.clone() };
-    let key = [s.skin, s.hair, s.hair_color, s.nose, bare.hat, s.outfit, u8::from(s.detail == 3)].iter().fold(usize::from(s.is_michael()), |k, x| k << 8 | *x as usize);
-    kit.cached_kind("cabeza con casco", key, || {
-        let mut g = head_geo(&bare);
-        g.nudge(|p| {
-            // El borde baja por la nuca y sube en la frente.
-            let rim = 0.045 + 0.10 * smooth(-0.12, 0.14, p.z);
-            let k = (p / HEAD).length();
-            let inside = p * (1.045 / k).min(1.0);
-            p.lerp(inside, smooth(rim - 0.05, rim + 0.02, p.y))
-        });
-        g
-    })
+    let mut g = head_geo(&bare);
+    g.nudge(|p| {
+        let k = (p / HEAD).length();
+        let inside = p * (1.03 / k).min(1.0);
+        let low = rim_at(rim, p);
+        p.lerp(inside, smooth(low - 0.045, low - 0.005, p.y))
+    });
+    g
+}
+
+pub fn under_helmet(kit: &mut Kit, s: &AvatarSpec, rim: Rim) -> Handle<Mesh> {
+    let hat = if matches!(s.hat, 4 | 7) { s.hat } else { 0 };
+    let shape = rim.iter().fold(0u8, |k, v| k.wrapping_mul(31).wrapping_add((v * 1000.0) as i32 as u8)) << 1;
+    let key = [s.skin, s.hair, s.hair_color, s.nose, hat, s.outfit, u8::from(s.detail == 3)].iter().fold(usize::from(shape | u8::from(s.is_michael())), |k, x| k << 8 | *x as usize);
+    kit.cached_kind("cabeza con casco", key, || helmeted(s, rim))
 }
 
 /// Crea la jerarquía de entidades del avatar. `mirrored` lo prepara para dibujarse

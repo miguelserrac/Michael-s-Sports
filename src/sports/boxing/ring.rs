@@ -164,7 +164,12 @@ pub fn play(mut kit: Kit, mut court: Court, mut fight: ResMut<Fight>, mut cams: 
     walk(f, dt);
     actors(f, &mut people, dt);
     referee(f, &mut judge, dt);
-    warn(f, &mut signs, court.level());
+    // El aro va con el puño que viene, sin taparlo.
+    let fists: [Vec3; 2] = std::array::from_fn(|i| {
+        let hand = if let Move::Wind { blow: Blow { hand: Side::Right, .. }, .. } = f.b.men[i].doing { gear::RIGHT } else { gear::LEFT };
+        people.iter().find(|p| p.1.0 == i).map_or(Vec3::ZERO, |(_, _, t, a)| t.transform_point(a.fist(hand).translation))
+    });
+    warn(f, &mut signs, court.level(), fists);
     pads(f, &mut court);
     board(f, &mut court);
     film(f, &mut cams);
@@ -378,7 +383,7 @@ fn referee(f: &Fight, judge: &mut Referee, dt: f32) {
 }
 
 /// Por dónde viene el golpe y hacia dónde quitarse.
-fn warn(f: &Fight, signs: &mut Signs, level: Difficulty) {
+fn warn(f: &Fight, signs: &mut Signs, level: Difficulty, fists: [Vec3; 2]) {
     let now = f.b.clock;
     for (w, mut t) in signs {
         let foe = &f.b.men[1 - w.0];
@@ -395,15 +400,14 @@ fn warn(f: &Fight, signs: &mut Signs, level: Difficulty) {
         let away = if blow.hand == Side::Right { 1.0 } else { -1.0 };
         match w.1 {
             Sign::Slip if blow.kind != Kind::Body && level != Difficulty::Hard => {
-                t.translation = f.feet[1 - w.0] + axis * 0.45 + right * away * 0.62 + Vec3::Y * 1.62;
+                t.translation = f.feet[1 - w.0] + axis * 0.45 + right * away * 0.80 + Vec3::Y * 1.35;
                 t.rotation = crate::sports::fencing::scene::aimed(Vec2::X * away, f.axis(w.0).x.atan2(f.axis(w.0).z));
                 t.scale = Vec3::splat(0.24 * beat);
             }
             Sign::Mark => {
-                let fist = if blow.kind == Kind::Body { 0.0 } else { -away * 0.26 };
-                t.translation = f.feet[1 - w.0] + axis * 0.42 + right * fist + Vec3::Y * if blow.kind == Kind::Body { 1.0 } else { 1.38 };
+                t.translation = fists[1 - w.0];
                 t.rotation = Quat::from_rotation_arc(Vec3::Z, axis);
-                t.scale = Vec3::splat(0.15 * beat + 0.10 * left.min(0.6));
+                t.scale = Vec3::splat(0.20 * beat + 0.22 * left.min(0.6));
             }
             _ => t.scale = Vec3::splat(1e-3),
         }
