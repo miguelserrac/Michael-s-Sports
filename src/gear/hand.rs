@@ -483,21 +483,30 @@ pub struct Bow {
     /// Cuánto se ha tensado, y a qué velocidad vibra la cuerda al soltarla.
     draw: f32,
     speed: f32,
+    /// Giro en el puño para que la cuerda mire a la mano que tensa.
+    turn: f32,
 }
 
 pub(super) fn string_bow(kit: &mut Kit, bow: Entity, look: Look) {
     let string = strand(kit, 3, if look.skin == Skin::Standard { CREAM } else { GOLD });
     let arrow = super::spawn(kit, Piece::Arrow, look, Transform::IDENTITY);
     kit.adopt(bow, &[string, arrow]);
-    kit.commands.entity(bow).insert(Bow { loaded: true, string, arrow, draw: 0.0, speed: 0.0 });
+    kit.commands.entity(bow).insert(Bow { loaded: true, string, arrow, draw: 0.0, speed: 0.0, turn: 0.0 });
 }
 
 /// La cuerda va de punta a punta pasando por los dedos que la tensan; al soltarla, vibra.
-pub(super) fn bowstrings(time: Res<Time>, mut bows: Query<(&mut Bow, Option<&Held>)>, archers: Query<(&AvatarAnim, &AvatarParts)>, mut strands: Query<&mut Strand>, mut arrows: Query<(&mut Transform, &mut Visibility)>) {
+pub(super) fn bowstrings(time: Res<Time>, mut bows: Query<(&mut Bow, &mut Transform, Option<&Held>)>, archers: Query<(&AvatarAnim, &AvatarParts)>, mut strands: Query<&mut Strand>, mut arrows: Query<(&mut Transform, &mut Visibility), Without<Bow>>) {
     let dt = time.delta_secs().min(0.05);
-    for (mut bow, held) in &mut bows {
+    for (mut bow, mut at, held) in &mut bows {
         let brace = limb(1.0).x;
-        let pull = held.and_then(|h| archers.get(h.by).ok()).and_then(|(a, p)| a.nock().map(|d| (d / p.scale - 0.02 - brace).max(0.0)));
+        let hand = held.and_then(|h| archers.get(h.by).ok()).and_then(|(a, p)| a.nock().map(|d| d / p.scale));
+        let turn = hand.map_or(0.0, |d| f32::atan2(-d.z, d.x));
+        let turn = bow.turn + (turn - bow.turn) * (1.0 - (-if hand.is_some() { 16.0 } else { 3.0 } * dt).exp());
+        if (turn - bow.turn).abs() > 1e-5 {
+            bow.turn = turn;
+            at.rotation = Quat::from_rotation_y(turn);
+        }
+        let pull = hand.map(|d| (d.length() - 0.02 - brace).max(0.0));
         let (mut x, mut speed) = (bow.draw, bow.speed);
         match pull {
             Some(p) => (x, speed) = (p, 0.0),

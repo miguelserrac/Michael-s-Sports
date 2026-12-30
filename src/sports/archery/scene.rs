@@ -766,7 +766,7 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> crate::booth::View {
     }
     // El volcán y las lomas, a lo lejos.
     decor::hills(&mut g, Tex::Grass, -3.6, -26.0, hex(0xa9cf9a));
-    g.tex(Tex::Rock).lathe(Vec3::new(-0.6, -1.0, -46.0), &[(25.0, 0.0), (15.0, 4.0), (8.0, 8.6), (4.2, 12.4), (2.0, 15.4), (1.6, 15.6), (1.1, 15.0)], 40, hex(0xf0b9a4));
+    g.tex(Tex::Plain).lathe(Vec3::new(-0.8, -1.0, -46.0), &[(19.0, 0.0), (11.0, 3.0), (6.0, 6.4), (3.2, 9.4), (1.9, 11.2), (1.5, 11.3), (1.0, 10.7)], 40, hex(0xdf9d88));
     kids.push(kit.toy(g, Transform::IDENTITY));
     let face = Transform::from_xyz(1.75, 1.42, -0.5).with_rotation(Quat::from_rotation_y(-0.62));
     let mut t = boss(1.12);
@@ -778,7 +778,7 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> crate::booth::View {
         let tip = face.transform_point(p.extend(-0.1));
         kids.push(gear::spawn(kit, gear::Piece::Arrow, look, Transform::from_translation(tip - q * Vec3::Y * gear::ARROW * 1.9).with_rotation(q).with_scale(Vec3::splat(1.9))));
     }
-    let e = kit.avatar_playing(&AvatarSpec::guest("arco", "Nadia Flecha", 9), Transform::from_xyz(-1.75, 0.03, 0.35).with_rotation(Quat::from_rotation_y(1.15)), Anim::BowReady, 0.3);
+    let e = kit.avatar_playing(&AvatarSpec::guest("arco", "Nadia Flecha", 9), Transform::from_xyz(-1.6, 0.03, 1.05).with_rotation(Quat::from_rotation_y(1.15)), Anim::BowReady, 0.3);
     let mut anim = AvatarAnim::new(Anim::BowReady, 0.3);
     anim.eyes = Some(true);
     anim.wind(Action::Loose, 1.0);
