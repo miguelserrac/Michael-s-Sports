@@ -235,7 +235,12 @@ impl Spray {
 
 /// Prepara `n` gotas para la escena.
 pub fn pool(kit: &mut Kit, n: usize) {
-    let (mesh, paint) = (kit.ball(), kit.paint(crate::geo::hex(0xf2fcff), false));
+    // Con las normales casi hacia arriba no tienen lado oscuro: son espuma, no canicas.
+    let mut ball = Sphere::new(1.0).mesh().ico(2).unwrap();
+    if let Some(VertexAttributeValues::Float32x3(normals)) = ball.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
+        normals.iter_mut().for_each(|n| *n = (Vec3::from(*n) * 0.3 + Vec3::Y).normalize().into());
+    }
+    let (mesh, paint) = (kit.meshes.add(ball), kit.paint(crate::geo::hex(0xfafeff), false));
     let pool = (0..n)
         .map(|_| {
             let e = kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::ZERO), Visibility::Hidden, NotShadowCaster, Blob { velocity: Vec3::ZERO, size: 0.0, t: 1.0, life: 0.0 })).id();
@@ -264,7 +269,7 @@ fn fly(time: Res<Time>, mut spray: ResMut<Spray>, mut blobs: Query<(&mut Blob, &
         at.translation += b.velocity * dt;
         let k = (b.t / b.life).min(1.0);
         // Sale pequeña, se abre en bruma y se deshace.
-        at.scale = Vec3::splat(b.size * (0.4 + 1.1 * k) * (1.0 - k * k)).max(Vec3::splat(1e-3));
+        at.scale = Vec3::splat(b.size * 0.72 * (0.4 + 1.1 * k) * (1.0 - k * k)).max(Vec3::splat(1e-3));
         seen.set_if_neq(Visibility::Inherited);
     }
 }

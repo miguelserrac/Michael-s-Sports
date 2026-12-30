@@ -124,7 +124,7 @@ fn crest() -> Geo {
         let ragged = 0.10 * (p.x * 2.3).sin() + 0.07 * (p.x * 5.1 + 1.0 + p.z).sin() + 0.05 * (p.x * 9.7 - p.z * 2.0).sin();
         let drip = if p.z < 0.0 { 0.16 * (p.x * 3.7).sin().max(0.0) } else { 0.0 };
         let foam = ((k + ragged + drip - 0.84) / 0.10).clamp(0.0, 1.0);
-        mix(mix(hex(0x0f86a3), hex(0x46cfd0), k * k), hex(0xf4fdff), foam)
+        mix(mix(hex(0x2c8fbe), hex(0x3cc4cf), k), hex(0xf4fdff), foam)
     });
     g
 }
@@ -253,7 +253,7 @@ pub fn over(c: &Course, b: &Buoy) -> Vec3 {
 pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     kids.push(water(kit, 0.0, Vec2::new(60.0, 60.0), 0.8));
     // Una moto que sale volando de una ola, con la bahía detrás.
-    let lift = Transform::from_xyz(0.25, 1.15, 0.0).with_rotation(Quat::from_rotation_y(0.62) * Quat::from_rotation_x(-0.30) * Quat::from_rotation_z(0.16));
+    let lift = Transform::from_xyz(0.25, 0.98, 0.0).with_rotation(Quat::from_rotation_y(0.80) * Quat::from_rotation_x(-0.20) * Quat::from_rotation_z(0.14));
     let look = gear::Look::plain(CORAL);
     let ski = gear::spawn(kit, gear::Piece::Scooter, look, lift);
     let e = kit.avatar_playing(&crate::booth::cast(2), Transform::IDENTITY, crate::avatar::Anim::WaterScooter, 0.4);
@@ -265,12 +265,14 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     kids.push(kit.toy(buoy(false), put(4.6, 0.0, -7.5, 2.6, 1.0)));
     let mut g = Geo::new();
     // Agua levantada detrás de la moto.
-    for k in 0..90 {
+    for k in 0..220 {
         let t = dice(k);
-        let back = lift.rotation * Vec3::new(0.0, 0.0, -1.0 - 2.6 * t);
-        let p = lift.translation + back + Vec3::new((dice(k + 91) - 0.5) * 1.5 * t, (dice(k + 182) - 0.25) * 1.3 * t - 0.2, (dice(k + 273) - 0.5) * t);
+        // Un abanico a cada lado de la popa y la cola que va dejando.
+        let way = [Vec3::new(-1.0, 1.05, -0.3), Vec3::new(0.9, 0.75, -0.5), Vec3::new(-0.4, 0.5, -1.2)][k % 3];
+        let from = lift * Vec3::new([-0.4, 0.4, 0.0][k % 3], -0.1, -1.0);
+        let p = from + way * t * 2.1 - Vec3::Y * 1.3 * t * t + (Vec3::new(dice(k + 291), dice(k + 582), dice(k + 873)) - 0.5) * 1.3 * t;
         if p.y > 0.05 {
-            g.tex(Tex::Plain).ball(p, 0.045 + 0.085 * dice(k + 364) * (1.0 - 0.5 * t), if k % 3 == 0 { hex(0xbdeef6) } else { Color::WHITE });
+            g.tex(Tex::Plain).ball(p, 0.022 + 0.065 * dice(k + 364) * (1.0 - 0.6 * t), if k % 4 == 0 { hex(0xbdeef6) } else { Color::WHITE });
         }
     }
     hills(&mut g, Tex::Grass, -0.4, -44.0, hex(0x6fbf73));
@@ -278,5 +280,5 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     for (k, (x, y)) in [(-11.0f32, 8.4f32), (3.0, 10.2), (14.0, 7.6)].into_iter().enumerate() {
         kids.push(kit.toy(props::cloud(k), put(x, y, -36.0, 0.0, 1.9)));
     }
-    (Vec3::new(1.5, 1.05, 6.4), Vec3::new(0.15, 1.75, 0.0), 0.66, hex(0x86d6f2))
+    (Vec3::new(1.5, 1.35, 5.7), Vec3::new(0.05, 1.55, 0.0), 0.66, hex(0x86d6f2))
 }

@@ -84,7 +84,7 @@ impl Canoe {
         self.flow = if perfect { (self.flow + 0.14).min(1.0) } else if turn { self.flow * 0.85 } else { self.flow * 0.70 };
         // Ir más despacio que el compás no castiga: cada palada empuja entera.
         let push = (0.70 + 0.30 * power.clamp(0.0, 1.0)) * (0.62 + 0.13 * timing + 0.25 * self.flow) * skill;
-        self.vel += self.dir() * push * 1.95;
+        self.vel += self.dir() * push * 2.2;
         self.spin += way * if turn { 0.62 } else { 0.24 };
         Stroke { side, perfect, turn, push }
     }
@@ -102,7 +102,7 @@ impl Canoe {
         let rel = self.vel - current;
         let (ahead, slide) = (rel.dot(f), rel.dot(r));
         // El agua frena de proa mucho menos que de lado.
-        let ahead = ahead - (0.13 * ahead.abs() + 0.10) * ahead * dt;
+        let ahead = ahead - (0.10 * ahead.abs() + 0.25) * ahead * dt;
         let slide = slide * (-2.6 * dt).exp();
         self.vel = current + f * ahead + r * slide;
         self.spin *= (-2.3 * dt).exp();

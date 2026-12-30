@@ -16,6 +16,8 @@ pub mod movers;
 pub mod race;
 pub mod replay;
 pub mod results;
+#[cfg(test)]
+pub mod trial;
 pub mod tutorial;
 pub mod views;
 pub mod wake;

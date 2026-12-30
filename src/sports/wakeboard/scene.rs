@@ -2,6 +2,7 @@
 
 use std::f32::consts::{PI, TAU};
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::VertexAttributeValues;
@@ -155,10 +156,13 @@ pub fn ridges(kit: &mut Kit) -> Entity {
         let foam = ((k + lace - 0.74) / 0.14).clamp(0.0, 1.0);
         // Entre las dos crestas, el agua que ha batido la hélice.
         let churn = ((1.0 - (p.x / 1.3).powi(2)).max(0.0) * (0.75 + 2.0 * lace) * (1.0 + p.z / 30.0).max(0.0)).clamp(0.0, 1.0);
-        mix(mix(hex(0x0f86a3), hex(0x46cfd0), k.clamp(0.0, 1.0)), hex(0xf4fdff), foam.max(churn))
+        mix(mix(hex(0x2c8fbe), hex(0x3cc4cf), k.clamp(0.0, 1.0)), hex(0xf4fdff), foam.max(churn))
     });
     let spots = g.points().iter().map(|p| Vec2::new(p.x, -p.z)).collect();
-    let mesh = kit.meshes.add(g.build());
+    let mut mesh = g.build();
+    // `flow` la retoca: tiene que quedarse también en este lado.
+    mesh.asset_usage = RenderAssetUsages::default();
+    let mesh = kit.meshes.add(mesh);
     let toy = kit.mats.toy.clone();
     kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy), Transform::IDENTITY, Ridges(spots), NoFrustumCulling, NotShadowCaster)).id()
 }
@@ -210,7 +214,7 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     kids.push(water(kit, 0.0, Vec2::new(70.0, 70.0), 0.8));
     // En pleno agarre, por encima de la ola, con la lancha al fondo.
     let look = gear::Look::plain(PINK);
-    let at = Transform::from_xyz(-0.2, 1.35, 0.0).with_rotation(Quat::from_rotation_y(-0.35) * Quat::from_rotation_x(-0.30));
+    let at = Transform::from_xyz(-0.35, 1.15, 0.0).with_rotation(Quat::from_rotation_y(-0.35) * Quat::from_rotation_x(-0.30));
     let e = kit.avatar_playing(&crate::booth::cast(4), at, Anim::Board, 0.4);
     let handle = equip(kit, e, look);
     kit.commands.queue(move |world: &mut World| {
@@ -219,7 +223,7 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
             a.look = Some(Target::World(Vec3::new(1.5, 1.6, 6.0)));
         }
     });
-    let boat = kit.toy(boat(), put(7.4, 0.0, -7.6, 1.95, 1.0));
+    let boat = kit.toy(boat(), put(5.4, 0.0, -7.2, 1.95, 1.0));
     kids.extend([e, boat, gear::cord(kit, (boat, TOWER), (handle, Vec3::ZERO), 0.25, CREAM)]);
     let mut g = Geo::new();
     g.tex(Tex::Plain).surface(80, 30, false, |u, v| {
@@ -227,18 +231,18 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
         Vec3::new(x, 0.62 * (-((z + 0.1) / 0.75).powi(2)).exp() * (1.0 - (x / 9.0).powi(4)) - 0.08, z - 0.4)
     }, |p, _| {
         let k = (p.y + 0.05) / 0.62 + 0.10 * (p.x * 3.1).sin() + 0.06 * (p.x * 7.3).sin();
-        mix(mix(hex(0x0f86a3), hex(0x46cfd0), k.clamp(0.0, 1.0)), hex(0xf4fdff), ((k - 0.80) / 0.12).clamp(0.0, 1.0))
+        mix(mix(hex(0x2c8fbe), hex(0x3cc4cf), k.clamp(0.0, 1.0)), hex(0xf4fdff), ((k - 0.80) / 0.12).clamp(0.0, 1.0))
     });
-    for k in 0..70 {
+    for k in 0..240 {
         // Abanico de gotas que deja la tabla al despegar.
-        let (t, a) = (dice(k), dice(k + 71) * TAU);
-        let p = Vec3::new(-0.6 - 2.4 * t + 0.4 * a.cos(), 0.35 + 1.1 * t * (1.4 - t) + 0.35 * a.sin(), -0.2 + 0.4 * a.sin());
-        if p.y > 0.1 { g.ball(p, 0.035 + 0.075 * dice(k + 142) * (1.0 - 0.6 * t), if k % 3 == 0 { hex(0xbdeef6) } else { Color::WHITE }); }
+        let (t, way) = (dice(k), [Vec3::new(-1.6, 1.5, 0.4), Vec3::new(-2.6, 0.8, 0.0), Vec3::new(-0.7, 0.9, 0.7)][k % 3]);
+        let p = Vec3::new(-0.7, 0.45, -0.1) + way * t * 1.15 - Vec3::Y * 0.8 * t * t + (Vec3::new(dice(k + 291), dice(k + 582), dice(k + 873)) - 0.5) * 1.2 * t;
+        if p.y > 0.1 { g.ball(p, 0.018 + 0.058 * dice(k + 142) * (1.0 - 0.6 * t), if k % 4 == 0 { hex(0xbdeef6) } else { Color::WHITE }); }
     }
     hills(&mut g, Tex::Grass, -0.4, -46.0, hex(0x6fbf73));
     kids.push(kit.toy(g, Transform::IDENTITY));
     for (k, (x, y)) in [(-12.0f32, 9.0f32), (2.0, 11.0), (15.0, 8.0)].into_iter().enumerate() {
         kids.push(kit.toy(props::cloud(k), put(x, y, -38.0, 0.0, 1.9)));
     }
-    (Vec3::new(1.0, 1.0, 6.6), Vec3::new(0.7, 1.75, 0.0), 0.66, hex(0x86d6f2))
+    (Vec3::new(0.7, 1.0, 5.4), Vec3::new(0.35, 1.75, 0.0), 0.66, hex(0x86d6f2))
 }

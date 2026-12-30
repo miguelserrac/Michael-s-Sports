@@ -77,7 +77,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::hold(&mut kit, avatar, gear::RIGHT, Gear::Oar, look);
         kit.adopt(boat, &[avatar]);
         kit.commands.entity(boat).insert(Recorded);
-        if views > 0 { fx::name_in_views(&mut kit, avatar, i, &session, 1.75, views) } else { fx::name_over(&mut kit, avatar, i, &session, 1.75) }
+        if views > 0 { fx::name_in_views(&mut kit, boat, i, &session, 1.75, views) } else { fx::name_over(&mut kit, boat, i, &session, 1.75) }
         let wake = wake::spawn(&mut kit, Shape { wide: 0.26, spread: 0.50, life: 3.4, core: 0.45, arms: 0.7, gap: 0.7 });
         kids.push(boat);
         crafts.push(Craft { boat, avatar, wake, heading: at.dir(), roll: Vec2::ZERO, dip: None, drip: 0.0 });
@@ -542,4 +542,24 @@ fn finish(court: &mut Court, st: &Stage) {
         }
     });
     court.finish(reports);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ai::{Pilot, Rand};
+    use super::*;
+    use crate::motion::Move;
+
+    #[test]
+    #[ignore = "fotos de pantalla dividida"]
+    fn canoes_in_split() {
+        let (mut pilots, mut rand) = ([Pilot::default(); 4], Rand(5));
+        crate::play::trial::film(crate::catalog::ActivityId::Canoe, |world, people| {
+            let Some(st) = world.get_resource::<Stage>() else { return vec![] };
+            let run = &st.run;
+            (0..people)
+                .filter_map(|i| pilots[i].stroke(&run.course, &run.riders[i].boat, run.race.runners[i].done, 0.9 - 0.12 * i as f32, 0.05, &mut rand).map(|side| Move { seat: i, act: Act::Stroke(side, 0.8) }))
+                .collect()
+        });
+    }
 }

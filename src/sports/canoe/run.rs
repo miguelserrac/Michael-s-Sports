@@ -217,8 +217,7 @@ impl Run {
         if q.end.is_some() {
             return;
         }
-        r.idle = if done < r.far + 0.3 { r.idle + STEP } else { 0.0 };
-        r.far = r.far.max(done);
+        if done > r.far + 0.3 { (r.far, r.idle) = (done, 0.0) } else { r.idle += STEP }
         if r.idle > 6.0 {
             self.rescue(i);
             out.push((i, Event::Back));

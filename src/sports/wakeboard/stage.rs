@@ -581,4 +581,22 @@ mod tests {
         assert_eq!(title(&[Trick::Grab, Trick::Flip]), "Mortal y Agarre");
         assert_eq!(title(&[Trick::Spin, Trick::Spin]), "Doble giro");
     }
+
+    #[test]
+    #[ignore = "fotos con una persona"]
+    fn boards_with_people() {
+        let mut pilot = Pilot::new(0.9, 5);
+        crate::play::trial::film(crate::catalog::ActivityId::Wakeboard, |world, people| {
+            let Some(st) = world.get_resource::<Stage>() else { return vec![] };
+            let i = st.turn;
+            if st.part != Part::Ride || i >= people {
+                return vec![];
+            }
+            // Se mira a mitad de cada fotograma: con su error, como una persona.
+            let ask = pilot.ask(&st.riders[i]);
+            world.resource_mut::<crate::motion::Controls>().0[i].lean = Vec2::from(ask.lean);
+            let act = ask.hop.map(Act::Hop).or(ask.trick.map(|t| Act::Key((t as u8).min(2))));
+            act.map(|act| crate::motion::Move { seat: i, act }).into_iter().collect()
+        });
+    }
 }

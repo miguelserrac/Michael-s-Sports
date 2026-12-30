@@ -15,7 +15,7 @@ use crate::gear::{self, Piece as Gear, Ride};
 use crate::geo::*;
 use crate::island::{Ground, sailboats};
 use crate::kit::Kit;
-use crate::motion::{Act, Gesture};
+use crate::motion::{Act, Gesture, Source};
 use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Map, Piece};
 use crate::play::race::{Pass, clock};
@@ -79,7 +79,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::suit_up(&mut kit, avatar, Sport::WaterScooter, look);
         kit.adopt(ski, &[avatar]);
         kit.commands.entity(ski).insert(Recorded);
-        if views > 0 { fx::name_in_views(&mut kit, avatar, i, &session, 2.35, views) } else { fx::name_over(&mut kit, avatar, i, &session, 2.35) }
+        if views > 0 { fx::name_in_views(&mut kit, ski, i, &session, 2.35, views) } else { fx::name_over(&mut kit, ski, i, &session, 2.35) }
         let wake = wake::spawn(&mut kit, Shape { wide: 0.5, spread: 1.05, life: 5.2, ..default() });
         kids.push(ski);
         crafts.push(Craft { ski, avatar, wake, heading: at.dir(), swim: None, roll: 0.0, pitch: 0.0, tilted: false, drip: 0.0 });
@@ -197,9 +197,10 @@ fn rules(court: &Court, st: &mut Stage) -> Vec<Rule> {
             let c = court.control(i);
             // El turbo sale también con un empujón del móvil hacia delante o la flecha de arriba.
             let push = c.lean.y > 0.85;
+            // En el teclado, una mano: girar también da gas.
             let turbo = st.turbo[i] || push && !st.crafts[i].tilted;
             st.crafts[i].tilted = push || st.crafts[i].tilted && c.lean.y > 0.5;
-            let drive = (!court.bot(i)).then_some(Drive { wheel: c.wheel, gas: c.grip, turbo });
+            let drive = (!court.bot(i)).then_some(Drive { wheel: c.wheel, gas: c.grip || c.source == Source::Keys && c.wheel.abs() > 0.1, turbo });
             Rule { drive, skill: court.prowess(i), help }
         })
         .collect();
@@ -589,4 +590,29 @@ fn finish(court: &mut Court, st: &Stage) {
         }
     });
     court.finish(reports);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ai::Pilot;
+    use super::*;
+    use crate::motion::{Controls, Move};
+
+    #[test]
+    #[ignore = "fotos de pantalla dividida"]
+    fn skis_in_split() {
+        let mut pilots: [Pilot; 4] = default();
+        crate::play::trial::film(crate::catalog::ActivityId::WaterScooter, |world, people| {
+            let Some(st) = world.get_resource::<Stage>() else { return vec![] };
+            let run = &st.run;
+            let drives: Vec<Drive> = (0..people).map(|i| pilots[i].drive(&run.course, &run.riders[i].ski, run.race.runners[i].done, run.riders[i].next, &[], 0.9 - 0.12 * i as f32)).collect();
+            let mut moves = vec![];
+            for (i, d) in drives.into_iter().enumerate() {
+                let c = &mut world.resource_mut::<Controls>().0[i];
+                (c.wheel, c.grip) = (d.wheel, true);
+                if d.turbo { moves.push(Move { seat: i, act: Act::Key(0) }) }
+            }
+            moves
+        });
+    }
 }
