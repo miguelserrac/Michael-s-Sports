@@ -22,7 +22,6 @@ use crate::play::{Actor, Cameras, Court, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
-use crate::ui::world::{WorldLabel, tag};
 
 /// Distancia de combate.
 const GAP: f32 = 1.02;
@@ -358,6 +357,8 @@ fn actors(f: &Fight, people: &mut People, dt: f32) {
         match m.doing {
             // Se ve venir: el puño atrás, quieto un instante.
             Move::Wind { blow, at } => p.wind(scene::action(blow), 1.0 - ((at - now) / 0.40).clamp(0.0, 1.0) * 0.6),
+            // El otro se mueve mientras llega el guante.
+            Move::Punch { blow, .. } => { p.meet(f.target(1 - i, blow.kind)); }
             _ => p.unwind(),
         }
     }
@@ -372,7 +373,8 @@ fn referee(f: &Fight, judge: &mut Referee, dt: f32) {
         Stage::Floor { who, .. } => (f.spot(who) - side * 1.25, f.spot(who)),
         // Fuera del plano de quien mira, por su izquierda.
         _ if f.owners.is_empty() => { let a = f.axis(f.viewer()); (mid + a * 2.1 - Vec3::new(a.z, 0.0, -a.x) * 1.4, mid) }
-        _ => (mid - side * 2.0, mid),
+        // Con pantalla partida, la única esquina que no ve ninguna de las dos cámaras.
+        _ => (mid + axis * 2.2 - side * 1.4, mid),
     };
     let goal = Vec3::new(goal.x.clamp(-2.35, 2.35), FLOOR, goal.z.clamp(-2.35, 2.35));
     let step = ((goal - t.translation) * (1.0 - (-3.0 * dt).exp())).clamp_length_max(2.6 * dt);

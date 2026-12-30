@@ -120,9 +120,10 @@ pub fn seat(kit: &mut Kit, session: &Session, progress: &Progress, i: usize, hum
     let ball = gear::hold(kit, e, gear::LEFT, gear::Piece::TableBall, gear::Look::plain(scene::BALL));
     kit.commands.entity(ball).insert((InHand(i), Visibility::Hidden));
     crate::sports::tennis::scene::halo(kit, e, i);
-    // El nombre va sobre la cabeza; a los pies en quien se ve de espaldas, para no tapar la mesa.
-    for (view, near) in views {
-        let label = WorldLabel { view: *view, ..WorldLabel::over(e, if *near { -0.20 } else { 2.12 }) };
+    // El nombre, a los pies de quien se ve de espaldas: el del otro flotaría sobre el público y ya
+    // está en el marcador.
+    for (view, _) in views.iter().filter(|v| v.1) {
+        let label = WorldLabel { view: *view, ..WorldLabel::over(e, -0.20) };
         let t = tag(&mut kit.commands, label, session.name(i), 20.0, lighten(PLAYER_COLORS[i], 0.1), Color::WHITE);
         kit.commands.entity(t).insert(DespawnOnExit(Screen::Match));
     }
