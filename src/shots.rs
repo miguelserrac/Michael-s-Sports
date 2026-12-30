@@ -196,11 +196,12 @@ fn avatars(s: &mut Studio) {
 fn shots() {
     let mut s = Studio::new();
     s.run(0.5);
-    island(&mut s);
-    sights(&mut s);
     avatars(&mut s);
     posters(&mut s);
     menus(&mut s);
+    // Después de los menús, porque estas apagan su fondo.
+    island(&mut s);
+    sights(&mut s);
     views(&mut s);
     pieces(&mut s);
     finales(&mut s);
@@ -329,7 +330,7 @@ fn bare(s: &mut Studio) {
     s.run(0.2);
     let world = s.app.world_mut();
     let ui: Vec<Entity> = world.query_filtered::<Entity, (With<Node>, Without<ChildOf>)>().iter(world).collect();
-    let actors: Vec<Entity> = world.query_filtered::<Entity, With<crate::ui::scenery::SceneRoot>>().iter(world).collect();
+    let actors: Vec<Entity> = world.query_filtered::<Entity, Or<(With<crate::ui::scenery::SceneRoot>, With<crate::ui::scenery::Cast>)>>().iter(world).collect();
     ui.into_iter().chain(actors).for_each(|e| { world.despawn(e); });
     world.resource_mut::<crate::ui::scenery::Backdrop>().off = true;
 }

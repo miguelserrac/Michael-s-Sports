@@ -311,7 +311,7 @@ fn promenade_front(kit: &mut Kit, kids: &mut Kids) {
 fn plaza(kit: &mut Kit, kids: &mut Kids) {
     let mut g = Geo::new();
     g.tex(Tex::Paving).lathe(Vec3::Y * 0.02, &[(7.4, -0.3), (7.4, 0.0), (0.0, 0.0)], 56, hex(0xf3dcb4));
-    g.tex(Tex::Tiles);
+    g.tex(Tex::Plain);
     for (y, a, b, c) in [(0.032, 7.3f32, 6.9f32, hex(0x2f9fa8)), (0.032, 4.9, 4.7, hex(0x2f9fa8))] { g.lathe(Vec3::Y * y, &[(a, 0.0), (b, 0.0)], 56, c); }
     g.lathe(Vec3::Y * 0.036, &[(2.3, 0.0), (0.0, 0.0)], 40, hex(0xffc94d));
     for k in 0..16 {

@@ -1045,7 +1045,7 @@ pub fn hot_air_balloon(colors: [Color; 2]) -> Geo {
     let mut g = Geo::new();
     let mut top = Geo::new();
     envelope(&mut top, [colors[0], colors[1], colors[0], colors[1]]);
-    g.append(&top, Transform::from_xyz(0.0, 1.4, 0.0).with_scale(Vec3::splat(0.62)));
+    g.append(&top, Transform::from_xyz(0.0, 1.8, 0.0).with_scale(Vec3::splat(0.5)));
     // La cesta es más ancha y baja que la del otro: que se vea a los pasajeros.
     for (x, z) in [(-1.15, -0.65), (1.15, -0.65), (-1.15, 0.65), (1.15, 0.65)] { pole(&mut g, Tex::Linen, [x, 0.9, z], [x * 0.5, 3.6, z * 0.6], 0.025, IRON); }
     g.tex(Tex::Thatch).rounded_box(Vec3::Y * 0.42, Vec3::new(1.2, 0.52, 0.7), 0.14, TIMBER);

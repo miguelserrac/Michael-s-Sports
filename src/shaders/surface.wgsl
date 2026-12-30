@@ -480,7 +480,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
         // Las olas grandes inclinan la normal; las pequeñas la rizan. De lejos se calman.
         let calm = smoothstep(surface.air.place.w, surface.air.place.w * 0.12, far);
-        let slope = swell(isle.xz, t).yz * mix(1.0, 1.6, open) * (1.0 - flow) * smoothstep(0.2, 2.4, depth) * smoothstep(1100.0, 260.0, far);
+        let slope = swell(isle.xz, t).yz * mix(1.0, 1.6, open) * (1.0 - flow) * smoothstep(0.2, 2.4, depth) * mix(0.15, 1.0, smoothstep(420.0, 60.0, far));
         if drop < 0.3 {
             pbr.N = normalize(from_island(vec3(-slope.x, 1.0, -slope.y)));
         }
