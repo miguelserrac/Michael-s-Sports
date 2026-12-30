@@ -388,7 +388,8 @@ fn marks(a: &Arena, stuff: &mut Stuff, level: Difficulty) {
         let Some((dir, at)) = shown else { t.scale = Vec3::splat(1e-3); continue };
         let left = (at - now).max(0.0);
         let beat = 1.0 + 0.10 * (now * 22.0).sin() * (1.0 - left).clamp(0.0, 1.0);
-        t.translation = Vec3::new(0.0, DAIS + 2.12, m.at - end(s.0) * 0.30);
+        // Al lado del rival, por la derecha de quien se defiende: ni sobre él ni bajo el marcador.
+        t.translation = Vec3::new(-end(s.0) * 0.85, DAIS + 1.45, m.at);
         t.rotation = scene::aimed(way(dir), if s.0 == 0 { 0.0 } else { PI });
         let size = 0.34 * beat * (1.0 - (-(1.4 - left).max(0.05) * 9.0).exp());
         t.scale = Vec3::splat(size.max(1e-3));

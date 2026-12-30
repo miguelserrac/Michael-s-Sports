@@ -167,6 +167,9 @@ pub struct Run {
     /// Metros recorridos.
     pub at: f32,
     pub hearts: u8,
+    /// En fácil vienen menos (esta parte de cada oleada) y no más de tantos a la vez.
+    trim: f32,
+    crowd: usize,
     pub lives: u8,
     pub foes: Vec<Foe>,
     /// Los que faltan por salir en este tramo.
@@ -226,12 +229,19 @@ pub fn checkpoint(level: u32) -> bool {
 impl Run {
     pub fn new(course: usize, human: bool, skill: f32, level: f32, seed: u64) -> Self {
         let mut r = Self {
-            clock: 0.0, left: 0.0, stage: Stage::Walk, level: 1, at: 0.0, hearts: HEARTS, lives: if level < 0.25 { 4 } else { 3 }, foes: vec![], queue: vec![], score: 0, streak: 0, best: 0, hurt: 0, blocks: 0, swings: 0, guard: None,
+            clock: 0.0, left: 0.0, stage: Stage::Walk, level: 1, at: 0.0, hearts: HEARTS, lives: if level < 0.25 { 5 } else { 3 }, trim: if level < 0.25 { 0.6 } else { 1.0 }, crowd: if level < 0.25 { 1 } else { 9 }, foes: vec![], queue: vec![], score: 0, streak: 0, best: 0, hurt: 0, blocks: 0, swings: 0, guard: None,
             stamina: 1.0, human, skill, course, tuning: Tuning::level(level), k: level, checkpoint: 1, flying: None, ready: 0.0, daze: 0.0, safe: 0.0, last_out: 0.0, next_id: 0, plan: None, raise: None, luck: Luck::new(seed), events: vec![],
         };
         r.queue = wave(course, 1);
         r.events.push(News::Level(1));
         r
+    }
+
+    /// Los de este tramo. El último, que es quien manda, no falta nunca.
+    fn fill(&self) -> Vec<Kind> {
+        let v = wave(self.course, self.level);
+        let keep = ((v.len() as f32 * self.trim).ceil() as usize).clamp(1, v.len());
+        v[v.len() - keep..].to_vec()
     }
 
     /// Dónde se planta para pelear en este tramo.
@@ -320,7 +330,7 @@ impl Run {
         (self.level, self.hearts, self.stamina) = (self.checkpoint, HEARTS, 1.0);
         self.at = ((self.level - 1) as f32 * SPAN).max(0.0);
         self.foes.clear();
-        self.queue = wave(self.course, self.level);
+        self.queue = self.fill();
         (self.stage, self.safe, self.guard, self.flying, self.plan, self.raise) = (Stage::Walk, self.clock + 1.5, None, None, None, None);
         self.events.push(News::Retry { level: self.level, lives: self.lives });
         self.events.push(News::Level(self.level));
@@ -329,7 +339,7 @@ impl Run {
     fn fight(&mut self) {
         let now = self.clock;
         // Salen de a pocos: tantos a la vez como apriete el tramo.
-        let crowd = 1 + (self.level as usize + 1) / 7 + usize::from(self.k > 0.7);
+        let crowd = (1 + (self.level as usize + 1) / 7 + usize::from(self.k > 0.7)).min(self.crowd);
         let alive = self.foes.iter().filter(|f| !f.out()).count();
         if !self.queue.is_empty() && alive < crowd.min(4) && (alive == 0 && now - self.last_out > 0.25 || self.foes.last().is_none_or(|f| now - f.born > mix(1.7, 0.9, self.level as f32 / 10.0) * 1.27)) {
             let kind = self.queue.remove(0);
@@ -356,7 +366,7 @@ impl Run {
             return;
         }
         self.level += 1;
-        self.queue = wave(self.course, self.level);
+        self.queue = self.fill();
         self.stage = Stage::Walk;
         self.events.push(News::Level(self.level));
         if checkpoint(self.level) {
@@ -648,7 +658,7 @@ mod tests {
         assert!(r.score == 1 && r.hurt == 0 && r.events.iter().any(|e| matches!(e, News::Return(_))));
     }
 
-    /// Con mucha maña se acaba el recorrido; con poca, en fácil, se llega a la mitad.
+    /// En fácil lo acaba más de la mitad de las veces quien tiene poca maña; en los demás hace falta más.
     #[test]
     fn it_gets_harder_and_skill_pays() {
         let run = |skill: f32, level: f32| {
@@ -659,7 +669,7 @@ mod tests {
             (mean(|r| r.score as f32), mean(|r| r.level as f32), done, mean(|r| r.clock))
         };
         let (child, normal, good, best) = (run(0.35, 0.0), run(0.62, 0.5), run(0.86, 0.5), run(1.0, 0.0));
-        assert!(child.1 > 4.0 && child.3 > 60.0, "{child:?}");
+        assert!(child.2 >= 12 && child.3 > 60.0, "{child:?}");
         assert!(normal.2 < good.2 && best.2 > 14 && good.2 > 8 && best.3 < 420.0, "{normal:?} {good:?} {best:?}");
     }
 }
