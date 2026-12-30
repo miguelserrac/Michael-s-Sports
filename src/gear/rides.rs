@@ -335,7 +335,7 @@ fn cockpit(x: f32, z: f32) -> f32 {
 fn canoe(look: &Look, m: &mut Model) {
     let fancy = look.skin != Skin::Standard;
     let plain = |p: Vec3| {
-        if p.y < 0.035 { CREAM } else if (0.95..1.03).contains(&p.z.abs()) || (1.08..1.11).contains(&p.z.abs()) { CREAM } else { look.color }
+        if p.y < 0.035 || (0.95..1.03).contains(&p.z.abs()) || (1.08..1.11).contains(&p.z.abs()) { CREAM } else { look.color }
     };
     m.coated(Tex::Plain, look, |p| Vec2::new(p.y / 0.8 + p.x / 1.2, p.z / 0.62), plain, |g| {
         g.surface(64, 110, true, |u, v| {
@@ -406,7 +406,7 @@ fn plane(part: Part, look: &Look, m: &mut Model) {
             let rim: Vec<Vec3> = (0..=44).map(|i| { let a = i as f32 / 44.0 * TAU; let (x, z) = (0.218 * a.cos(), 0.08 + 0.39 * a.sin()); let r = size(z); Vec3::new(x, mid(z) + r.y * (1.0 - (x / r.x).powi(2)).max(0.0).sqrt() - 0.004, z) }).collect();
             m.matt.tex(Tex::Cloth).tube(&rim, 0.024, hex(0x6b4326));
             // Morro con rejilla y cilindros.
-            m.matt.append(Geo::new().tex(Tex::Plain).lathe(Vec3::ZERO, &[(0.0, 0.10), (0.14, 0.10), (0.16, 0.04), (0.285, 0.02), (0.318, -0.03), (0.322, -0.10)], 40, dark), Transform::from_xyz(0.0, 0.62, 1.50).with_rotation(Quat::from_rotation_x(PI / 2.0)));
+            m.matt.append(Geo::new().tex(Tex::Plain).lathe(Vec3::ZERO, &[(0.0, 0.10), (0.14, 0.10), (0.16, 0.04), (0.285, 0.02), (0.317, -0.03), (0.322, -0.10)], 40, dark), Transform::from_xyz(0.0, 0.62, 1.50).with_rotation(Quat::from_rotation_x(PI / 2.0)));
             for i in 0..9 {
                 let a = i as f32 / 9.0 * TAU;
                 let d = Vec3::new(a.cos(), a.sin(), 0.0);

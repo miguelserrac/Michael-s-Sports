@@ -16,8 +16,7 @@ use super::{Data, UiAction, UiPrefs};
 use crate::audio::{Sfx, sfx_with};
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::motion::{Act, Controls, Gesture, Listening, Move, Side, Signal, Source, Trackers};
-use crate::play::decimal;
+use crate::motion::{Act, Controls, Gesture, Listening, Move, Side, Signal, Trackers};
 use crate::state::*;
 
 /// Gestos que se pueden probar sin tocar ningún botón del móvil.
@@ -144,21 +143,37 @@ fn copy(time: Res<Time<Real>>, trackers: Res<Trackers>, controls: Res<Controls>,
     }
 }
 
-/// Lo que se cuenta de la señal, en el orden en que importa. Aquí se añade lo que la red vaya
-/// sabiendo de cada móvil (transporte, retraso, sistema): la tarjeta enseña las que quepan.
-fn facts(s: &Signal, live: bool, source: Source) -> Vec<(&'static str, String)> {
-    let yes = |b: bool| if b { "Sí".to_string() } else { "Aún no".into() };
+/// Lo que se cuenta de la señal, en el orden en que importa. `wide`: cabe una frase por línea.
+fn facts(s: &Signal, live: bool, wide: bool) -> Vec<(&'static str, String)> {
+    let ms = |t: f32| format!("{} ms", (t * 1000.0).round());
+    let centered = if s.centered { "centrado" } else { "sin centrar" };
     vec![
-        ("Datos", if live { format!("{} /s", s.rate.round()) } else { "Ninguno".into() }),
-        ("Modo", match source {
-            _ if live => "Sensores".into(),
-            Source::Touch => "Táctil".into(),
-            _ => "Sin sensores".into(),
+        ("Datos", match live {
+            false => "Ninguno".into(),
+            // Los que llegan y los que toma el móvil: si no casan, se pierden por el camino.
+            true if wide => format!("{} de {} por segundo", s.arrivals.round(), s.rate.round()),
+            true => format!("{} de {} /s", s.arrivals.round(), s.rate.round()),
         }),
-        ("Centrado", yes(s.centered)),
-        ("Giro", format!("{} rad/s", decimal(if live { s.spin.length() } else { 0.0 }, 1))),
-        ("Impulso", format!("{} m/s²", decimal(if live { s.accel.length() } else { 0.0 }, 1))),
+        ("Vía", if wide { s.link.to_string() } else if s.link.stream { "POST + SSE".into() } else { "WebSocket".into() }),
+        ("Retraso", match (live, s.rtt) {
+            (true, Some(r)) if wide => format!("{} (ida y vuelta, {})", ms(s.delay), ms(r)),
+            (true, _) => ms(s.delay),
+            // Sin sensores solo se conoce el eco.
+            (false, Some(r)) => format!("Eco: {}", ms(r)),
+            (false, None) => "Sin medir".into(),
+        }),
+        ("Móvil", s.os.label().into()),
+        ("Postura", if live { format!("{}, {centered}", s.pose.label()) } else { centered.into() }),
     ]
+}
+
+/// Verde si llega casi todo lo que toma el móvil, ámbar si se pierde mucho y rojo si no llega nada.
+fn health(s: &Signal, live: bool) -> Color {
+    match live {
+        false => hex(0xc0303a),
+        true if s.arrivals < 0.7 * s.rate || s.rate < 25.0 => hex(0xa35a00),
+        true => hex(0x0b7a56),
+    }
 }
 
 pub fn draw(p: &mut Ui, d: &mut Data) {
@@ -180,20 +195,21 @@ pub fn draw(p: &mut Ui, d: &mut Data) {
         });
         return;
     }
-    // Hasta cuatro, tarjetas grandes; con más, la mitad de anchas.
-    let wide = here.len() <= 4;
+    // Hasta dos, tarjetas de toda la altura; hasta cuatro, anchas; con más, la mitad de anchas.
+    let (tall, wide) = (here.len() <= 2, here.len() <= 4);
     let (cols, w) = if wide { (2, 582.0) } else { (4, 287.0) };
-    let face = if wide { 196.0 } else { 124.0 };
+    let face = if tall { 240.0 } else if wide { 196.0 } else { 124.0 };
+    let left = if here.len() == 1 { 349.0 } else { 52.0 };
     for (k, &i) in here.iter().enumerate() {
-        let (x, y) = (52.0 + (k % cols) as f32 * if wide { 594.0 } else { 296.3 }, 113.0 + (k / cols) as f32 * 253.0);
+        let (x, y) = (left + (k % cols) as f32 * if wide { 594.0 } else { 296.3 }, 113.0 + (k / cols) as f32 * 253.0);
         let c = PLAYER_COLORS[i];
         let live = d.trackers.live(i);
-        let list = facts(&d.trackers.0[i].signal, live, d.controls.0[i].source);
+        let list = facts(&d.trackers.0[i].signal, live, wide);
         let caught = d.bench.caught[i].clone();
-        window(p, x, y, w, 244.0, |p| {
-            line(p, [14.0, 5.0, if wide { face } else { 190.0 }, 32.0], &d.seats.0[i].spec.name, 23.0, darken(c, 0.3), if wide { JustifyContent::Center } else { JustifyContent::Start });
+        window(p, x, y, w, if tall { 497.0 } else { 244.0 }, |p| {
+            line(p, [14.0, 5.0, if tall { 550.0 } else if wide { face } else { 190.0 }, 32.0], &d.seats.0[i].spec.name, 23.0, darken(c, 0.3), if wide { JustifyContent::Center } else { JustifyContent::Start });
             p.spawn((
-                Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(18.0)), overflow: Overflow::clip(), ..centered(at(12.0, 38.0, face, if wide { face - 4.0 } else { face })) },
+                Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(18.0)), overflow: Overflow::clip(), ..centered(at(12.0, 38.0, if tall { 554.0 } else { face }, if tall { 224.0 } else if wide { face - 4.0 } else { face })) },
                 well(mix(c, Color::WHITE, 0.8)),
             ))
             .with_children(|p| {
@@ -203,24 +219,24 @@ pub fn draw(p: &mut Ui, d: &mut Data) {
                     p.spawn((Node { width: px(face), height: px(face), flex_shrink: 0.0, ..default() }, ImageNode { rect: Some(Rect::from_corners(from, from + CELL)), color: tint, ..ImageNode::new(image) }));
                 }
             });
-            // A la derecha, la señal; las tarjetas estrechas se quedan con lo principal.
-            let (fx, fw, rows) = if wide { (222.0, 336.0, 4) } else { (144.0, 130.0, 3) };
+            // Al lado o debajo, la señal; las tarjetas estrechas se quedan con lo principal.
+            let (fx, fy, fw, rows) = if tall { (16.0, 268.0, 546.0, 5) } else if wide { (222.0, 6.0, 338.0, 5) } else { (142.0, 38.0, 134.0, 4) };
             for (r, (name, value)) in list.into_iter().take(rows).enumerate() {
-                let y = if wide { 10.0 + 33.0 * r as f32 } else { 38.0 + 42.0 * r as f32 };
-                let ink = if r == 0 { if live { hex(0x0b7a56) } else { hex(0xc0303a) } } else { INK };
+                let y = fy + if wide { 28.0 } else { 31.0 } * r as f32;
+                let ink = if r == 0 { health(&d.trackers.0[i].signal, live) } else { INK };
                 if wide {
-                    line(p, [fx, y, 130.0, 32.0], name, 21.0, hex(0x4a5878), JustifyContent::Start);
-                    line(p, [fx + 110.0, y, fw - 110.0, 32.0], &value, 23.0, ink, JustifyContent::End);
+                    line(p, [fx, y, 90.0, 28.0], name, 20.0, hex(0x4a5878), JustifyContent::Start);
+                    line(p, [fx + 86.0, y, fw - 86.0, 28.0], &value, 21.0, ink, JustifyContent::End);
                 } else {
-                    line(p, [fx, y, fw, 40.0], &if r == 2 { format!("Centro: {}", value.to_lowercase()) } else { value }, if r == 0 { 26.0 } else { 20.0 }, ink, JustifyContent::Start);
+                    line(p, [fx, y, fw, 31.0], &value, if r == 0 { 22.0 } else { 20.0 }, ink, JustifyContent::Start);
                 }
             }
             // Y debajo, el último gesto con su fuerza.
-            let (gx, gy, gw) = if wide { (fx, 148.0, fw) } else { (12.0, 168.0, 262.0) };
+            let (gx, gy, gw) = if wide { (fx, fy + 145.0, fw) } else { (12.0, 168.0, 262.0) };
             let (text, power, count) = match &caught {
                 Some(c) => (c.what.clone(), c.power, c.count),
                 None if live => ("Haz el gesto…".into(), 0.0, 0),
-                None => ("No llegan sus sensores".into(), 0.0, 0),
+                None => (if wide { "No llegan sus sensores" } else { "Sin datos" }.into(), 0.0, 0),
             };
             p.spawn((at(gx, gy, gw, 34.0), super::nav::Spring::default(), Beat(count.to_string()))).with_children(|p| {
                 line(p, [0.0, 0.0, gw - 56.0, 34.0], &text, 23.0, if count > 0 { darken(c, 0.35) } else { hex(0x5a6684) }, JustifyContent::Start);
@@ -253,9 +269,11 @@ mod tests {
 
     #[test]
     fn silence_is_never_shown_as_data() {
-        let s = Signal { rate: 60.0, spin: Vec3::X, ..default() };
-        assert_eq!(facts(&s, true, Source::Sensors)[0].1, "60 /s");
-        assert_eq!(facts(&s, false, Source::Touch)[0].1, "Ninguno");
-        assert!(facts(&s, false, Source::Touch)[3].1.starts_with('0'));
+        let s = Signal { rate: 60.0, arrivals: 57.8, delay: 0.034, rtt: Some(0.021), ..default() };
+        let say = |live, wide| facts(&s, live, wide).into_iter().map(|f| f.1).collect::<Vec<_>>();
+        assert_eq!(say(true, false)[0], "58 de 60 /s");
+        assert_eq!(say(true, true)[2], "34 ms (ida y vuelta, 21 ms)");
+        assert_eq!((say(false, true)[0].as_str(), say(false, true)[2].as_str()), ("Ninguno", "Eco: 21 ms"));
+        assert_ne!(health(&s, true), health(&Signal { arrivals: 20.0, ..s }, true));
     }
 }

@@ -209,6 +209,25 @@ fn span(line: &[f32]) -> (f32, f32) {
     (bottom, top.max(bottom + 500.0))
 }
 
+fn caption(g: Rank) -> String {
+    format!("{} {}", rank_name(g), g.from())
+}
+
+/// Dónde va el rótulo de cada raya sin que lo tape la línea ni otro rótulo: encima o debajo, y a
+/// la izquierda, a la derecha o en medio. Los primeros de la lista eligen antes; el que no
+/// encuentra sitio no sale.
+fn captions(path: &[Vec2], steps: &[Rank], y: impl Fn(Rank) -> f32, size: Vec2) -> Vec<(Rank, Rect)> {
+    let clear = |r: Rect| path.windows(2).all(|p| (0..=40).all(|k| !r.inflate(6.0).contains(p[0].lerp(p[1], k as f32 / 40.0))));
+    let mut out: Vec<(Rank, Rect)> = vec![];
+    for &g in steps.iter().filter(|g| g.from() > 0.0) {
+        let (w, h) = (breadth(&caption(g), 20.0) * 1.12 + 6.0, 24.0);
+        let spots = [12.0, size.x - w - 12.0, (size.x - w) / 2.0].into_iter().flat_map(|x| [y(g) - 26.0, y(g) + 2.0].map(|y| Rect::new(x, y, x + w, y + h)));
+        let free = spots.into_iter().find(|r| r.min.y >= 0.0 && r.max.y <= size.y && clear(*r) && out.iter().all(|o| o.1.intersect(*r).is_empty()) && steps.iter().all(|s| *s == g || !(r.min.y + 3.0..r.max.y - 3.0).contains(&y(*s))));
+        out.extend(free.map(|r| (g, r)));
+    }
+    out
+}
+
 /// Evolución de una habilidad, con las rayas de cada rango. Con `live`, el último tramo se dibuja
 /// solo pasados esos segundos, y un número cuenta hasta el valor nuevo.
 pub fn chart(p: &mut Ui, r: [f32; 4], line_: &[f32], color: Color, live: Option<f32>) {
@@ -221,14 +240,9 @@ pub fn chart(p: &mut Ui, r: [f32; 4], line_: &[f32], color: Color, live: Option<
         let now = line_.last().copied().unwrap_or(0.0);
         let mut steps: Vec<Rank> = Rank::ALL.into_iter().filter(|g| (lo..=hi).contains(&g.from())).collect();
         steps.sort_by(|a, b| (a.from() - now).abs().total_cmp(&(b.from() - now).abs()));
-        let mut told: Vec<f32> = vec![];
-        for g in steps {
+        for &g in &steps {
             let yy = spot(0.0, g.from()).y;
             p.spawn((at(8.0, yy - 1.0, w - 20.0, 2.0), BackgroundColor(alpha(rank_color(g), 0.55))));
-            if g.from() > 0.0 && told.iter().all(|t| (t - yy).abs() > 24.0) {
-                told.push(yy);
-                line(p, [12.0, yy - 27.0, 214.0, 25.0], &format!("{} {}", rank_name(g), g.from()), 20.0, darken(rank_color(g), 0.2), START);
-            }
         }
         // La línea empieza en cero: antes de la primera partida no se sabía nada.
         let shown = &line_[line_.len().saturating_sub(24)..];
@@ -241,6 +255,10 @@ pub fn chart(p: &mut Ui, r: [f32; 4], line_: &[f32], color: Color, live: Option<
         }
         let n = pts.len() - 1;
         let at_ = |k: usize| spot(k as f32 / n as f32, pts[k]);
+        let path: Vec<Vec2> = (0..=n).map(at_).collect();
+        for (g, r) in captions(&path, &steps, |g| spot(0.0, g.from()).y, vec2(w - 4.0, h - 4.0)) {
+            line(p, [r.min.x, r.min.y, r.width(), r.height()], &caption(g), 20.0, darken(rank_color(g), 0.2), START);
+        }
         for k in 0..n {
             let (a, b) = (at_(k), at_(k + 1));
             let (node, turn) = stretch(a, b, 6.0);
@@ -424,6 +442,21 @@ pub fn records(p: &mut Ui, d: &mut Data) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ningún rótulo queda bajo la línea ni encima de otro.
+    #[test]
+    fn captions_keep_clear_of_the_line() {
+        let y = |g: Rank| 170.0 - g.from() * 0.07;
+        for start in [0.0, 400.0, 900.0, 1450.0] {
+            let path: Vec<Vec2> = (0..12).map(|k| vec2(18.0 + 42.0 * k as f32, 170.0 - (start + 45.0 * k as f32) * 0.07)).collect();
+            let list = captions(&path, &Rank::ALL, y, vec2(506.0, 186.0));
+            assert!(list.len() >= 2, "{start}: {list:?}");
+            for (k, (_, r)) in list.iter().enumerate() {
+                assert!(path.iter().all(|p| !r.contains(*p)));
+                assert!(list.iter().skip(k + 1).all(|o| o.1.intersect(*r).is_empty()));
+            }
+        }
+    }
 
     /// La gráfica siempre enseña un escalón al que llegar.
     #[test]
