@@ -132,7 +132,7 @@ impl Run {
             if rules[i].bot && !ended {
                 let skill = rules[i].skill;
                 if let Some(s) = r.pilot.stroke(&self.course, &r.boat, done, skill, STEP, &mut self.rand) {
-                    let s = r.boat.stroke(s, 0.55 + 0.4 * skill, (0.51 + 0.46 * skill) * leash);
+                    let s = r.boat.stroke(s, 0.55 + 0.4 * skill, (0.45 + 0.51 * skill) * if self.course.race { 0.93 } else { 1.0 } * leash);
                     r.strokes += 1;
                     r.perfect += s.perfect as u32;
                     out.push((i, Event::Stroke(s)));

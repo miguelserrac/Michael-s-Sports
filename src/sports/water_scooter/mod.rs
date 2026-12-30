@@ -53,9 +53,9 @@ pub static SPORT: SportDef = SportDef {
                 },
             ],
             mark: Mark { name: "Tiempo", unit: "s", digits: 1, lower: true },
-            solo: [105.0, 85.0, 68.0],
+            solo: [84.0, 71.0, 61.0],
             badges: [
-                Badge { title: "A toda mecha", text: "Baja de 75 segundos.", test: Test::Mark(75.0) },
+                Badge { title: "A toda mecha", text: "Baja de 62 segundos.", test: Test::Mark(62.0) },
                 Badge { title: "Ni una boya", text: "Termina sin saltarte ninguna boya.", test: Test::Stat("clean", 1.0) },
                 Badge { title: "Olas amigas", text: "Da diez saltos en una carrera.", test: Test::Stat("jumps", 10.0) },
                 Badge { title: "Mar de fondo", text: "Recorre 20 kilómetros en total.", test: Test::Total("metres", 20000.0) },

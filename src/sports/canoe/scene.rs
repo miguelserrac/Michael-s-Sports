@@ -83,17 +83,16 @@ fn rock(k: usize) -> Geo {
         let moss = ((n.y - 0.72) / 0.2).clamp(0.0, 1.0) * ((p.y - 0.45) / 0.2).clamp(0.0, 1.0);
         mix(mix(hex(0xa39a90), hex(0x7fae5a), moss * 0.8), hex(0x5c5a5c), wet * 0.8)
     });
-    // Espuma: más por donde le da la corriente (−Z) y una cola río abajo.
-    for j in 0..26 {
-        let a = j as f32 / 26.0 * PI * 2.0;
-        let front = 0.5 - 0.5 * a.cos();
-        let r = 1.05 + 0.10 * dice(j + k * 31);
-        g.tex(Tex::Snow).ellipsoid(Vec3::new(a.sin() * r, 0.02, a.cos() * r * 1.05), Vec3::new(0.16, 0.05 + 0.08 * front, 0.16) * (0.7 + 0.7 * dice(j + 7)), Color::WHITE);
-    }
-    for j in 0..12 {
-        let t = j as f32 / 12.0;
-        g.ellipsoid(Vec3::new((dice(j + 60 + k) - 0.5) * (1.0 - 0.5 * t), 0.0, 1.2 + 2.1 * t), Vec3::new(0.15, 0.03, 0.26) * (1.1 - 0.7 * t), Color::WHITE);
-    }
+    // Falda de espuma con el borde roto: alta por donde le da la corriente (−Z) y en cola río abajo.
+    g.tex(Tex::Snow).surface(72, 8, false, |u, v| {
+        let (a, v) = (u * PI * 2.0, 1.0 - v);
+        let (x, z) = (a.sin(), a.cos());
+        let front = (0.5 - 0.5 * z).powi(2);
+        let ragged = 0.10 * (a * 5.0 + k as f32).sin() + 0.07 * (a * 11.0 + 2.0 * k as f32).sin() + 0.04 * (a * 19.0).sin();
+        let tail = 1.9 * z.max(0.0).powi(10) + 0.7 * (0.5 + 0.5 * z).powi(4) * (0.5 + 0.5 * (a * 7.0).sin());
+        let r = 0.80 + (0.42 + ragged + tail) * v;
+        Vec3::new(x * r * (1.0 - 0.15 * v), -0.05 + (0.10 + 0.16 * front) * (v * PI).sin().max(0.0) + 0.045 * (1.0 - v), z * r * 1.05)
+    }, |_, _| Color::WHITE);
     g
 }
 
@@ -151,8 +150,8 @@ fn fans(kit: &mut Kit, kids: &mut Vec<Entity>, ground: &Ground, s: &Spot, n: usi
             let out = s.half + 2.6 + 1.5 * (k % 2) as f32 + 0.5 * dice(seed + k);
             let p = s.beside(side * out) + s.dir * ((k as f32 - n as f32 / 2.0) * 1.05);
             let y = ground.height(p.x, p.z);
-            // Solo donde hay orilla: ni en el agua ni en un cortado.
-            if y > s.pos.y + 0.05 && y < s.pos.y + 3.2 {
+            // Solo donde hay orilla llana: ni en el agua ni en un cortado.
+            if y > s.pos.y + 0.05 && y < s.pos.y + 3.2 && ground.normal(p.x, p.z).y > 0.86 {
                 spots.push(Transform::from_xyz(p.x, y, p.z).with_rotation(facing(-s.right() * side)));
             }
         }
@@ -223,16 +222,22 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     for (x, z, r, k) in [(2.9, -2.6, 0.85, 0), (-3.6, -1.2, 0.60, 1), (5.4, -7.0, 1.25, 2)] {
         kids.push(kit.toy(rock(k), put(x, 0.0, z, 0.6, r)));
     }
-    for (n, (x, z)) in [(1.9f32, 1.5f32), (2.5, 1.9), (2.95, 1.55), (3.35, 1.95)].into_iter().enumerate() {
-        kids.push(kit.toy(duck(n == 0), put(x, 0.0, z, -1.2, 0.85)));
+    for (n, (x, z)) in [(1.55f32, 0.75f32), (2.0, 0.95), (2.3, 0.65), (2.62, 0.90)].into_iter().enumerate() {
+        kids.push(kit.toy(duck(n == 0), put(x, 0.0, z, -1.2, 0.62)));
     }
     let mut g = Geo::new();
-    for k in 0..80 {
-        // Salpicadura de la pala y bigote de proa.
+    for k in 0..200 {
+        // Salpicadura de la pala y bigotes de proa.
         let t = dice(k);
-        let (o, d) = if k % 2 == 0 { (at * Vec3::new(0.62, 0.0, 0.40), Vec3::new(0.5, 0.9, 0.2)) } else { (at * Vec3::new(0.0, 0.0, 1.75), Vec3::new((dice(k + 5) - 0.5) * 1.8, 0.35, 0.1)) };
-        let p = (o + d * t + Vec3::new(dice(k + 81) - 0.5, 0.5 * (dice(k + 162) - 0.4), dice(k + 243) - 0.5) * 0.6 * t).max(Vec3::new(-99.0, 0.02, -99.0));
-        g.tex(Tex::Plain).ball(p, 0.022 + 0.05 * dice(k + 324) * (1.0 - 0.6 * t), if k % 3 == 0 { hex(0xbdeef6) } else { Color::WHITE });
+        let (o, d) = match k % 4 {
+            0 | 1 => (Vec3::new(0.62, 0.0, 0.42), Vec3::new(0.7, 1.0, -0.3)),
+            2 => (Vec3::new(0.10, 0.0, 1.5), Vec3::new(1.0, 0.45, -0.2)),
+            _ => (Vec3::new(-0.10, 0.0, 1.5), Vec3::new(-1.0, 0.45, -0.2)),
+        };
+        let p = at * (o + d * t * 0.9) - Vec3::Y * 0.5 * t * t + (Vec3::new(dice(k + 291), dice(k + 582), dice(k + 873)) - 0.5) * 0.55 * t;
+        if p.y > 0.02 {
+            g.tex(Tex::Plain).ball(p, 0.012 + 0.032 * dice(k + 324) * (1.0 - 0.6 * t), if k % 5 == 0 { hex(0xbdeef6) } else { Color::WHITE });
+        }
     }
     hills(&mut g, Tex::Grass, -0.3, -24.0, hex(0x63b86a));
     hills(&mut g, Tex::Grass, 1.5, -40.0, hex(0x86c98a));
@@ -240,5 +245,5 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     for (k, (x, y)) in [(-9.0f32, 8.6f32), (4.0, 10.4), (14.0, 8.0)].into_iter().enumerate() {
         kids.push(kit.toy(props::cloud(k), put(x, y, -36.0, 0.0, 1.8)));
     }
-    (Vec3::new(0.9, 1.55, 5.4), Vec3::new(0.1, 0.82, 0.0), 0.66, hex(0x86d6f2))
+    (Vec3::new(0.75, 1.30, 4.1), Vec3::new(0.10, 0.78, 0.0), 0.66, hex(0x86d6f2))
 }
