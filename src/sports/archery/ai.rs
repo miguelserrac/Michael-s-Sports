@@ -51,7 +51,7 @@ pub fn plan(s: &Stage, wind: Vec3, clock: f32, skill: f32, gone: &dyn Fn(usize, 
     // Calcula el viento a ojo: quien empieza se queda corto.
     let guess = wind * (1.0 - 0.45 * clumsy + noise(0.05 + 0.4 * clumsy));
     let (f, t) = s.perfect(mark, release, guess);
-    let sd = spread(skill) * s.half * 0.27;
+    let sd = spread(skill) * s.reach();
     let to = f.at(t) + Vec3::new(noise(sd), noise(sd), 0.0);
     Plan { mark, release, v: Flight::through(f.from, to, guess, FAST).0.v }
 }

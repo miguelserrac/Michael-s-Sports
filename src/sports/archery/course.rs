@@ -68,7 +68,7 @@ pub struct Stage {
     /// Distancia para la que está calibrada la mira, y altura a la que mira la cámara.
     pub far: f32,
     pub high: f32,
-    /// Medio alto de lo que se ve a esa distancia, en metros.
+    /// Metros que se ven a esa distancia por encima y por debajo del centro.
     pub half: f32,
     /// Viento de menos a más, en m/s.
     pub wind: (f32, f32),
@@ -105,19 +105,19 @@ pub static COURSES: [[Stage; STAGES]; 3] = [
     [
         Stage {
             name: "El patio", hint: "Tensa del todo y busca el centro.",
-            at: Vec2::new(0.0, 0.0), turn: 0.0, far: 15.0, high: 1.9, half: 3.3, wind: (0.0, 1.2),
+            at: Vec2::new(0.0, 0.0), turn: 0.0, far: 15.0, high: 1.9, half: 5.0, wind: (0.0, 1.2),
             marks: &[board(1.0, 0.0, 1.75, -15.0, Path::Still)],
             solids: &[],
         },
         Stage {
             name: "El estanque", hint: "La balsa va y viene: espérala.",
-            at: Vec2::new(-9.0, -19.0), turn: 35.0, far: 18.0, high: 1.8, half: 3.5, wind: (0.8, 2.4),
+            at: Vec2::new(-9.0, -19.0), turn: 35.0, far: 18.0, high: 1.8, half: 5.2, wind: (0.8, 2.4),
             marks: &[board(1.0, 0.0, 1.55, -18.0, Path::Float(1.7, 9.0)), secret(4.6, 3.72, -20.0)],
             solids: &[post(4.6, -20.0, 0.45, 3.5)],
         },
         Stage {
             name: "El prado", hint: "Los globos pequeños valen más.",
-            at: Vec2::new(2.0, -52.0), turn: -82.0, far: 16.0, high: 3.3, half: 4.3, wind: (0.8, 2.6),
+            at: Vec2::new(2.0, -52.0), turn: -82.0, far: 16.0, high: 3.3, half: 5.5, wind: (0.8, 2.6),
             marks: &[
                 balloon(0.42, 10, -3.6, -17.0, 0.95, 0.05), balloon(0.85, 6, -2.2, -15.0, 0.8, 0.55), balloon(0.6, 8, -0.9, -16.5, 0.9, 0.3),
                 balloon(0.42, 10, 0.4, -15.5, 1.0, 0.72), balloon(0.85, 6, 1.6, -17.0, 0.8, 0.1), balloon(0.6, 8, 2.7, -15.5, 0.9, 0.85),
@@ -127,7 +127,7 @@ pub static COURSES: [[Stage; STAGES]; 3] = [
         },
         Stage {
             name: "El arco del volcán", hint: "Cuélala cuando pase por el medio.",
-            at: Vec2::new(0.0, -64.0), turn: 0.0, far: 19.0, high: 3.0, half: 4.2, wind: (0.5, 2.0),
+            at: Vec2::new(0.0, -64.0), turn: 0.0, far: 19.0, high: 3.0, half: 5.7, wind: (0.5, 2.0),
             marks: &[board(1.05, 0.0, 2.7, -19.0, Path::Swing(4.4, 0.42, 4.6))],
             solids: &[post(-4.6, -20.0, 0.6, 6.6), post(4.6, -20.0, 0.6, 6.6)],
         },
@@ -135,13 +135,13 @@ pub static COURSES: [[Stage; STAGES]; 3] = [
     [
         Stage {
             name: "La columnata", hint: "Se esconde tras las columnas.",
-            at: Vec2::new(0.0, 0.0), turn: 0.0, far: 22.0, high: 1.9, half: 4.0, wind: (0.5, 2.5),
+            at: Vec2::new(0.0, 0.0), turn: 0.0, far: 22.0, high: 1.9, half: 5.6, wind: (0.5, 2.5),
             marks: &[board(1.05, 0.0, 1.75, -22.0, Path::Slide(4.6, 9.0))],
             solids: &[post(-4.6, -19.0, 0.42, 4.6), post(-1.55, -19.0, 0.42, 4.6), post(1.55, -19.0, 0.42, 4.6), post(4.6, -19.0, 0.42, 4.6)],
         },
         Stage {
             name: "La noria", hint: "Apunta por delante de la diana.",
-            at: Vec2::new(9.0, -18.0), turn: -27.0, far: 21.0, high: 3.7, half: 4.7, wind: (1.0, 3.0),
+            at: Vec2::new(9.0, -18.0), turn: -27.0, far: 21.0, high: 3.7, half: 6.0, wind: (1.0, 3.0),
             marks: &[
                 board(0.9, 0.0, 3.7, -21.0, Path::Wheel(2.6, 13.0, 0.0)), board(0.9, 0.0, 3.7, -21.0, Path::Wheel(2.6, 13.0, 0.25)),
                 board(0.9, 0.0, 3.7, -21.0, Path::Wheel(2.6, 13.0, 0.5)), board(0.9, 0.0, 3.7, -21.0, Path::Wheel(2.6, 13.0, 0.75)),
@@ -150,7 +150,7 @@ pub static COURSES: [[Stage; STAGES]; 3] = [
         },
         Stage {
             name: "La pérgola", hint: "Fruta de madera: la pequeña vale más.",
-            at: Vec2::new(-8.0, -50.0), turn: 77.0, far: 18.0, high: 2.6, half: 3.3, wind: (1.0, 3.0),
+            at: Vec2::new(-8.0, -50.0), turn: 77.0, far: 18.0, high: 2.6, half: 5.0, wind: (1.0, 3.0),
             marks: &[
                 fruit(0.30, 10, -2.9, 2.9, -18.0, 1.1, 2.7), fruit(0.58, 6, -1.75, 2.35, -18.0, 1.65, 3.3), fruit(0.44, 8, -0.6, 3.0, -18.0, 1.0, 2.9),
                 fruit(0.30, 10, 0.45, 2.2, -18.0, 1.8, 3.1), fruit(0.58, 6, 1.65, 2.8, -18.0, 1.2, 3.4), fruit(0.30, 10, 2.8, 2.5, -18.0, 1.5, 2.6),
@@ -160,7 +160,7 @@ pub static COURSES: [[Stage; STAGES]; 3] = [
         },
         Stage {
             name: "El templo", hint: "Dispara cuando te miren.",
-            at: Vec2::new(0.0, -59.0), turn: 0.0, far: 24.0, high: 2.6, half: 4.4, wind: (1.0, 3.2),
+            at: Vec2::new(0.0, -59.0), turn: 0.0, far: 24.0, high: 2.6, half: 5.8, wind: (1.0, 3.2),
             marks: &[
                 board(0.95, -2.9, 1.9, -23.0, Path::Flip(5.2, 0.0)), board(0.95, 0.0, 3.3, -24.0, Path::Flip(5.2, 0.33)),
                 board(0.95, 2.9, 1.9, -23.0, Path::Flip(5.2, 0.66)),
@@ -171,13 +171,13 @@ pub static COURSES: [[Stage; STAGES]; 3] = [
     [
         Stage {
             name: "La otra orilla", hint: "Está lejos y sopla fuerte: compensa.",
-            at: Vec2::new(0.0, 0.0), turn: 0.0, far: 45.0, high: 2.4, half: 5.0, wind: (3.0, 6.0),
+            at: Vec2::new(0.0, 0.0), turn: 0.0, far: 45.0, high: 2.4, half: 7.5, wind: (3.0, 6.0),
             marks: &[board(1.5, 0.0, 2.3, -45.0, Path::Still), secret(6.6, 3.72, -44.0)],
             solids: &[post(6.6, -44.0, 0.45, 3.5)],
         },
         Stage {
             name: "La muralla", hint: "Se asoman un momento.",
-            at: Vec2::new(-5.0, -42.0), turn: 4.0, far: 34.0, high: 2.6, half: 4.8, wind: (2.5, 5.5),
+            at: Vec2::new(-5.0, -42.0), turn: 4.0, far: 34.0, high: 2.6, half: 6.6, wind: (2.5, 5.5),
             marks: &[
                 board(1.15, -3.6, 3.3, -34.0, Path::Pop(2.6, 6.6, 0.0)), board(1.15, 0.0, 3.3, -34.0, Path::Pop(2.6, 6.6, 0.33)),
                 board(1.15, 3.6, 3.3, -34.0, Path::Pop(2.6, 6.6, 0.66)),
@@ -186,13 +186,13 @@ pub static COURSES: [[Stage; STAGES]; 3] = [
         },
         Stage {
             name: "La rendija", hint: "Cabe justa entre las columnas.",
-            at: Vec2::new(12.0, -20.0), turn: -34.0, far: 36.0, high: 2.2, half: 4.6, wind: (2.5, 5.0),
+            at: Vec2::new(12.0, -20.0), turn: -34.0, far: 36.0, high: 2.2, half: 6.6, wind: (2.5, 5.0),
             marks: &[board(1.3, 0.0, 2.1, -36.0, Path::Slide(1.3, 7.0))],
             solids: &[post(-1.75, -29.0, 0.5, 5.4), post(1.75, -29.0, 0.5, 5.4)],
         },
         Stage {
             name: "El gong", hint: "La última: haz que suene.",
-            at: Vec2::new(0.0, -43.0), turn: 0.0, far: 40.0, high: 3.0, half: 5.2, wind: (3.0, 6.5),
+            at: Vec2::new(0.0, -43.0), turn: 0.0, far: 40.0, high: 3.0, half: 7.2, wind: (3.0, 6.5),
             marks: &[Mark { kind: Kind::Gong(1.45), at: Vec3::new(0.0, 2.7, -40.0), path: Path::Swing(4.4, 0.36, 5.2) }],
             solids: &[post(-4.6, -41.0, 0.6, 6.6), post(4.6, -41.0, 0.6, 6.6)],
         },
@@ -297,7 +297,60 @@ impl Mark {
     }
 }
 
+/// Ancho de la pantalla respecto a su alto.
+const WIDE: f32 = 16.0 / 9.0;
+
+/// Desde dónde se mira: ojo, centro y tangente de medio ángulo, en los ejes del puesto.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub eye: Vec3,
+    pub look: Vec3,
+    pub tan: f32,
+}
+
+impl View {
+    fn axes(&self) -> (Vec3, Vec3, Vec3) {
+        let f = (self.look - self.eye).normalize();
+        let r = f.cross(Vec3::Y).normalize();
+        (f, r, r.cross(f))
+    }
+
+    /// Dónde sale un punto en la pantalla, de −1 a 1.
+    pub fn aim(&self, p: Vec3) -> Vec2 {
+        let ((f, r, u), d) = (self.axes(), p - self.eye);
+        Vec2::new(d.dot(r) / WIDE, d.dot(u)) / d.dot(f).max(0.1) / self.tan
+    }
+
+    /// Lo mismo con el aumento `zoom`, sin que `p` se mueva de su sitio en la pantalla.
+    pub fn closer(&self, p: Vec3, zoom: f32) -> Self {
+        Self { look: self.look + (p - self.look) * (1.0 - 1.0 / zoom), tan: self.tan / zoom, ..*self }
+    }
+
+    pub fn fov(&self) -> f32 {
+        2.0 * self.tan.atan()
+    }
+}
+
 impl Stage {
+    /// Por encima del hombro derecho de quien tira, que siempre ocupa lo mismo en pantalla.
+    pub fn view(&self) -> View {
+        let tan = (self.half - 1.05) / self.far;
+        View { eye: Vec3::new(0.95, 2.05, 1.05 / tan), look: Vec3::new(0.0, self.high, -self.far), tan }
+    }
+
+    /// Punto al que apunta la mira cuando está en `aim`, de −1 a 1 en cada eje.
+    pub fn point(&self, aim: Vec2) -> Vec3 {
+        let v = self.view();
+        let (f, r, u) = v.axes();
+        let d = f + (r * aim.x * WIDE + u * aim.y) * v.tan;
+        v.eye + d * ((-self.far - v.eye.z) / d.z)
+    }
+
+    /// Radio de una diana normal a esta distancia: con él se mide la puntería de la CPU.
+    pub fn reach(&self) -> f32 {
+        0.6 + 0.02 * self.far
+    }
+
     /// Del puesto a la sede.
     pub fn frame(&self) -> Transform {
         Transform::from_xyz(self.at.x, 0.0, self.at.y).with_rotation(Quat::from_rotation_y(-self.turn.to_radians()))
@@ -421,10 +474,8 @@ mod tests {
         for s in stages() {
             for m in s.marks {
                 for t in (0..200).map(|k| k as f32 * 0.1).filter(|t| m.open(*t)) {
-                    let p = m.pose(t).translation;
-                    let (x, y) = (p.x / (s.half * 1.78), (p.y - s.high) / s.half);
-                    let k = s.far / -p.z;
-                    assert!((x * k).abs() < 0.94 && (-0.8..1.0).contains(&(y * k)), "{}: {x} {y}", s.name);
+                    let p = s.view().aim(m.pose(t).translation);
+                    assert!(p.x.abs() < 0.72 && (-0.7..0.8).contains(&p.y), "{}: {p}", s.name);
                 }
             }
         }
@@ -433,6 +484,12 @@ mod tests {
     #[test]
     fn the_sight_goes_both_ways() {
         for s in stages() {
+            for a in [Vec2::ZERO, Vec2::new(0.6, -0.4), Vec2::new(-1.0, 1.0)] {
+                let p = s.point(a);
+                assert!((p.z + s.far).abs() < 1e-3 && s.view().aim(p).distance(a) < 1e-3);
+                // Al acercarse, la mira no se mueve de su sitio.
+                assert!(s.view().closer(p, 1.25).aim(p).distance(a) < 0.03 + 0.05 * a.length(), "{}", s.name);
+            }
             let p = Vec3::new(1.2, 2.4, -s.far);
             assert!(s.sighted(s.sight(p)).distance(p) < 0.03, "{}", s.name);
         }
