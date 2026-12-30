@@ -447,7 +447,7 @@ pub fn wear(kit: &mut Kit, avatar: Entity, piece: Piece, look: Look) -> Entity {
 pub fn suit_up(kit: &mut Kit, avatar: Entity, sport: Sport, look: Look) {
     use Piece::*;
     let pieces: &[Piece] = match sport {
-        Sport::Boxing => &[BoxingGlove, Headguard],
+        Sport::Boxing => &[BoxingGlove],
         Sport::Archery => &[Quiver],
         Sport::Canoe => &[LifeVest, WaterHelmet],
         Sport::Wakeboard | Sport::WaterScooter => &[LifeVest],
