@@ -403,12 +403,13 @@ mod tests {
             m.drill = Some(Drill::Spares);
             settle(&m, &table(0), &Lobby::default(), &mut p, &mut r)[0].clone()
         };
-        assert_eq!(go(5.0).drill, Some((Drill::Spares, 2, true)));
-        let worse = go(3.0);
+        let [bronze, silver, ..] = Drill::Spares.info().medals;
+        assert_eq!(go(silver).drill, Some((Drill::Spares, 2, true)));
+        let worse = go(bronze);
         assert_eq!((worse.drill, worse.personal), (Some((Drill::Spares, 1, false)), false));
-        assert!(go(6.0).personal);
+        assert!(go(silver + 1.0).personal);
         let me = p.of("ana").unwrap();
-        assert_eq!((me.medals[Drill::Spares.info().slug], me.bests[Drill::Spares.info().slug].0, me.played), (2, 6.0, 0));
+        assert_eq!((me.medals[Drill::Spares.info().slug], me.bests[Drill::Spares.info().slug].0, me.played), (2, silver + 1.0, 0));
         assert!(me.skill.is_empty() && r.marks.is_empty());
     }
 

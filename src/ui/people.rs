@@ -146,7 +146,7 @@ fn trials(p: &mut Ui, seat: usize, d: &mut Data) {
         line(p, [190.0, 16.0, 560.0, 42.0], if fresh { "Tres retos cortos y un número del 0 al 100" } else { "El de hoy ya está hecho" }, 26.0, INK, START);
         let text = if fresh { "Cuenta el primero de cada día." } else { "Puedes repetirlo para practicar: no se guarda." };
         p.spawn(at(190.0, 62.0, 560.0, 64.0)).with_children(|p| paragraph(p, text, 22.0, DIM, 556.0));
-        line(p, [190.0, 128.0, 560.0, 32.0], "Es un juego: solo compara tus marcas de unos días y otros.", 20.0, DIM, START);
+        line(p, [190.0, 128.0, 560.0, 32.0], "Es solo un juego: compara tus marcas de cada día.", 20.0, DIM, START);
         if let Some(f) = radar {
             line(p, [752.0, 26.0, 130.0, 28.0], "Tu último", 20.0, DIM, MIDDLE);
             line(p, [752.0, 54.0, 130.0, 74.0], &f.index().round().to_string(), 58.0, darken(LAGOON, 0.25), MIDDLE);
