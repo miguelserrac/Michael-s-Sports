@@ -183,7 +183,7 @@ impl Round {
         let r = Vec2::new(-d.y, d.x);
         let (q, eyes) = if self.craft.putts(self.tool) {
             let away = 3.3 + 0.25 * (k % 3) as f32;
-            let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let side = if k.is_multiple_of(2) { 1.0 } else { -1.0 };
             let a = side * (0.62 + 0.38 * (k / 2) as f32);
             (self.field.cup.xz() + turn(d, a) * away, p)
         } else {
@@ -1223,7 +1223,7 @@ fn board(court: &mut Court, r: &Round) {
     let meters = if meters > 10.0 { meters.round() } else { (meters * 10.0).round() / 10.0 };
     court.hud.pin("hoyo", 0, None, Corner::TopLeft, Piece::Hole { hole: r.holes[r.now] + 1, par: r.par(), stroke: stroke.max(1), meters, word: if r.craft.leaves_hand() { "Tiro" } else { "Golpe" } });
     let d = r.dir();
-    let (ahead, right) = (r.wind.xz().dot(d), r.wind.xz().perp_dot(d) * -1.0);
+    let (ahead, right) = (r.wind.xz().dot(d), -r.wind.xz().perp_dot(d));
     let speed = (r.wind.length() * 10.0).round() / 10.0;
     if putt {
         court.hud.drop("viento");

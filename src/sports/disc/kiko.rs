@@ -757,7 +757,7 @@ fn run(kit: &mut Kit, r: &mut Round, hound: &mut Hound, dt: f32) {
 /// Nombres a la vista: el de quien tira, y los de todos al presentar y al final.
 pub fn names(r: Option<Res<Round>>, mut labels: Query<&mut WorldLabel>) {
     if let Some(r) = r {
-        name_only(&mut labels, &r.avatars, Some(r.who).filter(|_| !matches!(r.step, Step::Arrive | Step::Finale)));
+        name_only(&mut labels, &r.avatars, (!matches!(r.step, Step::Arrive | Step::Finale)).then_some(r.who));
     }
 }
 

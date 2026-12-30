@@ -201,7 +201,7 @@ mod tests {
                     let r = r.min(13.0);
                     let clear = (0..18).filter(|k| *k != f.k).map(|k| axis(p, k)).fold(f32::MAX, f32::min) - r - links::MOWN;
                     let road = { let c = island::road(); let s = c.nearest(Vec3::new(p.x, 0.0, p.y)).0; c.at(s).pos.xz().distance(p) } - r;
-                    let ys: Vec<f32> = (0..16).map(|i| f.height(p + Vec2::from_angle(i as f32 * 0.3927) * (r + 1.0))).collect();
+                    let ys: Vec<f32> = (0..16).map(|i| f.height(p + Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_8) * (r + 1.0))).collect();
                     let drop = ys.iter().copied().fold(f32::MIN, f32::max) - ys.iter().copied().fold(f32::MAX, f32::min);
                     if clear > 1.5 && road > 12.0 && drop < 1.6 && r > 7.0 {
                         spots.push((along, side, r, drop, clear));

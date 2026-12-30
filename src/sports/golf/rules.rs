@@ -141,7 +141,7 @@ mod tests {
         for d in 0..40 {
             for (o, n) in LENGTHS.iter().enumerate() {
                 let r = course(o, d);
-                assert!(r.len() == *n && r.end <= 18 && r.start % n == 0);
+                assert!(r.len() == *n && r.end <= 18 && r.start.is_multiple_of(*n));
             }
         }
     }
