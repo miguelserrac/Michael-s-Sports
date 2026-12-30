@@ -6,7 +6,6 @@ use std::f32::consts::{PI, TAU};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use crate::avatar::spec::SKINS;
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::play::movers::{Cross, Sway};
@@ -235,42 +234,6 @@ pub fn curtain(w: f32, h: f32, c: Color) -> Geo {
         |u, v| Vec3::new((u - 0.5) * w, v * h, 0.16 * (u * folds * TAU).sin() * (1.15 - 0.4 * v)),
         |p, n| mix(darken(c, 0.45), c, (0.55 + 0.45 * n.z.abs() + 0.12 * (p.y / h - 0.5)).clamp(0.0, 1.0)),
     );
-    g
-}
-
-/// Un espectador de pocos polígonos, sentado o de pie, que saluda.
-fn fan(g: &mut Geo, at: Vec3, k: usize) {
-    let c = PLAYER_COLORS[(dice(k) * 8.0) as usize % 8];
-    let skin = hex(SKINS[(dice(k + 77) * SKINS.len() as f32) as usize % SKINS.len()]);
-    g.tex(Tex::Cloth).ellipsoid_res(at + Vec3::Y * 0.38, Vec3::new(0.24, 0.42, 0.18), c, 10, 7);
-    g.tex(Tex::Skin).ellipsoid_res(at + Vec3::Y * 0.98, Vec3::new(0.18, 0.21, 0.18), skin, 10, 8);
-    let hair = [hex(0x3a2a22), hex(0x7a4a2a), hex(0xe0b050), hex(0xb04a2a)][k % 4];
-    g.tex(Tex::Hair).ellipsoid_res(at + Vec3::new(0.0, 1.06, -0.04), Vec3::new(0.2, 0.19, 0.19), hair, 10, 6);
-    for s in [-1.0f32, 1.0] {
-        g.tex(Tex::Plain).ellipsoid_res(at + Vec3::new(s * 0.068, 1.0, 0.165), Vec3::new(0.026, 0.038, 0.02), COAL, 6, 4);
-    }
-    g.ellipsoid_res(at + Vec3::new(0.0, 0.9, 0.158), Vec3::new(0.055, 0.03, 0.02), hex(0x8a2f3a), 6, 4);
-    if dice(k + 5) > 0.5 {
-        for s in [-1.0f32, 1.0] {
-            g.tex(Tex::Skin).capsule(at + Vec3::new(s * 0.22, 0.62, 0.0), at + Vec3::new(s * 0.38, 1.18 + 0.15 * dice(k + 8), 0.05), 0.055, 0.05, skin);
-        }
-    }
-}
-
-/// Grada con público, de cara a +Z. Cada fila sube y se aleja.
-pub fn stand(w: f32, rows: usize, seed: usize) -> Geo {
-    let mut g = Geo::new();
-    for r in 0..rows {
-        let (y, z) = (r as f32 * 0.62, -(r as f32) * 0.95);
-        g.tex(Tex::Concrete).block(Vec3::new(0.0, y / 2.0 + 0.2, z), Vec3::new(w / 2.0, y / 2.0 + 0.25, 0.48), if r % 2 == 0 { hex(0xf1e4d2) } else { hex(0xe2d2be) });
-        let n = (w / 0.72) as usize;
-        for k in 0..n {
-            let id = seed + r * 61 + k;
-            if dice(id + 300) < 0.86 {
-                fan(&mut g, Vec3::new((k as f32 + 0.5) / n as f32 * w - w / 2.0 + 0.1 * (dice(id) - 0.5), y + 0.4, z), id);
-            }
-        }
-    }
     g
 }
 
@@ -731,16 +694,6 @@ pub fn mirror_ball() -> Geo {
     g
 }
 
-/// Primera fila de público, de espaldas a la cámara: solo asoman cabezas y brazos.
-pub fn front_row(g: &mut Geo, half: f32, y: f32, z: f32) {
-    let n = (half * 2.0 / 0.95) as usize;
-    for k in (0..n).filter(|k| dice(k + 610) < 0.85) {
-        let mut f = Geo::new();
-        fan(&mut f, Vec3::ZERO, k * 3 + 400);
-        g.append(&f, put((k as f32 + 0.5) * 0.95 - half, y + 0.2 * dice(k + 90), z + 0.4 * dice(k), PI, 1.15));
-    }
-}
-
 /// Sol (o luna) enorme en el horizonte, con su halo.
 pub fn great_sun(kit: &mut Kit, at: Vec3, r: f32, c: Color) -> Vec<Entity> {
     let light = light_material(kit);
@@ -844,7 +797,7 @@ mod tests {
         hills(&mut g, Tex::Grass, 0.0, -20.0, Color::WHITE);
         let c = OAK;
         for p in [lamp_post(), crate_box(1.0, Some(c)), hay(), cactus(1.0), house(3.0, 4.0, c, 1), bench(), column(4.0, 0.4, c), curtain(3.0, 3.0, c),
-            stand(4.0, 2, 1), spotlight(c), beam(c, 4.0, 1.0), gift(Vec3::splat(0.3), c, c), bicycle(), wheel(), igloo(), snowman(1.0), lighthouse(),
+            spotlight(c), beam(c, 4.0, 1.0), gift(Vec3::splat(0.3), c, c), bicycle(), wheel(), igloo(), snowman(1.0), lighthouse(),
             iceberg(2), penguin(c), teddy(c), balloon(c), trophy(), moon(c), star(1.0, c), finish_arch(4.0, 3.0), mirror_ball(), tuft(c, 3), gear(1.0, 12, c)]
         {
             assert!(p.vertex_count() > 0);

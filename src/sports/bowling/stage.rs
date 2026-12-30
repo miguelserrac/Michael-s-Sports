@@ -12,6 +12,8 @@
 //! }
 //! ```
 
+use std::f32::consts::{FRAC_PI_2, PI};
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
@@ -27,7 +29,7 @@ use crate::geo::*;
 use crate::kit::Kit;
 use crate::motion::{Act, Gesture, Pose, Source, Swing};
 use crate::network::{Haptic, Pad, PadKey};
-use crate::play::crowd::Mood;
+use crate::play::crowd::{self, Mood};
 use crate::play::replay::{Recorded, Replay};
 use crate::play::{Actor, Court, fx, gauss};
 use crate::state::*;
@@ -248,6 +250,11 @@ impl Stage {
         let rack = if lanes.len() == 1 { 1.68 } else { 0.0 };
         if rack > 0.0 {
             kids.push(alley::rack(kit, rack));
+        }
+        // Público a los dos lados, tras la barandilla.
+        for k in [-1.0f32, 1.0] {
+            let at = Transform::from_xyz(k * 8.75, 0.2, -5.6).with_rotation(Quat::from_rotation_y(-k * FRAC_PI_2));
+            kids.push(crowd::stand(kit, at, 10.6, 3));
         }
         // Luz cálida de las guirnaldas: de día ni se nota y de noche da ambiente.
         for z in [1.8, -5.5, -12.5] {
@@ -868,5 +875,5 @@ fn waiting(i: usize) -> Anim {
 
 /// En su sitio miran a la pista, algo vueltos hacia quien tira.
 fn resting(at: Vec3) -> Quat {
-    Quat::from_rotation_y(std::f32::consts::PI + at.x.signum() * 0.55)
+    Quat::from_rotation_y(PI + at.x.signum() * 0.55)
 }
