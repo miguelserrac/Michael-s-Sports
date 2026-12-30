@@ -583,8 +583,8 @@ impl Piece {
     /// Dibuja la pieza ajustada a un rectángulo. Sirve también fuera del marcador, dentro de
     /// cualquier `ui::canvas`.
     pub fn draw(&self, p: &mut Ui, r: Rect, cast: &mut Cast) {
-        // Las tarjetas se maquetan a su ancho; lo demás se dibuja a su tamaño y se escala entero.
-        let size = if matches!(self, Piece::Card { .. } | Piece::Tag { .. }) { r.size() } else { self.size() };
+        // Las tarjetas y las barras se maquetan a su sitio; lo demás se dibuja a su tamaño y se escala entero.
+        let size = if matches!(self, Piece::Card { .. } | Piece::Tag { .. } | Piece::Bar(_)) { r.size() } else { self.size() };
         let k = (r.size() / size).min_element().max(0.05);
         let corner = r.center() - size / 2.0;
         p.spawn((at(corner.x, corner.y, size.x, size.y), UiTransform::from_scale(Vec2::splat(k)))).with_children(|p| self.body(p, size, cast));
@@ -660,8 +660,13 @@ impl Piece {
                 });
             }),
             Piece::Bar(g) => plate(p, all, 18.0, g.color, false, |p| {
-                p.spawn(centered(at(0.0, 2.0, s.x - 6.0, 26.0))).with_children(|p| label(p, g.label.clone(), 20.0, INK));
-                tube(p, [16.0, 30.0, s.x - 38.0, 19.0], g);
+                // En un cuarto de pantalla es más baja, pero la letra no encoge.
+                let (y, down, tall) = if s.y < 56.0 { (-1.0, 24.0, 13.0) } else { (2.0, 30.0, 19.0) };
+                p.spawn(centered(at(0.0, y, s.x - 6.0, 26.0))).with_children(|p| {
+                    let (t, size) = fit(&g.label, s.x - 24.0, 20.0);
+                    label(p, t, size, INK);
+                });
+                tube(p, [16.0, down, s.x - 38.0, tall], g);
             }),
             Piece::Power(g) => plate(p, all, 24.0, g.color, false, |p| {
                 let (h, w) = (s.y - 62.0, 38.0);

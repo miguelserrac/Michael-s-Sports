@@ -121,7 +121,7 @@ pub fn seat(kit: &mut Kit, session: &Session, progress: &Progress, i: usize, hum
 }
 
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, game: Res<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut central: Query<&mut Visibility, With<Central>>) {
-    let human: [bool; 2] = std::array::from_fn(|i| !session.automatic(&seats, i));
+    let human: [bool; 2] = std::array::from_fn(|i| session.person(&seats, i));
     let level = lobby.difficulty;
     let skill = std::array::from_fn(|i| if game.champion == Some(i) { 1.0 } else { level.pick(0.35, 0.62, 0.86) });
     let first = usize::from(rand::random::<bool>());

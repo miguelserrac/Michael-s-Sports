@@ -159,7 +159,7 @@ fn hoop() -> Geo {
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, ground: Res<Ground>, mood: Res<Mood>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
-    let people: Vec<usize> = (0..n).filter(|i| !session.automatic(&seats, *i)).collect();
+    let people = session.people(&seats);
     let jump = Jump::new(n, Vec2::new(-60.0, -440.0), target(), rand::random());
     cams.split(&people);
     let views = if people.len() > 1 { people.len() } else { 0 };

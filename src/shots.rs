@@ -807,7 +807,7 @@ fn activities(s: &mut Studio) {
             }
             lobby.daytime = Daytime::ALL[number("TIME").unwrap_or(0) % 3];
         }
-        crate::play::court::GHOSTS.store(number("PEOPLE").unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        crate::state::GHOSTS.store(number("PEOPLE").unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         s.act(drill.map_or(UiAction::Start, UiAction::PickDrill));
         s.run(1.0);
         s.snap(&format!("{name}-tutorial"));

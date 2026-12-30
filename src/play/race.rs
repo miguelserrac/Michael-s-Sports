@@ -20,7 +20,7 @@
 
 use bevy::prelude::*;
 
-use super::hud::{Corner, Hud, Map, Piece};
+use super::hud::{Corner, Hud, Map, Piece, small_map};
 use super::{Report, decimal};
 use crate::island::{Curve, Spot};
 
@@ -263,8 +263,19 @@ impl Race {
             }
             // El suyo, el último: queda por encima.
             let dots = (0..n).filter(|j| *j != i).chain([i]).map(|j| (j, at[j].xz()));
-            hud.pin("mapa", i, own, Corner::TopRight, Piece::Map(map.dots(dots).marks(marks(i))));
-            if n > 1 {
+            let map = Piece::Map(map.dots(dots).marks(marks(i)));
+            if views.len() > 2 {
+                // En un cuarto de pantalla, solo el mapa, pequeño: el puesto ya va en la tarjeta.
+                hud.put("mapa", i, small_map(views.len(), k), map);
+                hud.drop_one("puesto", i);
+                if self.track.laps == 1 {
+                    hud.drop_one("vuelta", i);
+                    continue;
+                }
+            } else {
+                hud.pin("mapa", i, own, Corner::TopRight, map);
+            }
+            if n > 1 && views.len() < 3 {
                 hud.pin("puesto", i, own, Corner::TopLeft, Piece::Place { place: self.place(i), of: n });
             }
             let time = clock(self.time(i));

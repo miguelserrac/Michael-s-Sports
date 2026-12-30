@@ -105,7 +105,7 @@ fn home_yaw(end: f32) -> f32 {
 
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, mut game: ResMut<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
     let (best_of, rivals) = LENGTHS[game.option.min(LENGTHS.len() - 1)];
-    let human: [bool; 4] = std::array::from_fn(|i| !session.automatic(&seats, i));
+    let human: [bool; 4] = std::array::from_fn(|i| session.person(&seats, i));
     let people: Vec<usize> = (0..4).filter(|i| human[*i]).collect();
     let teams = teams(&people, game.champion, rivals);
     game.teams = Some(teams.to_vec());

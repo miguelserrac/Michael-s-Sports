@@ -173,7 +173,7 @@ fn lineup(team: usize, teams: &[usize], human: &[bool]) -> Vec<usize> {
 
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, mut game: ResMut<Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
     let n = session.players.len();
-    let human: Vec<bool> = (0..n).map(|i| !session.automatic(&seats, i)).collect();
+    let human: Vec<bool> = (0..n).map(|i| session.person(&seats, i)).collect();
     let people: Vec<usize> = (0..n).filter(|i| human[*i]).collect();
     let teams = sides(n, &people, game.champion, false);
     game.teams = Some(teams.clone());

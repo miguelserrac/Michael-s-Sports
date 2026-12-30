@@ -76,6 +76,7 @@ pub fn place_labels(
     window: Single<&Window>,
     time: Res<Time<Real>>,
     replay: Option<Res<crate::play::replay::Replay>>,
+    game: Res<crate::play::Match>,
     taken: Res<crate::play::hud::Taken>,
     mut lifts: Local<EntityHashMap<f32>>,
     mut labels: Query<(Entity, &WorldLabel, &mut Node, &ComputedNode, &mut Visibility, Has<ChildOf>)>,
@@ -87,7 +88,8 @@ pub fn place_labels(
         cams.push((None, camera.0, GlobalTransform::from(*camera.1)));
     }
     // En una repetición, los nombres estarían donde quien juega ahora, no donde se le ve.
-    let past = replay.is_some_and(|r| r.active());
+    // Y detrás del tutorial solo se verían a medias, por el cristal.
+    let past = replay.is_some_and(|r| r.active()) || game.phase == crate::play::Phase::Tutorial;
     // Los rótulos hijos de un lienzo se miden desde su esquina, no desde la ventana.
     let margin = (window.size() / scale.0 - CANVAS) / 2.0;
     for (e, l, mut node, size, mut vis, nested) in &mut labels {

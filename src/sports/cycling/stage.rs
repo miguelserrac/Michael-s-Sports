@@ -77,7 +77,7 @@ impl Stage {
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, lobby: Res<Lobby>, ground: Res<Ground>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
-    let people: Vec<usize> = (0..n).filter(|i| !session.automatic(&seats, *i)).collect();
+    let people = session.people(&seats);
     let course = Course::new(game.option, &|p| ground.to_world(p));
     let level = lobby.difficulty.pick(0.35, 0.62, 0.86);
     let run = Run::new(course, &vec![level; n], level, rand::random());
