@@ -77,7 +77,7 @@ impl Stage {
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, lobby: Res<Lobby>, ground: Res<Ground>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
-    let people: Vec<usize> = (0..n).filter(|i| !session.automatic(&seats, *i)).collect();
+    let people = session.people(&seats);
     let course = Course::new(game.option, &|p| ground.to_world(p));
     let level = lobby.difficulty.pick(0.35, 0.62, 0.86);
     let run = Run::new(course, &vec![level; n], level, rand::random());
@@ -412,10 +412,11 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
     for i in people.iter().copied() {
         let (eye, look, fov) = behind(&st.run, i, lead(st.run.riders[i].legs.speed));
         let (done, side) = st.run.at(i);
-        let tail = (0..st.run.riders.len()).filter(|k| *k != i).any(|k| { let (d, s) = st.run.at(k); (1.4..6.4).contains(&(done - d)) && (s - side).abs() < 1.1 });
+        let tail = (0..st.run.riders.len()).filter(|k| *k != i).any(|k| { let (d, s) = st.run.at(k); (0.6..6.4).contains(&(done - d)) && (s - side).abs() < 1.5 });
         let hop = &mut st.racers[i].hop;
         *hop += (f32::from(tail) - *hop) * (1.0 - (-3.0 * dt).exp());
-        let eye = eye + Vec3::Y * 1.35 * *hop;
+        let eye = eye + Vec3::Y * 1.95 * *hop;
+        let look = look - Vec3::Y * 1.3 * *hop;
         let rig = cams.rig(i);
         rig.speed = CHASE;
         rig.aim(eye, look, fov);

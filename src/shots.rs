@@ -644,9 +644,15 @@ fn menus(s: &mut Studio) {
         s.act(UiAction::Goto(Screen::Setup));
         // Como lo manda la ventana: lo pulsado a mano se borra al empezar el fotograma.
         let window = s.app.world_mut().query_filtered::<Entity, With<Window>>().single(s.app.world()).unwrap();
-        s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Pressed, text: None, repeat: false, window });
+        let press = |s: &mut Studio| { s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Pressed, text: None, repeat: false, window }); };
+        press(s);
         s.run(2.0);
         s.snap("menu-f3");
+        // Y se quita, que tapa el marcador de las siguientes.
+        s.app.world_mut().write_message(KeyboardInput { key_code: KeyCode::F3, logical_key: Key::F3, state: ButtonState::Released, text: None, repeat: false, window });
+        s.run(0.1);
+        press(s);
+        s.run(0.1);
     }
     // Una pantalla que sale y otra que entra, en tres instantes.
     for k in 0..3 {
@@ -791,7 +797,8 @@ fn finales(s: &mut Studio) {
 }
 
 /// Cada actividad que ya se puede jugar: `play-<slug>-tutorial`, `play-<slug>-<segundo>` y
-/// `play-<slug>-final`, y lo mismo con `drill-<slug>` para los retos. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan y `OPTION` y
+/// `play-<slug>-final`, y lo mismo con `drill-<slug>` para los retos. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan, `PEOPLE` entre cuántas
+/// vistas se parte la pantalla y `OPTION`,
 /// `LESSON=5,9` añade instantes del tutorial y `TIME` (0 día, 1 atardecer, 2 noche) lo demás. Los juega todos la CPU, para que haya acción.
 fn activities(s: &mut Studio) {
     let var = |name: &str| std::env::var(name).ok();
@@ -820,6 +827,7 @@ fn activities(s: &mut Studio) {
             }
             lobby.daytime = Daytime::ALL[number("TIME").unwrap_or(0) % 3];
         }
+        crate::state::GHOSTS.store(number("PEOPLE").unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         s.act(drill.map_or(UiAction::Start, UiAction::PickDrill));
         s.run(1.0);
         s.snap(&format!("{name}-tutorial"));

@@ -119,7 +119,7 @@ fn sight(c: Color) -> Geo {
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<Match>, progress: Res<Progress>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
     let n = session.len();
-    let people: Vec<usize> = (0..n).filter(|i| !session.automatic(&seats, *i)).collect();
+    let people = session.people(&seats);
     let duel = Duel::new(n, rand::random());
     cams.split(&people);
     let views = if people.len() > 1 { people.len() } else { 0 };
@@ -477,6 +477,9 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     court.hud.subtitle = if st.rushed { "Todo vale doble".into() } else { String::new() };
     let lead = [star(st)];
     let views = if people.is_empty() { &lead[..] } else { people };
+    if people.is_empty() {
+        ["mapa", "turbo"].iter().for_each(|k| court.hud.drop(k));
+    }
     for (k, i) in views.iter().copied().enumerate() {
         let own = (views.len() > 1).then_some(i);
         let f = &d.who[i];

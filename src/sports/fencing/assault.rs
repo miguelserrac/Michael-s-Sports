@@ -74,7 +74,7 @@ fn place(c: &Course, at: f32, f: &Foe) -> Vec3 {
 
 #[allow(clippy::too_many_arguments)]
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, game: Res<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>) {
-    let human = !session.automatic(&seats, 0);
+    let human = session.person(&seats, 0);
     let level = lobby.difficulty;
     let kind = lobby.option.min(2);
     let c = Course::new(kind);

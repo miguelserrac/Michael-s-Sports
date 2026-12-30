@@ -61,6 +61,8 @@ fn people_with_swords() {
             break;
         }
         let mut name: Option<String> = None;
+        // Para ver a la jefa hay que llegar a ella.
+        if wanted.iter().any(|w| w.starts_with("jefa")) && let Some(mut a) = world.get_resource_mut::<Assault>() && a.r.hearts > 0 { a.r.hearts = onslaught::HEARTS }
         let mut moves = vec![];
         let mut goal = [Vec3::ZERO; 2];
         let mut cut = |i: usize, now: f32, dir: u8, wait: f32| {
@@ -108,9 +110,10 @@ fn people_with_swords() {
             use onslaught::{Doing, Kind, Stage};
             let near = r.foes.iter().filter(|f| !f.out()).min_by(|x, y| x.far.total_cmp(&y.far));
             if let Some(f) = near && f.far < 2.0 && r.stage == Stage::Fight { cut(0, now, f.guard.map_or(4, |g| nearest(mirror(g))), 0.40) }
+            if r.boss().is_some_and(|b| b.far < 3.0) && now.fract() < 0.017 { name = Some("jefa".into()) }
             for f in &r.foes {
                 match f.doing {
-                    Doing::Wind { at, .. } if (0.2..0.217).contains(&(at - now)) => name = Some(if f.kind == Kind::Boss { "jefa" } else { "aviso" }.into()),
+                    Doing::Wind { at, .. } if (0.2..0.217).contains(&(at - now)) => name = Some("aviso".into()),
                     Doing::Cut { at, .. } if f.kind == Kind::Thrower && (0.30..0.317).contains(&(at - now)) => name = Some("coco".into()),
                     Doing::Out(t) if (0.45..0.467).contains(&(now - t)) => name = Some("cae".into()),
                     _ => {}

@@ -748,7 +748,11 @@ pub(super) fn bandstand() -> Geo {
 pub(super) fn lanterns(kit: &mut Kit) -> Vec<Entity> {
     let mesh = kit.cached("farolillo volador", || {
         let mut g = Geo::new();
-        g.tex(Tex::Lamp).lathe(Vec3::ZERO, &[(0.42, 0.0), (0.62, 0.7), (0.5, 1.15), (0.0, 1.35)], 10, hex(0xe8702a));
+        // El papel, más claro abajo, donde va la vela; y el aro de madera, que le da forma de cerca.
+        g.tex(Tex::Lamp).lathe(Vec3::ZERO, &[(0.40, 0.0), (0.56, 0.38)], 14, hex(0xffb347));
+        g.lathe(Vec3::ZERO, &[(0.56, 0.38), (0.62, 0.7), (0.60, 0.86)], 14, hex(0xf58a35));
+        g.lathe(Vec3::ZERO, &[(0.60, 0.86), (0.5, 1.15), (0.3, 1.28), (0.0, 1.33)], 14, hex(0xd95f22));
+        g.tex(Tex::Wood).lathe(Vec3::Y * -0.07, &[(0.36, 0.0), (0.44, 0.02), (0.44, 0.09), (0.36, 0.1)], 14, hex(0x6a4326));
         g
     });
     let toy = kit.mats.toy.clone();

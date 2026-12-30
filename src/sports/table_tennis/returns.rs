@@ -60,7 +60,7 @@ fn columns(n: usize) -> Vec<f32> {
 #[allow(clippy::too_many_arguments)]
 pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, game: Res<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut central: Query<&mut Visibility, With<Central>>) {
     let n = session.len().clamp(1, 2);
-    let human: Vec<bool> = (0..n).map(|i| !session.automatic(&seats, i)).collect();
+    let human: Vec<bool> = (0..n).map(|i| session.person(&seats, i)).collect();
     let level = lobby.difficulty;
     // La mesa del paseo se retira para poner dos a la par.
     central.iter_mut().for_each(|mut v| *v = if n > 1 { Visibility::Hidden } else { Visibility::Inherited });
