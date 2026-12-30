@@ -368,12 +368,14 @@ fn still_menus_are_not_redrawn() {
     }
 }
 
-/// Lo que hay en el mundo: entidades, luces, mallas, materiales e imágenes.
+/// Lo que hay en el mundo: entidades, luces, mallas, materiales e imágenes, sin contar lo que se guarda
+/// a propósito para la próxima vez: cuánto se estrena en cada partida depende del azar.
 fn census(g: &mut Playtest) -> [usize; 5] {
     let w = g.app.world_mut();
     let lamps = w.query::<&PointLight>().iter(w).count();
     let all = w.query::<Entity>().iter(w).count();
-    [all, lamps, w.resource::<Assets<Mesh>>().len(), w.resource::<Assets<StandardMaterial>>().len(), w.resource::<Assets<Image>>().len()]
+    let [meshes, materials, images] = crate::kit::kept(w);
+    [all, lamps, w.resource::<Assets<Mesh>>().len() - meshes, w.resource::<Assets<StandardMaterial>>().len() - materials, w.resource::<Assets<Image>>().len() - images]
 }
 
 /// Ni la revancha ni volver al menú dejan nada de la partida anterior.
@@ -400,9 +402,8 @@ fn nothing_piles_up() {
             g.until(20.0, "juego", |g| g.phase() == Phase::Play);
             g.fool(5.0);
         }
-        // Las primeras veces se llenan las cachés (caras, trozos…), que tienen tope: lo que se
-        // escapara de una partida entera sería mucho más.
-        let grows = |v: &[[usize; 5]]| { let (a, b) = (v[v.len() - 2], v[v.len() - 1]); (0..5).any(|k| b[k] > a[k] + [12, 0, 12, 12, 12][k]) };
+        // Las caras tienen su propia caché, también con tope: de ahí el margen de las imágenes.
+        let grows = |v: &[[usize; 5]]| { let (a, b) = (v[v.len() - 2], v[v.len() - 1]); (0..5).any(|k| b[k] > a[k] + [12, 0, 3, 3, 12][k]) };
         if grows(&seen) || grows(&home) {
             bad.push(format!("{}: {seen:?} · {home:?}", id.spec().slug));
         }

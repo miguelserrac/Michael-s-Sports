@@ -77,6 +77,14 @@ struct MeshCache {
     paints: HashMap<([u8; 4], bool), Handle<StandardMaterial>>,
 }
 
+/// Mallas, materiales e imágenes que se guardan a propósito para otra vez. Tienen tope: uno por
+/// nombre, variante y color.
+#[cfg(test)]
+pub fn kept(w: &World) -> [usize; 3] {
+    let c = w.resource::<MeshCache>();
+    [c.meshes.len(), c.materials.len() + c.paints.len(), c.surfaces.len()]
+}
+
 impl Kit<'_, '_> {
     pub fn geo<M: Material>(&mut self, g: Geo, mat: &Handle<M>, at: Transform) -> Entity {
         let mesh = self.meshes.add(g.build());
