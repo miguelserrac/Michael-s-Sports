@@ -78,7 +78,7 @@ fn behind(end: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     // Con la bola encima, se abre un poco.
     let lift = (focus.y - 3.0).clamp(0.0, 3.0);
     if narrow {
-        (Vec3::new(x * 0.55, 7.2 + lift * 0.3, end * 21.6), Vec3::new(x * 0.62, 0.2 + lift * 0.25, end * 3.4), 0.70)
+        (Vec3::new(x * 0.55, 7.2 + lift * 0.3, end * 21.6), Vec3::new(x * 0.62, lift * 0.25, end * 4.4), 0.72)
     } else {
         (Vec3::new(x * 0.24, 6.3 + lift * 0.35, end * 22.4), Vec3::new(x * 0.34, 0.35 + lift * 0.3, end * 2.6), 0.62)
     }
@@ -406,8 +406,8 @@ fn around_net(at: Vec2, to: Vec2) -> Vec2 {
     if at.y * to.y > 0.0 || !inside && !reaches {
         to
     } else if inside {
-        // Al otro lado se pasa por fuera del poste que pilla más cerca.
-        Vec2::new(side(at.x) * (OUT + 0.1), side(at.y) * 0.6)
+        // Al otro lado se pasa por fuera del poste: el que pilla más cerca, o el de donde se va.
+        Vec2::new(side(if reaches { at.x } else { to.x }) * (OUT + 0.1), side(at.y) * 0.6)
     } else {
         Vec2::new(at.x, side(to.y) * 0.5)
     }
@@ -475,6 +475,9 @@ fn actors(duel: &mut Duel, stuff: &mut Stuff, dt: f32) {
     }
 }
 
+/// Lo que se acerca el aro a la cámara, de 0 a 1.
+const NEARER: f32 = 0.18;
+
 fn props(duel: &Duel, stuff: &mut Stuff, cams: &Cameras, guide: bool, t: f32) {
     let r = &duel.r;
     let hidden = duel.picked || matches!(r.stage, Stage::Ready(_) | Stage::Change) || matches!(r.stage, Stage::Toss(t) if r.clock - t < RELEASE) || r.unplayed() && r.stage == Stage::Walk;
@@ -512,11 +515,12 @@ fn props(duel: &Duel, stuff: &mut Stuff, cams: &Cameras, guide: bool, t: f32) {
                     continue;
                 };
                 let end = r.end(i);
-                // Un palmo hacia la cámara, para que el cuerpo no lo tape.
-                tr.translation = spot + Vec3::new(0.0, 0.0, end * 0.35);
+                // Más cerca de la cámara y más pequeño: se ve igual, y ni el cuerpo ni el suelo lo tapan.
+                let eye = Vec3::new(spot.x * 0.4, 6.6, end * 22.0);
+                tr.translation = spot.lerp(eye, NEARER);
                 let k = (left / 0.9).clamp(0.0, 1.0);
                 let near = left < early;
-                tr.scale = Vec3::splat(match p {
+                tr.scale = Vec3::splat((1.0 - NEARER) * match p {
                     Prop::Goal => if left < 0.9 { 0.21 * if near { 1.12 + 0.08 * (t * 26.0).sin() } else { 0.9 } } else { 1e-3 },
                     _ => if left < 0.9 && left > -0.05 { 0.21 + 1.15 * k } else { 1e-3 },
                 });

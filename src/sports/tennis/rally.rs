@@ -229,12 +229,12 @@ impl Rally {
     }
 
     pub fn receiver(&self) -> usize {
-        receiver(&self.teams, self.server, self.score.from_right())
+        receiver(&self.teams, self.server, self.score.right_court())
     }
 
     /// +1 si se saca desde la derecha.
     pub fn side(&self) -> f32 {
-        if self.score.from_right() { 1.0 } else { -1.0 }
+        if self.score.right_court() { 1.0 } else { -1.0 }
     }
 
     /// Alguien coge o suelta su mando a mitad de partido.

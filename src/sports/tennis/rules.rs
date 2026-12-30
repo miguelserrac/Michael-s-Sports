@@ -79,7 +79,7 @@ impl Score {
     }
 
     /// Lado desde el que se saca, visto por quien saca: `true`, la derecha.
-    pub fn from_right(&self) -> bool {
+    pub fn right_court(&self) -> bool {
         (self.points[0] + self.points[1]).is_multiple_of(2)
     }
 
@@ -118,10 +118,10 @@ pub fn server(teams: &[usize; 4], first: usize, game: u8) -> usize {
 }
 
 /// ¿Quién resta? Cada uno de la pareja, siempre en su lado.
-pub fn receiver(teams: &[usize; 4], server: usize, from_right: bool) -> usize {
+pub fn receiver(teams: &[usize; 4], server: usize, right_court: bool) -> usize {
     let mut pair = (0..4).filter(|i| teams[*i] != teams[server]);
     let first = pair.next().expect("hay dos por equipo");
-    if from_right { first } else { pair.next().expect("hay dos por equipo") }
+    if right_court { first } else { pair.next().expect("hay dos por equipo") }
 }
 
 /// El reparto de equipos: el 0 es el de la primera persona. Con dos personas, `rivals` las pone a
@@ -189,7 +189,7 @@ mod tests {
         let t = [0, 1, 1, 0];
         assert_eq!([0, 1, 2, 3, 4].map(|g| server(&t, 0, g)), [0, 1, 3, 2, 0]);
         assert_eq!([0, 1, 2, 3].map(|g| server(&t, 2, g)), [2, 0, 1, 3]);
-        assert!(play(3, "").0.from_right() && !play(3, "a").0.from_right() && play(3, "aaabbb").0.from_right() && !play(3, "aaabbba").0.from_right());
+        assert!(play(3, "").0.right_court() && !play(3, "a").0.right_court() && play(3, "aaabbb").0.right_court() && !play(3, "aaabbba").0.right_court());
         assert_eq!([true, false].map(|r| receiver(&t, 0, r)), [1, 2]);
     }
 

@@ -15,9 +15,10 @@
 //! Con tres personas, el cuarto hueco es la cámara de siempre: la de la tele (`cams.main`), que
 //! conviene mover siguiendo la carrera desde fuera. Con más de cuatro, solo se ven las primeras.
 
-use bevy::camera::Viewport;
+use bevy::camera::{CameraOutputMode, Viewport};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::render::render_resource::BlendState;
 
 use crate::geo::*;
 use crate::state::*;
@@ -147,7 +148,7 @@ struct Frames;
 pub fn plugin(app: &mut App) {
     app.init_resource::<Views>()
         .add_systems(OnExit(Screen::Match), |mut v: ResMut<Views>| v.rigs.clear())
-        .add_systems(PostUpdate, (arrange, film).chain().after(crate::ui::scenery::camera).before(TransformSystems::Propagate));
+        .add_systems(PostUpdate, (arrange, film, wipe).chain().after(crate::ui::scenery::camera).before(TransformSystems::Propagate));
 }
 
 /// Pone y quita cámaras cuando cambia el reparto.
@@ -183,7 +184,9 @@ fn arrange(
         let clear_color = if k == 0 && want.len() != 3 { ClearColorConfig::Default } else { ClearColorConfig::None };
         copy.insert((ViewCamera(k), Camera { order: 1 + k as isize, clear_color, ..default() }));
     }
-    commands.spawn((Glass, IsDefaultUiCamera, Camera2d, Camera { order: 20, clear_color: ClearColorConfig::None, ..default() }, Msaa::Off, target.clone()));
+    // Pinta sobre transparente y se suma a lo que ya hay.
+    let output_mode = CameraOutputMode::Write { blend_state: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING), clear_color: ClearColorConfig::None };
+    commands.spawn((Glass, IsDefaultUiCamera, Camera2d, Camera { order: 20, clear_color: ClearColorConfig::None, output_mode, ..default() }, Msaa::Off, target.clone()));
     // El nombre de cada uno va en su tarjeta (`hud`).
     let frames = canvas(&mut commands, 1, |p| {
         let bar = |p: &mut Ui, x: f32, y: f32, w: f32, h: f32| {
@@ -196,6 +199,17 @@ fn arrange(
     });
     commands.entity(frames).insert(Frames);
     *shown = want;
+}
+
+/// Sin suavizado de bordes, la interfaz comparte lienzo con las vistas y no debe borrarlo; con él,
+/// tiene el suyo, y sin limpiarlo cada rótulo que se mueve dejaría un rastro.
+fn wipe(main: Single<&Msaa, With<MainCamera>>, mut glass: Query<&mut Camera, With<Glass>>) {
+    let own = **main != Msaa::Off;
+    for mut c in &mut glass {
+        if matches!(c.clear_color, ClearColorConfig::None) == own {
+            c.clear_color = if own { ClearColorConfig::Custom(Color::NONE) } else { ClearColorConfig::None };
+        }
+    }
 }
 
 /// Alias para leer el destino de la cámara principal: en las capturas es una imagen.
