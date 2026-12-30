@@ -118,7 +118,7 @@ impl Run {
         let r = &self.riders[i];
         let mut k = 1.0 + 0.012 * r.combo.min(FULL) as f32;
         if rule.drive.is_none() {
-            k *= 0.80 + 0.20 * rule.skill;
+            k *= 0.66 + 0.34 * rule.skill;
             k *= self.race.leash(i, people);
         }
         if self.course.race {

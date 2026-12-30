@@ -4,6 +4,8 @@ mod ai;
 mod course;
 mod physics;
 mod run;
+mod scene;
+mod stage;
 
 use bevy::prelude::*;
 
@@ -13,6 +15,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::play;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::WaterScooter,
@@ -25,12 +28,12 @@ pub static SPORT: SportDef = SportDef {
             id: ActivityId::WaterScooter,
             slug: "moto-agua",
             title: "Moto de agua",
-            text: "Eslalon por los aros o carrera hasta cuatro. Inclínate en las curvas y guarda el turbo para la recta.",
+            text: "Eslalon entre boyas o carrera hasta cuatro. Salta las rampas y guarda el turbo para la recta.",
             minutes: "3-6",
             players: (1, 4),
             humans: 4,
             pace: Pace::Together,
-            options: Options { title: "Modo", list: &["Eslalon", "Carrera"], default: 0 },
+            options: Options { title: "Modo", list: &["Eslalon del muelle", "Eslalon del puente", "Carrera"], default: 0 },
             gesture: Gesture::Handlebar,
             lesson: [
                 Step {
@@ -44,9 +47,9 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Mantén tu tecla para dar gas.",
                 },
                 Step {
-                    sensors: "Pasa entre las boyas de cada color. Saltarse una cuesta tiempo.",
-                    touch: "Pasa entre las boyas de cada color.",
-                    keys: "Pasa entre las boyas de cada color.",
+                    sensors: "La boya roja, por la derecha; la amarilla, por la izquierda. Sigue la flecha.",
+                    touch: "Boya roja, por la derecha; amarilla, por la izquierda.",
+                    keys: "Boya roja, por la derecha; amarilla, por la izquierda.",
                 },
             ],
             mark: Mark { name: "Tiempo", unit: "s", digits: 1, lower: true },
@@ -54,11 +57,11 @@ pub static SPORT: SportDef = SportDef {
             badges: [
                 Badge { title: "A toda mecha", text: "Baja de 75 segundos.", test: Test::Mark(75.0) },
                 Badge { title: "Ni una boya", text: "Termina sin saltarte ninguna boya.", test: Test::Stat("clean", 1.0) },
-                Badge { title: "Olas amigas", text: "Salta diez olas en una carrera.", test: Test::Stat("jumps", 10.0) },
+                Badge { title: "Olas amigas", text: "Da diez saltos en una carrera.", test: Test::Stat("jumps", 10.0) },
                 Badge { title: "Mar de fondo", text: "Recorre 50 kilómetros en total.", test: Test::Total("metres", 50000.0) },
                 Badge { title: "Sal en la cara", text: "Gana a Vera Salitre.", test: Test::Champion },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {
@@ -71,12 +74,17 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    play::install(app, ActivityId::WaterScooter, stage::setup, stage::play);
+    app.add_systems(Update, scene::sway);
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
-fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
+fn venue(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    scene::venue(kit, kids);
+}
 
 /// Maqueta para la foto de la tarjeta.
 fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+    scene::poster(kit, kids)
 }

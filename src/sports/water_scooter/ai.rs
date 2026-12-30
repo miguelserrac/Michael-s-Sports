@@ -40,7 +40,7 @@ impl Pilot {
         let clumsy = 1.0 - skill.clamp(0.0, 1.0);
         self.room = 2.0 + 1.8 * clumsy;
         self.err = rand.gauss(0.25 + 1.9 * clumsy);
-        self.bold = rand.unit() < 0.25 + 0.65 * skill;
+        self.bold = rand.unit() < 1.2 * skill - 0.3;
     }
 
     pub fn drive(&mut self, c: &Course, ski: &Ski, done: f32, next: usize, boats: &[Vec3], skill: f32) -> Drive {
@@ -145,6 +145,25 @@ mod tests {
         assert!((a - b).abs() < 3.0, "{a} {b}");
     }
 
+    /// En qué boyas falla quien conduce bien: si una se lleva todos los fallos, está mal puesta.
+    #[test]
+    #[ignore = "para ajustar los recorridos"]
+    fn skis_misses() {
+        for option in 0..3 {
+            for (name, who, skill) in [("campeona", None, 1.0), ("as", Some(ACE), 0.0), ("adulto", Some(ADULT), 0.0)] {
+                let mut count = vec![0; 20];
+                for k in 1..=10 {
+                    let (_, seen) = play(option, who, &[skill], k);
+                    seen.iter().for_each(|e| if let Event::Missed { k } = e.1 { count[k] += 1 });
+                }
+                println!("{option} {name}: {count:?}");
+            }
+            let c = super::super::course::course(option);
+            println!("   {:?}", c.buoys.iter().map(|b| (b.s as i32, (b.side * 10.0) as i32)).collect::<Vec<_>>());
+            println!("   rampas {:?}", c.ramps.iter().map(|r| c.track.curve.nearest(r.at).0 as i32).collect::<Vec<_>>());
+        }
+    }
+
     /// Reparto de resultados. `cargo test skis_balance -- --ignored --nocapture`
     #[test]
     #[ignore = "simulación larga"]
@@ -155,13 +174,13 @@ mod tests {
                 let mut line = format!("{option} {name}: CPU {:.1} s;", times.iter().sum::<f32>() / times.len() as f32);
                 for (who, f) in [("cría", KID), ("adulto", ADULT), ("as", ACE)] {
                     let (mut won, mut time, mut missed, mut jumps, mut spills) = (0, 0.0, 0, 0, 0);
-                    for k in 1..=24 {
+                    for k in 1..=12 {
                         let (r, seen) = play(option, Some(f), &[0.0, skill, skill, skill][..if skill == 1.0 { 2 } else { 4 }], k * 31 + option as u64);
                         won += usize::from(r.race.reports(|_| default())[0].place == 1);
                         (time, missed, jumps) = (time + r.race.time(0), missed + r.riders[0].missed, jumps + r.riders[0].jumps);
                         spills += seen.iter().filter(|e| e.0 == 0 && e.1 == Event::Jolt(Jolt::Spill)).count();
                     }
-                    line += &format!(" {who} gana {}% en {:.1} s, falla {:.1}, salta {:.1}, cae {:.1};", won * 100 / 24, time / 24.0, missed as f32 / 24.0, jumps as f32 / 24.0, spills as f32 / 24.0);
+                    line += &format!(" {who} gana {}% en {:.1} s, falla {:.1}, salta {:.1}, cae {:.1};", won * 100 / 12, time / 12.0, missed as f32 / 12.0, jumps as f32 / 12.0, spills as f32 / 12.0);
                 }
                 println!("{line}");
             }

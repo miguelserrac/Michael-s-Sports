@@ -294,6 +294,12 @@ impl Ski {
         if into > 0.0 {
             self.vel += out * into * 1.3;
         }
+        if out == ramp.dir {
+            // De culo no se sube: resbala hacia el costado más cercano y enseña el morro.
+            let way = r * if side < 0.0 { -1.0 } else { 1.0 };
+            self.pos += way * 3.0 * STEP;
+            self.yaw -= self.dir().xz().angle_to((self.dir() + way * 2.0).xz()) * 0.06;
+        }
         Some(into.max(0.0))
     }
 }
