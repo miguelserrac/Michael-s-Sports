@@ -251,7 +251,12 @@ pub struct Set {
     pub lamps: Vec<Entity>,
     /// Luz que acompaña de noche a lo que se mira.
     pub beam: Entity,
+    /// Flecha que señala la bandera desde lejos.
+    pub pin: Entity,
 }
+
+/// Altura de la bandera con su mástil.
+pub const MAST: f32 = 3.4;
 
 /// Farol de pie en `at`, que solo sale y alumbra de noche.
 pub fn lantern(kit: &mut Kit, at: Vec3, power: f32) -> Entity {
@@ -316,7 +321,14 @@ pub fn props(kit: &mut Kit, looks: &[Look], piece: Piece) -> Set {
     let ring = crate::play::fx::target_ring(kit, hex(0xffe04a));
     kit.commands.entity(ring).insert(hidden());
     let beam = beam(kit);
-    Set { balls, coins, dots, ring, grid: vec![], lamps: vec![], beam }
+    let arrow = kit.cached("flecha a la bandera", || {
+        let mut g = Geo::new();
+        g.tex(Tex::Plain).lathe(Vec3::ZERO, &[(0.0, 0.0), (0.62, 1.0), (0.24, 1.0), (0.24, 1.9), (0.0, 1.9)], 28, Color::WHITE);
+        g
+    });
+    let coral = kit.material("coral de la flecha", hex(0xff6a4d), |c| StandardMaterial { base_color: c, unlit: true, fog_enabled: false, ..default() });
+    let pin = kit.commands.spawn((Mesh3d(arrow), MeshMaterial3d(coral), hidden(), NotShadowCaster)).id();
+    Set { balls, coins, dots, ring, grid: vec![], lamps: vec![], beam, pin }
 }
 
 /// Cuenta que rueda por la rejilla: de dónde sale, cuánto se mueve y su compás.

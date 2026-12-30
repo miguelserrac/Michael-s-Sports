@@ -265,7 +265,7 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
     let (round, glow) = (kit.ball(), kit.material("resplandor", Color::WHITE.with_alpha(0.30), |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() }));
     let halo = kit.commands.spawn((Mesh3d(round), MeshMaterial3d(glow), hidden(), bevy::light::NotShadowCaster)).id();
     let tee = field.tee;
-    let mut kids: Vec<Entity> = set.balls.iter().chain(&set.coins).chain(&set.dots).chain([&set.ring, &halo, &set.beam]).copied().collect();
+    let mut kids: Vec<Entity> = set.balls.iter().chain(&set.coins).chain(&set.dots).chain([&set.ring, &halo, &set.beam, &set.pin]).copied().collect();
     for (b, l) in set.balls.iter().zip(&looks) {
         kit.commands.entity(*b).insert(Recorded);
         let t = gear::trail_like(kit, *b, Vec3::ZERO, lighten(l.color, 0.3).with_alpha(0.72), 0.085, 0.6);
@@ -1069,10 +1069,12 @@ fn group(r: &Round, n: usize, actors: &mut Actors, table: bool) -> Framing {
         let eye = eye.with_y(eye.y.max(f.height(eye.xz()) + 0.9));
         return (r.w(eye), r.w(mid + Vec3::Y * 330.0 / scale), 0.66);
     }
-    let far = 4.6 + 0.75 * n as f32;
-    let eye = c - d * far + Vec3::Y * 1.5;
+    // Enteros entre el rótulo y las tarjetas.
+    let far = 8.2 + 0.26 * n as f32;
+    let mid = c - d * 1.0;
+    let eye = mid - d * far + Vec3::Y * 1.6;
     let eye = eye.with_y(eye.y.max(f.height(eye.xz()) + 1.0));
-    (r.w(eye), r.w(c + d + Vec3::Y * if n > 4 { 1.9 } else { 1.45 }), 0.66)
+    (r.w(eye), r.w(mid + Vec3::Y * 0.226 * far), 0.66)
 }
 
 fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, actors: &mut Actors) {
@@ -1097,7 +1099,7 @@ fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
         }
     }
     won.into_iter().for_each(|p| fx::hooray(kit, p));
-    w.rig.fly(vec![(eye + Vec3::Y * 1.6, look, fov + 0.1), (eye.lerp(look, 0.12), look, fov)], 2.8);
+    w.rig.fly(vec![(eye.lerp(look, -0.15) + Vec3::Y * 1.6, look, fov + 0.1), (eye, look, fov)], 2.8);
     r.go(Step::Finale);
 }
 
@@ -1161,6 +1163,15 @@ fn show(kit: &mut Kit, r: &mut Round, court: &Court, w: &mut Stagecraft, props: 
         };
         set(*e, t);
     }
+    // Una flecha sobre la bandera, que se ve igual de grande desde lejos.
+    let far = r.field.left(r.balls[r.last.unwrap_or(0)]);
+    let pin = r.w(r.field.cup) + Vec3::Y * scene::MAST;
+    let size = w.rig.eye.distance(pin) * 0.022;
+    set(r.set.pin, if turn_on && !putt && far > 22.0 {
+        Transform::from_translation(pin + Vec3::Y * size * (0.5 + 0.35 * (court.t() * 3.0).sin())).with_rotation(Quat::from_rotation_y(court.t())).with_scale(Vec3::splat(size))
+    } else {
+        hidden()
+    });
     set(r.set.beam, scene::follow(&w.rig));
     // El aro marca hasta dónde llega con la fuerza justa.
     let ring = line && !putt && court.level() != Difficulty::Hard;
