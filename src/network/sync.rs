@@ -61,6 +61,11 @@ struct Conns(HashMap<u64, Conn>);
 #[derive(Resource, Default)]
 pub struct PhoneViews(pub [Option<PhoneView>; MAX_PLAYERS]);
 
+/// Lo que había en los móviles bajo una ventana de la partida: la pausa se pone encima y, al
+/// cerrarla, cada uno vuelve a lo suyo, aunque su deporte solo se lo dijera al empezar el turno.
+#[derive(Resource, Default)]
+struct Covered(Option<[Option<PhoneView>; MAX_PLAYERS]>);
+
 /// Hace vibrar el móvil de un asiento.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Buzz(pub usize, pub Haptic);
@@ -76,11 +81,12 @@ pub struct AvatarChanged(pub usize);
 pub fn plugin(app: &mut App) {
     app.init_resource::<Conns>()
         .init_resource::<PhoneViews>()
+        .init_resource::<Covered>()
         .add_message::<AvatarChanged>()
         .add_message::<Buzz>()
         .add_message::<Emote>()
         .add_message::<Centered>()
-        .add_systems(PreUpdate, (receive, fit_lobby, welcome).chain().before(crate::input::keyboard))
+        .add_systems(PreUpdate, (uncover, receive, fit_lobby, welcome).chain().before(crate::input::keyboard))
         .add_systems(PostUpdate, (menu_views, send_views, send_buzz, send_library).chain().in_set(SendViews));
 }
 
@@ -353,6 +359,14 @@ fn avatars_msg(mine: &AvatarSpec, library: &AvatarLibrary) -> ServerMsg {
     ServerMsg::Avatars { mine: mine.clone(), library: library.avatars.clone() }
 }
 
+fn uncover(mut covered: ResMut<Covered>, mut views: ResMut<PhoneViews>) {
+    if covered.0.is_some()
+        && let Some(v) = covered.0.take()
+    {
+        views.0 = v;
+    }
+}
+
 fn menu_views(
     screen: Res<State<Screen>>,
     lobby: Res<Lobby>,
@@ -363,10 +377,13 @@ fn menu_views(
     (music, progress, checkup, trackers): (Option<Res<Music>>, Option<Res<Progress>>, Option<Res<Checkup>>, Res<Trackers>),
     net: Res<NetInfo>,
     session: Res<Session>,
-    modal: Res<Modal>,
-    mut views: ResMut<PhoneViews>,
+    (modal, game): (Res<Modal>, Res<Match>),
+    (mut views, mut covered): (ResMut<PhoneViews>, ResMut<Covered>),
 ) {
     let host = host(&seats);
+    if screen.get().in_game() && modal.is_some() {
+        covered.0 = Some(views.0.clone());
+    }
     let boss = host.map_or(String::new(), |h| seats.0[h].spec.name.clone());
     let menu = || Menu { screen: *screen.get(), overlay: modal.0, lobby: &lobby, seats: &seats, library: &library, prefs: &prefs, settings: &settings, progress: progress.as_deref(), checkup: checkup.as_deref(), music: music.as_ref().map_or(String::new(), |m| m.status()), secure: net.secure() }.view();
     let wait = |title: &str, text: String, edit: bool| PhoneView::Wait { title: title.into(), text, edit };
@@ -379,7 +396,7 @@ fn menu_views(
             // Lo demás lo escriben los deportes y su marco.
             if modal.is_some() {
                 views.0[i] = Some(if is_host { menu() } else { wait("Pausa", format!("{boss} ha parado la partida un momento."), false) });
-            } else if i >= session.len() {
+            } else if i >= session.len() || session.players[i].cpu && !(is_host && game.in_menu()) {
                 views.0[i] = Some(wait("¡Partida en marcha!", "Entrarás en la próxima. Mientras tanto, ¡anima!".into(), true));
             }
             continue;

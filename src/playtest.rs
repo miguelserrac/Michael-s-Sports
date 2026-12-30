@@ -114,10 +114,15 @@ impl Playtest {
 
     /// Las personas hacen gestos al buen tuntún, según lo que se les pida, hasta el final.
     fn flail(&mut self, limit: f32) {
+        self.fool(limit);
+        assert_eq!(self.phase(), Phase::Results, "{:?} no termina en {limit} s", self.game().id);
+    }
+
+    /// Lo mismo, durante un rato o hasta que acabe la partida.
+    fn fool(&mut self, limit: f32) {
         let end = self.seconds + limit;
         let mut k = 0u32;
-        while self.phase() != Phase::Results {
-            assert!(self.seconds < end, "{:?} no termina en {limit} s", self.game().id);
+        while self.phase() != Phase::Results && self.seconds < end {
             self.run(0.3);
             k += 1;
             let wanted = self.app.world().resource::<Listening>().0;
@@ -301,6 +306,198 @@ fn empty_seats_play_by_themselves() {
         g.run(1.5);
         g.act(UiAction::ExitToMenu);
         g.app.world_mut().resource_mut::<Seats>().0[0].phone = None;
+    }
+}
+
+/// Personas con el móvil conectado, pero sin tocar nada.
+fn sit(g: &mut Playtest, people: usize) {
+    let mut seats = g.app.world_mut().resource_mut::<Seats>();
+    (0..people).for_each(|i| { seats.join(100 + i as u64, &format!("t{i}")); });
+}
+
+/// Quien llega con la partida empezada espera a la siguiente, y en la revancha juega: no se queda
+/// mirando para siempre en el sitio de una CPU.
+#[test]
+fn who_comes_late_plays_the_rematch() {
+    use crate::network::{PhoneView, PhoneViews};
+    let mut g = Playtest::new().coarse(FPS);
+    g.play(ActivityId::TenFrames, 0, 1, 4);
+    sit(&mut g, 1);
+    g.until(20.0, "juego", |g| g.phase() == Phase::Play);
+    sit(&mut g, 2);
+    g.run(1.0);
+    let cpus = |g: &Playtest| g.app.world().resource::<Session>().players.iter().map(|p| p.cpu).collect::<Vec<_>>();
+    assert_eq!(cpus(&g), [false, true, true, true]);
+    let view = g.app.world().resource::<PhoneViews>().0[1].clone();
+    assert!(matches!(&view, Some(PhoneView::Wait { title, .. }) if title == "¡Partida en marcha!"), "{view:?}");
+    g.act(UiAction::Again);
+    g.until(20.0, "juego otra vez", |g| g.phase() == Phase::Play);
+    assert_eq!(cpus(&g), [false, false, true, true]);
+    // Y a quien se le va el móvil se le guarda el sitio: lo juega la CPU hasta que vuelve.
+    g.app.world_mut().resource_mut::<Seats>().leave(101);
+    g.act(UiAction::Again);
+    g.until(20.0, "la tercera", |g| g.phase() == Phase::Play);
+    let auto = |g: &Playtest| g.app.world().resource::<Session>().automatic(g.app.world().resource::<Seats>(), 1);
+    assert!(auto(&g));
+    sit(&mut g, 2);
+    g.run(0.2);
+    assert!(!auto(&g));
+}
+
+/// Cuándo se tocó por última vez cada recurso que redibuja los menús.
+fn touched(g: &Playtest) -> Vec<(&'static str, bevy::ecs::change_detection::Tick)> {
+    let w = g.app.world();
+    macro_rules! ticks {
+        ($($t:ty),+) => { vec![$((stringify!($t), w.resource_ref::<$t>().last_changed())),+] };
+    }
+    ticks!(Seats, Lobby, Modal, Session, crate::avatar::AvatarLibrary, crate::progress::Records, crate::progress::Progress, crate::network::NetInfo, crate::ui::UiPrefs, crate::music::Settings, crate::training::checkup::Checkup, crate::music::Music)
+}
+
+/// Con todo quieto, nadie toca los recursos que redibujan la interfaz.
+#[test]
+fn still_menus_are_not_redrawn() {
+    let mut g = Playtest::new().coarse(FPS);
+    sit(&mut g, 2);
+    for s in [Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Setup, Screen::Training, Screen::Fitness, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio] {
+        g.act(UiAction::Goto(s));
+        g.run(1.0);
+        let before = touched(&g);
+        g.run(0.5);
+        assert_eq!(touched(&g), before, "{s:?}");
+    }
+}
+
+/// Lo que hay en el mundo: entidades, luces, mallas, materiales e imágenes.
+fn census(g: &mut Playtest) -> [usize; 5] {
+    let w = g.app.world_mut();
+    let lamps = w.query::<&PointLight>().iter(w).count();
+    let all = w.query::<Entity>().iter(w).count();
+    [all, lamps, w.resource::<Assets<Mesh>>().len(), w.resource::<Assets<StandardMaterial>>().len(), w.resource::<Assets<Image>>().len()]
+}
+
+/// Ni la revancha ni volver al menú dejan nada de la partida anterior.
+#[test]
+fn nothing_piles_up() {
+    let mut bad = vec![];
+    for id in ActivityId::ALL.into_iter().filter(|a| a.spec().ready && wanted(a.spec().slug)) {
+        let mut g = Playtest::new().coarse(FPS);
+        g.play(id, 0, 1, id.spec().players.1);
+        let mut seen = vec![];
+        for _ in 0..5 {
+            g.until(20.0, "juego", |g| g.phase() == Phase::Play);
+            g.run(0.3);
+            seen.push(census(&mut g));
+            g.fool(5.0);
+            g.act(UiAction::Again);
+        }
+        let mut home = vec![];
+        for _ in 0..3 {
+            g.act(UiAction::ExitToMenu);
+            g.run(3.0);
+            home.push(census(&mut g));
+            g.play(id, 0, 1, id.spec().players.1);
+            g.until(20.0, "juego", |g| g.phase() == Phase::Play);
+            g.fool(5.0);
+        }
+        // Las dos primeras veces se llenan las cachés; luego ya no crece nada. Algún adorno va al azar.
+        let grows = |v: &[[usize; 5]]| { let (a, b) = (v[v.len() - 2], v[v.len() - 1]); (0..5).any(|k| b[k] > a[k] + [12, 0, 3, 3, 3][k]) };
+        if grows(&seen) || grows(&home) {
+            bad.push(format!("{}: {seen:?} · {home:?}", id.spec().slug));
+        }
+        println!("{}: {seen:?} · {home:?}", id.spec().slug);
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+macro_rules! hassles {
+    ($($name:ident $part:expr),+) => {$(
+        #[test]
+        fn $name() {
+            hassle($part);
+        }
+    )+};
+}
+
+hassles!(hassle_1 0, hassle_2 1, hassle_3 2, hassle_4 3);
+
+/// Lo que pasa en un salón: pausas, móviles que se van y vuelven, uno que llega tarde y revanchas a
+/// medias. Tras cada cosa, todo sigue en su sitio y cada móvil enseña lo suyo.
+fn hassle(part: usize) {
+    use crate::network::{PhoneView, PhoneViews};
+    let mine: Vec<ActivityId> = ActivityId::ALL.into_iter().filter(|a| a.spec().ready && wanted(a.spec().slug)).skip(part).step_by(4).collect();
+    let sane = |g: &mut Playtest, when: &str| {
+        let bad = g.app.world_mut().run_system_once(|q: Query<(&Transform, Option<&Name>)>| q.iter().filter(|(t, _)| !t.is_finite()).count()).unwrap();
+        assert_eq!(bad, 0, "{:?}: posiciones imposibles {when}", g.game().id);
+    };
+    let paused = |v: &Option<PhoneView>| matches!(v, Some(PhoneView::Menu { .. })) || matches!(v, Some(PhoneView::Wait { title, .. }) if title == "Pausa");
+    for id in mine {
+        let mut g = Playtest::new().coarse(FPS);
+        let (people, total) = (id.spec().humans, id.spec().players.1);
+        g.play(id, 0, people, total);
+        sit(&mut g, people);
+        g.until(20.0, "juego", |g| g.phase() == Phase::Play);
+        g.fool(4.0);
+        for round in 0..3 {
+            if g.phase() != Phase::Play {
+                break;
+            }
+            // Pausa y vuelta: los móviles recuperan lo que tenían.
+            g.act(UiAction::Back);
+            g.run(0.6);
+            let views = |g: &Playtest| g.app.world().resource::<PhoneViews>().0.clone();
+            assert!(views(&g)[..people].iter().all(paused), "{id:?}");
+            sane(&mut g, "en pausa");
+            g.act(UiAction::CloseOverlay);
+            assert!(!views(&g)[..people].iter().any(paused), "{id:?}: un móvil se ha quedado en la pausa ({round}): {:?}", views(&g));
+            // Se van el primero y el último, y luego vuelven.
+            let mut seats = g.app.world_mut().resource_mut::<Seats>();
+            seats.leave(100);
+            seats.leave(99 + people as u64);
+            g.fool(5.0);
+            sane(&mut g, "sin dos móviles");
+            sit(&mut g, people);
+            g.fool(5.0);
+            sane(&mut g, "con todos de vuelta");
+            if g.phase() == Phase::Play {
+                let before = touched(&g);
+                g.run(0.5);
+                assert!(g.phase() != Phase::Play || touched(&g) == before, "{id:?}: se tocan recursos sin cambiarlos: {before:?} {:?}", touched(&g));
+            }
+        }
+        for _ in 0..2 {
+            g.act(UiAction::Again);
+            g.until(12.0, "juego otra vez", |g| g.phase() == Phase::Play);
+            g.fool(1.5);
+            sane(&mut g, "en la revancha");
+        }
+        g.act(UiAction::ExitToMenu);
+        g.run(0.5);
+        assert_eq!(g.screen(), Screen::Sports, "{id:?}");
+    }
+}
+
+macro_rules! idles {
+    ($($name:ident $part:expr),+) => {$(
+        #[test]
+        #[ignore = "partidas enteras con todos quietos: tarda"]
+        fn $name() {
+            idle($part);
+        }
+    )+};
+}
+
+idles!(idle_1 0, idle_2 1, idle_3 2, idle_4 3);
+
+/// Todos conectados y nadie hace nada: ningún turno espera para siempre.
+fn idle(part: usize) {
+    for id in ActivityId::ALL.into_iter().filter(|a| a.spec().ready && wanted(a.spec().slug)).skip(part).step_by(4) {
+        let mut g = Playtest::new().coarse(FPS);
+        let people = id.spec().humans.min(2);
+        g.play(id, 0, people, people.max(id.spec().players.0));
+        sit(&mut g, people);
+        let from = g.seconds;
+        g.until(2400.0, id.spec().slug, |g| g.phase() == Phase::Results);
+        println!("{:>16}: {:.0} s", id.spec().slug, g.seconds - from);
     }
 }
 

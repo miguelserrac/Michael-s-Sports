@@ -295,7 +295,7 @@ impl Menu<'_> {
         let ready = self.seats.0.iter().filter(|s| s.online() && s.ready).count();
         let mut text = self.seats.summary(l.players);
         if self.seats.online() > 1 {
-            text += &format!(" · {ready} listos");
+            text += &format!(" · {ready} {}", if ready == 1 { "listo" } else { "listos" });
         }
         (spec.title.into(), text, groups)
     }
