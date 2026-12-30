@@ -743,7 +743,11 @@ impl AvatarAnim {
             && let Some(to) = d.meet.and_then(find)
         {
             let was = pose;
-            meet(&mut pose, &d, &base, &ctx, to, solve);
+            // Lo que quede de la pose anterior ahora y en el impacto.
+            let left = if let Mode::Timed { t, lead, .. } = d.mode { (lead - t).max(0.0) } else { 0.0 };
+            let w = self.rate;
+            let then = self.offset.zip(&self.offset_v, |x, v| (x + (v + x * w) * left) * (-w * left).exp());
+            meet(&mut pose, &d, &base, &ctx, to, [&self.offset, &then], solve);
             self.fix = pose.zip(&was, |a, b| a - b);
         }
         self.gaze(&mut pose, dt, find);
@@ -888,19 +892,22 @@ impl AvatarAnim {
 
 /// Corrige un golpe para que la pieza pase por `to` en el impacto: un poco el cuerpo, y el resto a
 /// medias entre el brazo y la dirección de la pieza. Se comprueba con el esqueleto ya resuelto, que
-/// es quien sabe hasta dónde llegan el brazo y la muñeca. Lejos del impacto no se nota.
-fn meet(p: &mut Pose, d: &Doing, base: &Pose, ctx: &Ctx, to: Vec3, solve: &dyn Fn(&Pose) -> Solved) {
+/// es quien sabe hasta dónde llegan el brazo y la muñeca. Lejos del impacto no se nota. `rest`: lo que
+/// queda de la pose de antes, ahora y en el impacto.
+fn meet(p: &mut Pose, d: &Doing, base: &Pose, ctx: &Ctx, to: Vec3, rest: [&Pose; 2], solve: &dyn Fn(&Pose) -> Solved) {
     let b = d.action.beat();
-    let near = if d.k < b.hit { smooth(b.top * 0.7, b.hit, d.k) } else { 1.0 - smooth(b.hit, b.hit + 0.55 * (1.0 - b.hit), d.k) };
+    // Entera desde un poco antes hasta un poco después: en un golpe apurado, de un fotograma a otro se avanza mucho.
+    let after = (d.k - b.hit) / (1.0 - b.hit);
+    let near = if d.k < b.hit { smooth(b.top * 0.7, b.top + 0.7 * (b.hit - b.top), d.k) } else { 1.0 - smooth(0.08, 0.60, after) };
     if near <= 0.0 {
         return;
     }
     let (i, far) = (d.action.hand(), d.action.reach() / ctx.scale);
     let tip = |p: &Pose| { let g = solve(p).grips[i]; g.translation + g.rotation * Vec3::Z * far };
-    let drawn = |k: f32| { let q = perform(d.action, k, base, ctx); q.shoulders().transform_point(q.hands[i] + q.tools[i].normalize_or(Vec3::Z) * far) };
+    let drawn = |k: f32, rest: &Pose| { let q = perform(d.action, k, base, ctx).zip(rest, |a, b| a + b); q.shoulders().transform_point(q.hands[i] + q.tools[i].normalize_or(Vec3::Z) * far) };
     // Por dónde pasaría en el impacto si nadie hiciera nada, con lo que ahora lo desvía el resto.
     let now = tip(p);
-    let miss = to - (drawn(b.hit) + now - drawn(d.k));
+    let miss = to - (drawn(b.hit, rest[1]) + now - drawn(d.k, rest[0]));
     let want = now + miss.clamp_length_max(MOST) * near;
     // Agacharse o estirarse ayuda; en un remate ya se está en el aire.
     let (low, high) = if d.action == Action::Smash { (-0.26, 0.45) } else { (-0.16, 0.07) };

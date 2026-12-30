@@ -154,6 +154,13 @@ pub const WARN: f32 = 8.0;
 const WINDUP: f32 = 0.42;
 /// Lo menos que tarda la raqueta en llegar a la bola desde que se decide el golpe.
 const SOONEST: f32 = 0.05;
+/// Lo más lejos de su sitio, en metros, a lo que se llega estirando el cuerpo y el brazo.
+const STRETCH: f32 = 0.55;
+
+/// Lo que se corre en los últimos pasos, en m/s.
+fn dash(run: f32) -> f32 {
+    (run * 1.7).max(6.5)
+}
 /// Vallas del recinto.
 pub const WALL: Vec2 = Vec2::new(11.2, 18.2);
 
@@ -320,7 +327,7 @@ impl Rally {
         for (i, b) in self.bodies.iter_mut().enumerate() {
             if let Some((to, left)) = reach.filter(|r| r.0 == i).map(|r| (r.1, r.2)) {
                 // Los últimos pasos, para llegar justo a la vez que la bola.
-                let want = ((to - b.at) / left.max(0.03)).clamp_length_max((b.run * 1.7).max(6.5));
+                let want = ((to - b.at) / left.max(0.03)).clamp_length_max(dash(b.run));
                 b.v += (want - b.v).clamp_length_max(90.0 * dt);
                 b.at += b.v * dt;
                 continue;
@@ -406,6 +413,8 @@ impl Rally {
                 Some(d) if d.plan.who == i && d.armed.is_none() => {
                     let late = made - (d.when - LEAD + self.bodies[i].habit);
                     match timing(late, &self.patience(&d)) {
+                        // Pasa de largo: ni estirándose.
+                        Some(_) if self.short(&d) > STRETCH => self.air(i, None),
                         Some(u) => {
                             self.learn(i, late);
                             let stretch = (-d.plan.spare * 2.0).clamp(0.0, 1.0);
@@ -421,6 +430,16 @@ impl Rally {
             },
             _ => {}
         }
+    }
+
+    /// Lo lejos que se va a quedar de su sitio al golpear, aunque se lance a por la bola.
+    fn short(&self, d: &Due) -> f32 {
+        let (who, b) = (d.plan.who, &self.bodies[d.plan.who]);
+        let when = d.when.max(self.clock + SOONEST);
+        let stand = d.plan.stroke.stand(self.track.at(when - self.launched), self.end(who), b.tall);
+        // Lo que se pierde en arrancar, si no va ya hacia allí.
+        let v = b.v.dot((stand - b.at).normalize_or_zero());
+        (b.at.distance(stand) - (when - self.clock) * dash(b.run) + (dash(b.run) - v).powi(2) / 180.0).max(0.0)
     }
 
     /// Lo que se le perdona a una persona con esta bola: a una muy rápida no se le puede dar tarde,
@@ -535,7 +554,8 @@ impl Rally {
         let beaten = self.luck.unit() < bite * mix(1.0, 0.5, self.bodies[plan.who].skill) + mix(0.08, 0.0, self.bodies[plan.who].skill) && (serve || plan.stand.distance(self.bodies[plan.who].at) > 1.0);
         let b = &mut self.bodies[plan.who];
         let human = b.human;
-        (b.goal, b.hurry) = (plan.stand, 1.0);
+        // Una persona no maneja las piernas: si va justa, su tenista corre más.
+        (b.goal, b.hurry) = (plan.stand, if b.human { 1.0 + (0.1 - plan.spare).clamp(0.0, 0.4) } else { 1.0 });
         if !b.human {
             b.frozen = self.clock + mix(0.36, 0.18, b.skill) + if beaten { 0.9 } else { 0.0 };
         }
