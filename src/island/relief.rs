@@ -331,7 +331,7 @@ fn build() -> Land {
         let mouth = smooth(0.0, 0.5, water);
         let bank = lerp(h[id], h[id].min(water + 3.0 + (d - half) * 1.1).max(water + 0.7), mouth);
         let bed = water - 0.35 - 2.3 * (1.0 - (d / (half + 1.0)).powi(2)).max(0.0);
-        let dry = lerp(bank, h[id].max(water + 0.5 * mouth), smooth(half + 12.0, half + 36.0, d));
+        let dry = lerp(bank, lerp(h[id], h[id].max(water + 0.5), mouth), smooth(half + 12.0, half + 36.0, d));
         h[id] = if d < half + 1.0 { bed.min(h[id].max(-1.0)) } else { lerp(bed, dry, smooth(half + 0.5, half + 5.0, d)) };
     }
     // Y la poza, redonda y honda.

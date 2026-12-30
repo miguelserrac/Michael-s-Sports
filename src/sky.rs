@@ -65,13 +65,13 @@ impl Look {
     };
     /// Mañana luminosa: sol alto a la espalda, mar turquesa y cúmulos.
     pub const ISLE: Look = Look {
-        sun: hex(0xfff0d4),
-        lux: 12_400.0,
+        sun: hex(0xffeccb),
+        lux: 11_600.0,
         toward: Vec3::new(5.5, 10.0, 7.0),
         ambient: hex(0xdcebff),
         brightness: 820.0,
-        haze: Color::linear_rgb(0.40, 0.80, 1.22),
-        zenith: Color::linear_rgb(0.045, 0.30, 1.05),
+        haze: Color::linear_rgb(0.36, 0.95, 1.70),
+        zenith: Color::linear_rgb(0.050, 0.34, 1.25),
         glow: Color::linear_rgba(1.6, 1.45, 1.15, 0.12),
         cloud: Color::linear_rgb(1.75, 1.75, 1.75),
         cover: 0.42,

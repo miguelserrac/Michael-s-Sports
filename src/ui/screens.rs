@@ -84,7 +84,7 @@ fn title(p: &mut Ui, d: &mut Data) {
         });
     }
     p.spawn((
-        Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::MAX, ..centered(at(290.0, 424.0, 700.0, 76.0)) },
+        Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::MAX, ..centered(at(340.0, 424.0, 600.0, 76.0)) },
         jelly(CORAL),
         BorderColor::all(Color::WHITE),
         bevel(false),
