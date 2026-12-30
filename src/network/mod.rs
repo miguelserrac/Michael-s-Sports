@@ -20,7 +20,7 @@ use crossbeam_channel::Receiver;
 pub use server::NetEvent;
 pub use tls::home as private_dir;
 pub use protocol::{Button, Haptic, Os, Pad, PadKey, PhoneView};
-pub use sync::{AvatarChanged, Buzz, PhoneViews, SendViews, host};
+pub use sync::{AvatarChanged, Buzz, Emote, PhoneViews, SendViews, host};
 
 pub const DEFAULT_PORT: u16 = 7878;
 /// Puerto cifrado: los navegadores solo dan los sensores del móvil a páginas HTTPS.

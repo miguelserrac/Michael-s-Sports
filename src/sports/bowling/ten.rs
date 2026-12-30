@@ -26,6 +26,8 @@ pub struct Ten {
     since: usize,
     /// Repetición pedida, para cuando se paren los bolos.
     again: bool,
+    /// Entrada de la última bola.
+    frame: usize,
     /// Segundos de despedida, con quien va a ganar.
     end: Option<f32>,
 }
@@ -41,7 +43,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>, mu
     alley::overview(&mut rig);
     kit.commands.insert_resource(stage);
     let n = session.len();
-    kit.commands.insert_resource(Ten { sheets: vec![Sheet::default(); n], row: vec![0; n], planner: default(), since: 99, again: false, end: None });
+    kit.commands.insert_resource(Ten { sheets: vec![Sheet::default(); n], row: vec![0; n], planner: default(), since: 99, again: false, frame: 0, end: None });
 }
 
 pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
@@ -69,7 +71,10 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
     let tip = if up == 10 { h.court.say(me, "Balancea y suelta", "Desliza hacia arriba") } else { "Tira los que quedan" };
     match stage.run(&mut h, tip) {
         Some(Event::Thrown(l)) => facts(&mut h, l.speed, l.spin),
-        Some(Event::Done(r)) => score(&mut h, &mut stage, &mut b, me, r),
+        Some(Event::Done(r)) => {
+            b.frame = frame;
+            score(&mut h, &mut stage, &mut b, me, r);
+        }
         None => {}
     }
     show(&mut h, &b, me);
@@ -85,7 +90,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
     let (now, left) = b.sheets[me].next();
     let on = stage.on;
     b.planner = default();
-    if now == frame && !b.sheets[me].done() {
+    if now == b.frame && !b.sheets[me].done() {
         stage.collect(on, left < 10);
         stage.invite(&mut h.court, me, on);
         return;

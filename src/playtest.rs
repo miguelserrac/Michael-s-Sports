@@ -530,6 +530,90 @@ fn idle(part: usize) {
     }
 }
 
+/// A quien se va con el móvil conectado se le espera entero dos turnos; luego, un momento, y se
+/// dice. En cuanto hace algo, vuelve a tener todo su tiempo.
+#[test]
+fn nobody_waits_long_for_who_has_left() {
+    use crate::network::{PhoneView, PhoneViews};
+    use crate::play::court::Turns;
+    use crate::play::hud::Hud;
+    let mut g = Playtest::new().coarse(FPS);
+    g.play(ActivityId::TenFrames, 0, 2, 2);
+    sit(&mut g, 2);
+    g.until(60.0, "juego", |g| g.phase() == Phase::Play);
+    let gone = |g: &Playtest, i: usize| g.app.world().resource::<Turns>().away(i);
+    let waited = |g: &Playtest| g.app.world().resource::<Turns>().t;
+    let told = |g: &Playtest| g.app.world().resource::<Hud>().away.clone();
+    assert!(told(&g).is_empty());
+    g.until(200.0, "se han ido", |g| gone(g, 0) && gone(g, 1));
+    g.until(30.0, "aviso en la tele", |g| !told(g).is_empty());
+    let who = g.game().turn.unwrap();
+    let hint = |g: &Playtest| matches!(&g.app.world().resource::<PhoneViews>().0[who], Some(PhoneView::Pad { pad, .. }) if pad.hint.contains("¿Sigues ahí?"));
+    assert!(hint(&g), "y en el móvil");
+    // Ni un turno más se alarga.
+    let end = g.seconds + 60.0;
+    let mut long = 0.0f32;
+    while g.seconds < end && g.phase() == Phase::Play {
+        g.step();
+        long = long.max(waited(&g));
+    }
+    assert!((4.0..6.0).contains(&long), "{long} s de espera");
+    // Vuelve quien tiene el turno: se le espera como al principio.
+    g.until(60.0, "otro aviso", |g| !told(g).is_empty());
+    let who = g.game().turn.unwrap();
+    g.app.world_mut().write_message(Move { seat: who, act: Act::Grab });
+    g.run(0.3);
+    assert!(!gone(&g, who) && told(&g).is_empty());
+    g.until(30.0, "su tiempo entero", |g| waited(g) > 12.0);
+    assert_eq!(g.game().turn, Some(who));
+}
+
+/// En los bolos se tira una entrada, o una bola de las de cien, y le toca a quien sigue: nadie
+/// espera a que otro acabe su partida entera.
+#[test]
+fn bowlers_take_turns() {
+    let mut g = Playtest::new().coarse(FPS);
+    for id in [ActivityId::TenFrames, ActivityId::HundredPins] {
+        g.play(id, 0, 1, 3);
+        let mut order = vec![];
+        g.until(300.0, "dos vueltas", |g| g.phase() == Phase::Play);
+        while order.len() < 6 && g.phase() == Phase::Play {
+            g.fool(0.3);
+            if let Some(i) = g.game().turn.filter(|i| order.last() != Some(i)) {
+                order.push(i);
+            }
+        }
+        assert_eq!(order, [0, 1, 2, 0, 1, 2], "{id:?}");
+        let turns = &g.game().stats;
+        assert!(turns.iter().take(3).all(|s| s.contains_key("pins")), "{id:?}: {turns:?}");
+        g.act(UiAction::ExitToMenu);
+    }
+}
+
+/// En todo lo que va por turnos, los tres primeros han jugado ya en minuto y medio.
+#[test]
+fn everyone_gets_a_turn_soon() {
+    let mut g = Playtest::new().coarse(FPS);
+    for id in ActivityId::ALL.into_iter().filter(|a| a.spec().ready && a.spec().pace == crate::catalog::Pace::Turns && a.spec().players.1 > 2 && wanted(a.spec().slug)) {
+        // Los triples son una ronda entera cada uno.
+        if id == ActivityId::ThreePoint {
+            continue;
+        }
+        g.play(id, 0, 1, 3);
+        g.until(60.0, "juego", |g| g.phase() == Phase::Play);
+        let (from, mut seen) = (g.seconds, [false; 3]);
+        while seen.contains(&false) {
+            g.fool(0.3);
+            assert!(g.phase() == Phase::Play && g.seconds - from < 90.0, "{id:?}: {seen:?} en {:.0} s", g.seconds - from);
+            if let Some(i) = g.game().turn {
+                seen[i] = true;
+            }
+        }
+        println!("{id:?}: todos han jugado en {:.0} s", g.seconds - from);
+        g.act(UiAction::ExitToMenu);
+    }
+}
+
 /// Lo mismo en los retos: quien se va a por agua no deja la tele parada.
 #[test]
 #[ignore = "todos los retos con quien juega quieto: tarda"]

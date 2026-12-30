@@ -30,10 +30,9 @@ use crate::sky;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
-/// Segundos para tirar, cuándo se avisa y lo que se espera a quien ya ha dejado pasar una flecha.
+/// Segundos para tirar y cuándo se avisa.
 const LIMIT: f32 = 20.0;
 const WARN: f32 = 12.0;
-const ABSENT: f32 = 7.0;
 /// La flecha se ve más grande de lo que es, para que se siga desde el sofá.
 const BIG: f32 = 2.3;
 /// Lo que se clava la punta.
@@ -96,8 +95,6 @@ pub struct Round {
     warned: bool,
     /// Segundos que quedan de recordar que hay que mantener pulsado.
     slip: f32,
-    /// Ya ha dejado pasar alguna flecha sin tirar.
-    absent: Vec<bool>,
     plan: Option<Plan>,
     shot: Option<Shot>,
     /// Quien mira quiere ir más deprisa.
@@ -239,7 +236,6 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         full: 0.0,
         warned: false,
         slip: 0.0,
-        absent: vec![false; n],
         plan: None,
         shot: None,
         hurry: false,
@@ -512,7 +508,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         }
     } else {
         let c = *court.control(i);
-        let limit = if r.absent[i] { ABSENT } else { LIMIT };
+        let (warn, limit) = court.limits(i, WARN, LIMIT);
         // Adónde apunta la mano. Con sensores y dedo, más fino; el ratón va donde está el puntero.
         let raw = match c.source {
             Source::Sensors => Some(c.aim * 0.72),
@@ -526,7 +522,6 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         if c.grip {
             let pull = if c.source == Source::Touch { c.draw } else { c.draw.max((c.held / 0.9).min(1.0)) };
             r.draw = if c.source == Source::Touch { r.draw + (pull - r.draw) * (1.0 - (-18.0 * dt).exp()) } else { pull };
-            r.absent[i] = false;
         }
         r.full = if r.draw > 0.97 { r.full + dt } else { 0.0 };
         let shake = sway(r.t, tremble(r.draw, r.full) * court.level().pick(0.6, 1.0, 1.25));
@@ -553,9 +548,8 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         if loose.is_none() && (!c.grip && r.t > limit || r.t > limit + 5.0) {
             // Se acabó el tiempo: sale floja.
             loose = Some((s.sight(s.point(point)).normalize() * speed(0.62), r.clock));
-            r.absent[i] = true;
         }
-        if r.t > limit - (LIMIT - WARN) && !r.warned && !c.grip {
+        if r.t > warn && !r.warned && !c.grip {
             r.warned = true;
             court.buzz(i, Haptic::Turn);
             sfx(&mut kit.commands, Sfx::Tick);

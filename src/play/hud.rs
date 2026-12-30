@@ -62,6 +62,8 @@ pub struct Hud {
     pub gauges: Vec<Gauge>,
     /// Consejo de una línea, abajo.
     pub hint: String,
+    /// Aviso del marco cuando se espera a alguien que se ha ido: tapa el consejo.
+    pub away: String,
     /// De quién es el turno: su tarjeta se enciende.
     pub turn: Option<usize>,
     /// Las tarjetas las pinta el deporte.
@@ -350,8 +352,9 @@ fn layout(hud: &Hud, t: &Table) -> Vec<(Key, Rect, Piece)> {
     if !hud.clock.is_empty() {
         pin(("reloj", 0), full, Corner::Top, Piece::Clock(hud.clock.clone(), hud.subtitle.clone()));
     }
-    if !hud.hint.is_empty() {
-        pin(("consejo", 0), full, Corner::Bottom, Piece::Hint(hud.hint.clone()));
+    let hint = if hud.away.is_empty() { &hud.hint } else { &hud.away };
+    if !hint.is_empty() {
+        pin(("consejo", 0), full, Corner::Bottom, Piece::Hint(hint.clone()));
     }
     for (k, g) in hud.gauges.iter().enumerate() {
         pin(("barra", k), full, Corner::Bottom, Piece::Bar(g.clone()));

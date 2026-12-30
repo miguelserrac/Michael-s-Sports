@@ -460,13 +460,14 @@ impl Stage {
             let v = if on { (c.lean.x.abs() - 0.22).max(0.0).copysign(c.lean.x) } else { 0.0 };
             self.shift = (self.shift + v * 1.1 * dt).clamp(-throw::SHIFT, throw::SHIFT);
         }
-        let late = t > WARN;
+        let (warn, top) = h.court.limits(me, WARN, LIMIT);
+        let late = t > warn;
         if late && !self.warned {
             self.warned = true;
             h.court.buzz(me, Haptic::Turn);
             sfx(&mut h.kit.commands, Sfx::Tick);
         }
-        let end = LIMIT + if c.grip { 4.0 } else { 0.0 };
+        let end = top + if c.grip { 4.0 } else { 0.0 };
         if out.is_none() && self.pending.is_none() && t > end {
             out = Some(Swing::new(0.3).side(gauss(0.0, 0.2)));
         }

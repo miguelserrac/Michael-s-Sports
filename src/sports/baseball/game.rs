@@ -416,8 +416,10 @@ fn advance(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, ca
     match p.step {
         Step::Ready => {
             let robot = !p.human[p.pitcher];
-            if robot && p.t > p.pause || p.t > LIMIT {
-                let form = if robot { p.form[p.pitcher] } else { 0.15 };
+            let limit = if robot { LIMIT } else { court.limits(p.pitcher, WARN, LIMIT).1 };
+            if robot && p.t > p.pause || p.t > limit && !court.control(p.pitcher).grip || p.t > LIMIT {
+                let form = if robot { p.form[p.pitcher] } else { 0.35 };
+                court.lapse(p.pitcher);
                 p.pitch = ai::pitch(form, &p.game, p.last, haste(court.level()), &mut noise);
                 windup(p, s, ARM + if p.pitch.kind == Kind::Slow { 0.12 } else { 0.0 });
             }

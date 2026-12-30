@@ -32,7 +32,6 @@ use crate::ui::world::WorldLabel;
 
 const LIMIT: f32 = 20.0;
 const WARN: f32 = 12.0;
-const ABSENT: f32 = 6.0;
 const PACE: f32 = 3.2;
 const DOTS: usize = 22;
 /// Boca de Kiko en pleno salto, respecto a sus patas: alto y adelante.
@@ -102,7 +101,6 @@ pub struct Round {
     mouthful: Option<usize>,
     wet: bool,
     warned: bool,
-    absent: Vec<bool>,
     hurry: bool,
     side: f32,
 }
@@ -219,7 +217,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         meadow, cards: vec![Card::default(); n], discs, now: 0, stage, seed, who: 0, step: Step::Arrive, t: 0.0, clock: 0.0, form: vec![], avatars: vec![], looks,
         discs_e, bites, beam, kiko, targets, balloons, dots, wind: Vec3::ZERO, base: Vec2::NEG_Y, angle: 0.0, need: 0.5, preview: default(), seen: (0.0, 0.0), power: 0.0,
         plan: None, shot: None, trace: default(), chase: Chase { when: 9.0, at: Vec3::ZERO, how: Grab::Floor }, pops: vec![], popped: 0, next: 0, from: HOME, award: default(),
-        mouthful: None, wet: false, warned: false, absent: vec![false; n], hurry: false, side: 1.0,
+        mouthful: None, wet: false, warned: false, hurry: false, side: 1.0,
     };
     r.read(Difficulty::Easy);
     for i in 0..n {
@@ -454,12 +452,11 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         }
     } else {
         let c = *court.control(i);
-        let limit = if r.absent[i] { ABSENT } else { LIMIT };
+        let (warn, limit) = court.limits(i, WARN, LIMIT);
         if c.source == Source::Keys {
             r.angle = (r.angle + c.lean.x * dt * 0.40).clamp(-0.8, 0.8);
         }
         let busy = c.grip || c.draw > 0.1 && c.source != Source::Sensors;
-        r.absent[i] &= !busy;
         r.power = c.draw;
         for act in moves.iter().filter(|m| m.0 == i).map(|m| m.1) {
             match act {
@@ -470,9 +467,8 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         }
         if fire.is_none() && (r.t > limit && !busy || r.t > limit + 5.0) {
             fire = Some((shoot(r, Swing { power: r.need * 0.7, side: 0.0, lift: 0.0, spin: 0.0, ago: 0.0 }, Source::Keys, Difficulty::Hard), 0.17));
-            r.absent[i] = true;
         }
-        if r.t > limit - (LIMIT - WARN) && !r.warned && !busy {
+        if r.t > warn && !r.warned && !busy {
             r.warned = true;
             court.buzz(i, Haptic::Turn);
             sfx(&mut kit.commands, Sfx::Tick);

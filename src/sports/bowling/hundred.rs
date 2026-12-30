@@ -120,7 +120,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Hundred>) {
         stage.farewell(&mut h, best);
         return;
     }
-    let next = if b.balls[me].len() > b.balls[(me + 1) % n].len() || n == 1 { (me + 1) % n } else { me };
+    let next = (me + 1) % n;
     stage.calm(&mut h);
     stage.invite(&mut h.court, next, 0);
 }
