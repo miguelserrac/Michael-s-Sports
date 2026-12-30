@@ -64,7 +64,7 @@ pub static SPORT: SportDef = SportDef {
     ],
     champion: Champion {
         name: "Tina Gancho",
-        line: "«Tranquila, solo duele el orgullo.»",
+        line: "«Calma: solo duele el orgullo.»",
         look: || AvatarSpec::guest("boxeo", "Tina Gancho", 15),
     },
     plugin,
