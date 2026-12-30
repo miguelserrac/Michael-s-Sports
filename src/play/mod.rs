@@ -13,6 +13,7 @@ pub mod fx;
 pub mod hud;
 pub mod intro;
 pub mod movers;
+pub mod race;
 pub mod replay;
 pub mod results;
 pub mod tutorial;
