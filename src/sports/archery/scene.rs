@@ -307,6 +307,17 @@ fn battlements(g: &mut Geo, c: Vec3, half: Vec3) {
     }
 }
 
+/// Pieza de un puesto: solo está mientras se tira en él, para que no tape a los demás.
+#[derive(Component)]
+pub struct Local(pub usize);
+
+pub fn change(breeze: Option<Res<Breeze>>, mut q: Query<(&Local, &mut Visibility)>) {
+    let Some(b) = breeze else { return };
+    for (k, mut v) in &mut q {
+        v.set_if_neq(if k.0 == b.stage { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
 /// Ruedas que giran con las dianas: puesto y vuelta.
 #[derive(Component)]
 pub struct Mill(pub usize);
@@ -315,21 +326,32 @@ pub struct Mill(pub usize);
 pub fn stage(kit: &mut Kit, k: usize, s: &Stage, kids: &mut Vec<Entity>) -> Vec<Entity> {
     let frame = s.frame();
     let temple = s.solids.iter().any(|o| matches!(o, super::physics::Solid::Post(_, r, h) if *r == 0.6 && *h > 6.0));
-    kids.push(kit.toy(dais(), frame));
+    let mut own = vec![kit.toy(dais(), frame)];
     // En algún puesto no hay nada más que las dianas.
     if s.solids.iter().any(|_| !temple) || s.marks.iter().any(|m| matches!(m.path, Path::Slide(..) | Path::Flip(..) | Path::Wheel(..))) {
-        kids.push(kit.toy(fixed(s, temple), frame));
+        own.push(kit.toy(fixed(s, temple), frame));
     }
     if let Some((m, Path::Wheel(r, ..))) = s.marks.first().map(|m| (m, m.path)) {
         let e = kit.toy(mill(r), frame * Transform::from_translation(m.at));
         kit.commands.entity(e).insert(Mill(k));
-        kids.push(e);
+        own.push(e);
     }
-    s.marks.iter().map(|m| {
-        let e = mark(kit, m);
-        kids.push(e);
-        e
-    }).collect()
+    own.extend(sock(kit, k, frame.transform_point(s.beside(0.7, s.far.min(24.0) * 0.78)), 1.0));
+    if s.far > 26.0 {
+        own.extend(sock(kit, k, frame.transform_point(s.beside(-0.72, s.far * 0.86)), 1.5));
+    }
+    let marks: Vec<Entity> = s.marks.iter().map(|m| mark(kit, m)).collect();
+    // Los globos adornan el cielo toda la partida.
+    if !matches!(s.marks[0].kind, Kind::Balloon(..)) {
+        own.extend(&marks);
+    } else {
+        kids.extend(&marks);
+    }
+    for e in &own {
+        kit.commands.entity(*e).insert(Local(k));
+    }
+    kids.extend(own);
+    marks
 }
 
 /// Rueda de madera con cangilones, detrás de las dianas.
@@ -372,7 +394,7 @@ pub struct Breeze {
 }
 
 /// Poste con su manga a rayas, a un lado de la diana.
-pub fn sock(kit: &mut Kit, k: usize, at: Vec3, size: f32) -> [Entity; 2] {
+fn sock(kit: &mut Kit, k: usize, at: Vec3, size: f32) -> [Entity; 2] {
     let mut g = Geo::new();
     g.tex(Tex::Wood).capsule(Vec3::NEG_Y * 0.3, Vec3::Y * 3.3, 0.05, 0.04, hex(0xf6f1e6));
     g.tex(Tex::Plain).ball(Vec3::Y * 3.36, 0.08, RINGS[4]);
@@ -478,7 +500,7 @@ fn pond() -> Geo {
             g.append(&decor::tuft(hex(0x5aa845), k), Transform::from_xyz(p.x, GROUND, p.y).with_scale(Vec3::splat(1.6)));
         }
         // Juncos en las esquinas, donde no tapan.
-        if matches!(k, 2..=9 | 26..=32) {
+        if matches!(k, 55..=60 | 26..=32) {
             for i in 0..4 {
                 let p = pond_rim(a + 0.03 * i as f32, 0.9 + 0.03 * i as f32);
                 let h = 1.0 + 0.7 * dice(k * 5 + i);

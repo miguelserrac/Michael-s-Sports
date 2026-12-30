@@ -141,7 +141,7 @@ impl Round {
 /// Sitio de quien espera: en dos filas a la izquierda, fuera de la vista de quien apunta y detrás
 /// de la raya. En los ejes del puesto.
 fn bench(k: usize) -> Vec3 {
-    Vec3::new(-3.1 - 0.95 * (k / 2) as f32 - 0.45 * (k % 2) as f32, FLOOR, 0.9 + 1.25 * (k % 2) as f32)
+    Vec3::new(-2.8 - 1.25 * (k / 2) as f32 - 0.62 * (k % 2) as f32, FLOOR, 0.7 + 1.3 * (k % 2) as f32)
 }
 
 /// Colocación de cada uno en un puesto: `me` en la tarima y los demás esperando, mirando a la diana.
@@ -172,7 +172,7 @@ fn portrait(s: &Stage, n: usize) -> (Vec3, Vec3, f32) {
     let f = s.frame();
     // Con más gente, más lejos y más a la izquierda.
     let k = (n as f32 - 1.0) / 7.0;
-    (f.transform_point(Vec3::new(1.5 - 0.6 * k, 1.75, -4.4 - 2.6 * k)), f.transform_point(Vec3::new(-0.6 - 1.7 * k, 1.05, 0.4)), 0.62)
+    (f.transform_point(Vec3::new(1.5 - 1.6 * k, 1.75, -4.4 - 3.0 * k)), f.transform_point(Vec3::new(-0.6 - 2.3 * k, 1.05 + 0.1 * k, 0.4)), 0.62)
 }
 
 /// Plano de llegada: por encima de la diana y hasta el hombro de quien tira.
@@ -191,14 +191,6 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
     let course = game.option.min(COURSES.len() - 1);
     let mut kids = vec![];
     let marks = COURSES[course].iter().enumerate().map(|(k, s)| scene::stage(&mut kit, k, s, &mut kids)).collect::<Vec<_>>();
-    for (k, s) in COURSES[course].iter().enumerate() {
-        let f = s.frame();
-        let near = f.transform_point(Vec3::new(4.9, FLOOR, -s.far.min(24.0) * 0.78));
-        kids.extend(scene::sock(&mut kit, k, near, 1.0));
-        if s.far > 26.0 {
-            kids.extend(scene::sock(&mut kit, k, f.transform_point(Vec3::new(-4.6, FLOOR, -s.far * 0.86)), 1.5));
-        }
-    }
     kids.extend(scene::petals(&mut kit));
     scene::fires(&mut kit, &COURSES[course][STAGES - 1], &mut kids);
     let first = &COURSES[course][0];
@@ -268,8 +260,7 @@ fn pose(r: &Round, marks: &mut Query<&mut Transform, (Without<Actor>, Without<Mi
                 let up = p.translation.y - m.at.y;
                 p.scale = Vec3::splat((ease(up / 0.7) * ease((span - up) / 0.9)).max(1e-3));
             }
-            // Las dianas de los otros puestos no están, para no confundir; los globos sí adornan.
-            if (k != r.stage && !matches!(m.path, Path::Rise(..))) || (k == r.stage && r.broken.contains(&(i, m.lap(r.clock)))) {
+            if k == r.stage && r.broken.contains(&(i, m.lap(r.clock))) {
                 p.scale = Vec3::splat(1e-3);
             }
             *t = frame * p;
@@ -383,7 +374,7 @@ pub fn play(
         Step::Finale => {
             if r.t > 2.8 {
                 let places = rules::places(&r.cards);
-                let reports = r.cards.iter().zip(places).map(|(c, place)| Report { place, mark: Some(c.total() as f32), detail: format!("{} puntos, {}", c.total(), if c.tens() == 1 { "un diez".into() } else { format!("{} dieces", c.tens()) }), stats: default() }).collect();
+                let reports = r.cards.iter().zip(places).map(|(c, place)| Report { place, mark: Some(c.total() as f32), detail: detail(c, n), stats: default() }).collect();
                 w.sight.0.at = None;
                 court.finish(reports);
             }
@@ -423,6 +414,15 @@ fn arrive(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
         w.sky.want = later(w.lobby.daytime);
     }
     fx::shout(&mut kit.commands, s.name, if r.stage == STAGES - 1 { hex(0xff6a3c) } else { hex(0x17a3a8) }, 2.0);
+}
+
+/// Lo que se lee en la tabla: con mucha gente solo caben los puntos.
+fn detail(c: &Card, n: usize) -> String {
+    match c.tens() {
+        1 if n < 5 => format!("{} puntos, un diez", c.total()),
+        k if n < 5 => format!("{} puntos, {k} dieces", c.total()),
+        _ => format!("{} puntos", c.total()),
+    }
 }
 
 fn next_archer(court: &mut Court, r: &mut Round, w: &mut Stagecraft) {

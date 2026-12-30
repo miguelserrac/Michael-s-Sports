@@ -356,6 +356,12 @@ impl Stage {
         v.eye + d * ((-self.far - v.eye.z) / d.z)
     }
 
+    /// Sitio en el suelo, a `z` metros, que se ve en la parte `side` del ancho de la pantalla.
+    pub fn beside(&self, side: f32, z: f32) -> Vec3 {
+        let (eye, p) = (self.view().eye, self.point(Vec2::X * side));
+        eye.lerp(p, (eye.z + z) / (eye.z - p.z)).with_y(FLOOR)
+    }
+
     /// Radio de una diana normal a esta distancia: con él se mide la puntería de la CPU.
     pub fn reach(&self) -> f32 {
         0.6 + 0.02 * self.far

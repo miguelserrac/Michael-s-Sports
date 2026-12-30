@@ -83,7 +83,7 @@ fn aid(level: crate::state::Difficulty) -> f32 {
 
 fn plugin(app: &mut App) {
     crate::play::install(app, ActivityId::Archery, round::setup, round::play);
-    app.add_systems(Update, (scene::blow, sight::draw).run_if(in_state(crate::state::Screen::Match).and(crate::play::is(ActivityId::Archery))));
+    app.add_systems(Update, (scene::change, scene::blow, sight::draw).run_if(in_state(crate::state::Screen::Match).and(crate::play::is(ActivityId::Archery))));
 }
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
