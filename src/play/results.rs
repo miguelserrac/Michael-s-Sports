@@ -362,9 +362,14 @@ fn relay(p: &mut Ui, d: Drill, game: &Match, session: &Session, photos: &mut Pho
     });
 }
 
+/// La medalla de una marca, la haga quien la haga: la CPU no la gana, pero se enseña.
+fn reached(game: &Match, d: Drill, i: usize) -> u8 {
+    game.reports.get(i).and_then(|r| r.mark).map_or(0, |m| d.medal(m))
+}
+
 /// Un reto de entrenamiento: la medalla y lo que falta para la siguiente.
 fn drill(p: &mut Ui, game: &Match, progress: &Progress, session: &Session, photos: &mut Photos) {
-    let Some((d, medal, better)) = game.gains.first().and_then(|g| g.drill).or(game.drill.map(|d| (d, 0, false))) else { return };
+    let Some((d, medal, better)) = game.gains.first().and_then(|g| g.drill).or(game.drill.map(|d| (d, reached(game, d, 0), false))) else { return };
     let info = d.info();
     let who = game.gains.first().map_or(0, |g| g.player);
     let mark = game.reports.get(who).and_then(|r| r.mark);
