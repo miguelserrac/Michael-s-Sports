@@ -7,6 +7,9 @@ use super::rules::*;
 use crate::motion::Swing;
 use crate::sports::tennis::ai::{Luck, mix};
 
+/// Lo buena que es la CPU y lo que se perdona, en fácil, medio y difícil.
+pub const SKILLS: [f32; 3] = [0.35, 0.50, 0.72];
+pub const LEVELS: [f32; 3] = [0.0, 0.30, 0.60];
 /// Paso de la simulación.
 pub const STEP: f32 = 1.0 / 120.0;
 /// Borde de la tarima y distancia de combate.
@@ -503,7 +506,7 @@ pub mod tests {
             assert_eq!(b.men[0].dazed(), stops);
             assert_eq!(b.events.iter().any(|e| matches!(e, News::Blocked { who: 0, by: 1, .. })), stops);
             assert_eq!(b.events.iter().any(|e| matches!(e, News::Hit { who: 0, .. })), !stops);
-            assert!(stops == ((b.men[1].at - was).abs() < 0.12), "{was} {}", b.men[1].at);
+            assert!(stops == (b.men[1].at > was - 0.12), "{was} {}", b.men[1].at);
         }
     }
 
@@ -571,7 +574,7 @@ pub mod tests {
 
     #[test]
     fn a_child_wins_on_easy_and_the_champion_is_hard() {
-        let (easy, medium, hard, champion) = (table(0.35, 0.0, CHILD), table(0.62, 0.5, GOOD), table(0.86, 1.0, GOOD), table(1.0, 1.0, GOOD));
+        let (easy, medium, hard, champion) = (table(SKILLS[0], LEVELS[0], CHILD), table(SKILLS[1], LEVELS[1], GOOD), table(SKILLS[2], LEVELS[2], GOOD), table(1.0, LEVELS[2], GOOD));
         assert!(easy.0 > 0.65 && (0.45..0.95).contains(&medium.0));
         assert!(hard.0 <= medium.0 + 0.05 && champion.0 <= hard.0 + 0.08 && (0.05..0.60).contains(&champion.0));
         assert!([easy, medium, hard, champion].iter().all(|t| (25.0..160.0).contains(&t.1)));

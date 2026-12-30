@@ -235,7 +235,8 @@ pub fn impact(kit: &mut Kit, court: &mut Court, who: usize, at: Vec3, feet: Vec2
     court.buzz(who, if u.abs() < SWEET { Haptic::Good } else { Haptic::Hit });
     if u.abs() < SWEET {
         court.stat(who, "perfect", 1.0);
-        fx::perfect(kit, at, Vec3::Y, PLAYER_COLORS[who]);
+        fx::sparks(kit, at, Vec3::Y, PLAYER_COLORS[who], 0.5);
+        fx::ring(kit, at, Vec3::Y, lighten(PLAYER_COLORS[who], 0.4), 0.32);
     }
     let (text, c) = verdict(u, shot);
     if !text.is_empty() {

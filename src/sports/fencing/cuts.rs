@@ -254,7 +254,7 @@ impl Table {
         for i in 0..2 {
             let k = self.men[i].skill;
             let bell = self.thing == Thing::Bell;
-            let (react, slip) = (mix(1.12, 0.42, k) + self.luck.gauss() * mix(0.20, 0.07, k), self.luck.unit() < mix(0.16, 0.03, k));
+            let (react, slip) = (0.52 + 0.85 * (1.0 - k).powf(1.6) + 0.5 * (0.5 - self.level).max(0.0) + self.luck.gauss() * mix(0.24, 0.13, k), self.luck.unit() < mix(0.16, 0.03, k));
             // Con la campana solo pica quien se equivoca.
             self.men[i].plan = (!bell || slip).then(|| (self.clock + react.max(0.28), if slip && !bell { (self.dir + 2 + 2 * (self.luck.unit() * 3.0) as u8) % 8 } else { self.dir }));
         }

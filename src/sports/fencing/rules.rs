@@ -19,6 +19,11 @@ pub fn nearest(v: Vec2) -> u8 {
     ((v.x.atan2(v.y) / FRAC_PI_4).round() as i32).rem_euclid(8) as u8
 }
 
+/// Cómo se dice, para el móvil.
+pub fn label(dir: u8) -> &'static str {
+    ["hacia arriba", "arriba a la derecha", "a la derecha", "abajo a la derecha", "hacia abajo", "abajo a la izquierda", "a la izquierda", "arriba a la izquierda"][dir as usize % 8]
+}
+
 /// El corte de un gesto. Una estocada sin barrido baja de frente.
 pub fn cut_of(s: &Swing) -> (u8, Vec2) {
     let v = Vec2::new(s.side, s.lift);

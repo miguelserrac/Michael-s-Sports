@@ -608,6 +608,37 @@ impl Geo {
         n
     }
 
+    /// La mitad que queda del lado de `n` al partir por un plano que pasa por el origen, con la
+    /// tapa del corte lisa y de color `inside`. Para piezas macizas y más o menos convexas.
+    pub fn sliced(mut self, n: Vec3, inside: Color) -> Self {
+        self.settle();
+        let (mut idx, mut rim) = (vec![], vec![]);
+        for t in std::mem::take(&mut self.idx).chunks(3) {
+            let d = [0, 1, 2].map(|k| self.pos[t[k] as usize].dot(n));
+            let mut poly = vec![];
+            for k in 0..3 {
+                let j = (k + 1) % 3;
+                if d[k] >= 0.0 {
+                    poly.push(t[k]);
+                }
+                if (d[k] >= 0.0) != (d[j] >= 0.0) {
+                    let v = self.between(t[k], t[j], d[k] / (d[k] - d[j]));
+                    rim.push(self.pos[v as usize]);
+                    poly.push(v);
+                }
+            }
+            (2..poly.len()).for_each(|k| idx.extend([poly[0], poly[k - 1], poly[k]]));
+        }
+        self.idx = idx;
+        let mid = rim.iter().sum::<Vec3>() / rim.len().max(1) as f32;
+        self.tex(Tex::Plain);
+        for e in rim.chunks_exact(2) {
+            let (a, b) = if (e[0] - mid).cross(e[1] - mid).dot(n) < 0.0 { (e[0], e[1]) } else { (e[1], e[0]) };
+            self.fan(mid, &[a, b], |_| -n, inside);
+        }
+        self
+    }
+
     /// Pesos por vértice (sin espacio de color) que interpreta el sombreador de terreno.
     pub fn weigh(&mut self, f: impl Fn(Vec3, Vec3) -> Vec4) -> &mut Self {
         for i in 0..self.pos.len() {
@@ -663,6 +694,17 @@ pub fn heart_outline(size: f32) -> Vec<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sliced_ball_is_a_closed_half() {
+        let mut g = Geo::new();
+        g.ellipsoid_res(Vec3::ZERO, Vec3::ONE, Color::WHITE, 24, 16);
+        let half = g.sliced(Vec3::new(0.6, 0.8, 0.0), Color::BLACK);
+        assert!(half.sound() && half.pos.iter().enumerate().all(|(i, p)| !half.idx.contains(&(i as u32)) || p.dot(Vec3::new(0.6, 0.8, 0.0)) > -1e-4));
+        // El volumen de media bola, contando la tapa.
+        let volume: f32 = half.idx.chunks(3).map(|t| { let [a, b, c] = [0, 1, 2].map(|k| half.pos[t[k] as usize]); a.dot(b.cross(c)) / 6.0 }).sum();
+        assert!((1.9..2.12).contains(&volume), "{volume}");
+    }
 
     #[test]
     fn a_slat_is_a_closed_box_facing_out() {
