@@ -390,7 +390,8 @@ fn draw(st: &Stage, people: &[usize], at: &[Transform], q: &mut Bits, now: f32, 
                 let to = d.who[*j].plane.pos - from;
                 let way = to.normalize_or(Vec3::NEG_Z);
                 // En corona alrededor del avión; más grande cuanto más cerca está.
-                t.translation = from + way * 4.3;
+                // La que mira hacia atrás baja un poco, para no tapar la avioneta.
+                t.translation = from + way * 4.3 - Vec3::Y * 3.2 * (-way.dot(me.dir())).max(0.0);
                 // Tumbada hacia quien mira, para que se vea entera y no de canto.
                 t.rotation = Quat::from_axis_angle(Quat::from_rotation_y(me.yaw) * Vec3::NEG_X, 0.7) * Quat::from_rotation_arc(Vec3::NEG_Z, way);
                 t.scale = Vec3::splat(0.55 + 0.75 * (1.0 - to.length() / 180.0).clamp(0.0, 1.0));
@@ -439,6 +440,8 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     }
     court.hud.hint.clear();
     if st.end.is_some() {
+        court.hud.clock.clear();
+        court.hud.subtitle.clear();
         return;
     }
     let left = (TIME - d.clock).max(0.0).ceil() as u32;
