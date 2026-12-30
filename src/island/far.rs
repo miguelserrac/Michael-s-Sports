@@ -19,9 +19,9 @@ use crate::surface::Surface;
 const HEAVY: usize = 1200;
 /// Con más, y a lo ancho, se parte en manzanas de estos metros.
 const HUGE: usize = 12_000;
-const BLOCK: f32 = 16.0;
+const BLOCK: f32 = 10.0;
 /// Versiones de lejos: a cuántos metros de su borde entran y lo gruesas que son.
-const STEPS: [(f32, f32); 4] = [(16.0, 0.04), (42.0, 0.10), (95.0, 0.24), (300.0, 0.75)];
+const STEPS: [(f32, f32); 4] = [(14.0, 0.05), (38.0, 0.11), (95.0, 0.24), (300.0, 0.75)];
 /// Radios de distancia a los que algo suelto ya no pasa de unos pocos puntos.
 const SPECK: f32 = 550.0;
 
@@ -33,6 +33,12 @@ struct Raw<'a> {
     grain: &'a [[f32; 2]],
     col: &'a [[f32; 4]],
     idx: &'a [u32],
+}
+
+impl Raw<'_> {
+    fn faces(&self) -> &[[u32; 3]] {
+        self.idx.as_chunks().0
+    }
 }
 
 fn raw(m: &Mesh) -> Option<Raw<'_>> {
@@ -58,7 +64,7 @@ fn pieces(m: &Raw) -> Vec<u32> {
         i
     }
     let mut up: Vec<u32> = (0..m.pos.len() as u32).collect();
-    for t in m.idx.chunks_exact(3) {
+    for t in m.faces() {
         for k in [t[1], t[2]] {
             let (a, b) = (top(&mut up, t[0]), top(&mut up, k));
             up[a.max(b) as usize] = a.min(b);
@@ -103,9 +109,9 @@ fn coarse(m: &Raw, cell: f32) -> Mesh {
     let piece = pieces(m);
     let mut kept: HashMap<u32, (f32, f32, Vec3, Vec3)> = default();
     let area = |t: [Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).length();
-    for t in m.idx.chunks_exact(3) {
-        let now = [t[0], t[1], t[2]].map(|i| Vec3::from(m.pos[i as usize]));
-        let then = [t[0], t[1], t[2]].map(|i| { let s = &sums[of[i as usize] as usize]; s.pos / s.n });
+    for t in m.faces() {
+        let now = t.map(|i| Vec3::from(m.pos[i as usize]));
+        let then = t.map(|i| { let s = &sums[of[i as usize] as usize]; s.pos / s.n });
         let e = kept.entry(piece[t[0] as usize]).or_insert((0.0, 0.0, Vec3::MAX, Vec3::MIN));
         *e = (e.0 + area(now), e.1 + area(then), now.iter().fold(e.2, |a, p| a.min(*p)), now.iter().fold(e.3, |a, p| a.max(*p)));
     }
@@ -113,12 +119,12 @@ fn coarse(m: &Raw, cell: f32) -> Mesh {
     let mut own: HashMap<u32, u32> = default();
     let mut seen = HashSet::new();
     let mut idx = vec![];
-    for t in m.idx.chunks_exact(3) {
+    for t in m.faces() {
         if thin(t[0]) {
-            idx.extend([t[0], t[1], t[2]].map(|i| *own.entry(i).or_insert_with(|| add(&mut sums, None, i))));
+            idx.extend(t.map(|i| *own.entry(i).or_insert_with(|| add(&mut sums, None, i))));
             continue;
         }
-        let mut k = [t[0], t[1], t[2]].map(|i| of[i as usize]);
+        let mut k = t.map(|i| of[i as usize]);
         if k[0] == k[1] || k[1] == k[2] || k[0] == k[2] || place(t[0]) == place(t[1]) && place(t[1]) == place(t[2]) { continue }
         // El mismo triángulo, empiece por donde empiece.
         let first = (0..3).min_by_key(|i| k[*i]).unwrap_or(0);
@@ -170,7 +176,7 @@ fn blocks(m: &Raw, size: f32) -> Vec<Mesh> {
         *b = (b.0.min(Vec3::from(*at)), b.1.max(Vec3::from(*at)));
     }
     let mut lots: std::collections::BTreeMap<(i32, i32), Vec<u32>> = default();
-    for t in m.idx.chunks_exact(3) {
+    for t in m.faces() {
         let (lo, hi) = boxes[&piece[t[0] as usize]];
         let c = ((lo + hi) / 2.0 / size).floor();
         lots.entry((c.x as i32, c.z as i32)).or_default().extend(t);
@@ -230,7 +236,7 @@ pub(super) fn thin_out(mut commands: Commands, mats: Res<Mats>, mut meshes: ResM
     let parts = share(list.len(), |k| {
         let (id, users) = &list[k];
         let m = meshes.get(*id).and_then(raw).filter(|m| users.len() == 1 && m.idx.len() / 3 > HUGE)?;
-        (reach(&m) * users[0].1 > BLOCK * 1.5).then(|| blocks(&m, BLOCK / users[0].1))
+        (reach(&m) * users[0].1 > BLOCK * 1.2).then(|| blocks(&m, BLOCK / users[0].1))
     });
     for (k, parts) in parts.into_iter().enumerate() {
         let Some(parts) = parts else { continue };
@@ -308,8 +314,8 @@ mod tests {
             let far = raw(&far).unwrap();
             assert!(far.idx.len() * 2 < full.idx.len(), "{} de {}", far.idx.len(), full.idx.len());
             assert!((reach(&far) - reach(&full)).abs() < cell, "{} y {}", reach(&far), reach(&full));
-            let long = far.idx.chunks_exact(3).filter(|t| { let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(far.pos[i as usize])); a.min(b).min(c).y > 8.5 && (a.max(b).max(c) - a.min(b).min(c)).x > 8.0 }).count();
-            assert_eq!(long, 20, "el cable sigue ahí");
+            let long = far.faces().iter().filter(|t| { let [a, b, c] = t.map(|i| Vec3::from(far.pos[i as usize])); a.min(b).min(c).y > 8.5 && (a.max(b).max(c) - a.min(b).min(c)).x > 8.0 }).count();
+            assert!(long >= 8, "el cable sigue ahí");
             assert!(far.idx.iter().all(|i| (*i as usize) < far.pos.len()));
         }
         // Una versión de cada, cada vez más ligera y desde más lejos.

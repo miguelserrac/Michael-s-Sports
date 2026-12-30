@@ -476,7 +476,8 @@ fn census(s: &mut Studio, place: Transform) -> String {
         top.sort_by_key(|l| std::cmp::Reverse(l.1));
         format!("{} objetos, {} mallas, {}k triángulos ({})", list.len(), lots.len(), total / 1000, top.into_iter().take(8).map(|(n, t, p)| format!("{n}x{} en {:.0},{:.0}", t / n, p.x, p.z)).collect::<Vec<_>>().join(" "))
     };
-    format!("imagen: {} | sombras: {}", tally(world, &main), tally(world, &shade))
+    let cams: Vec<isize> = world.query_filtered::<&Camera, With<Camera3d>>().iter(world).filter(|c| c.is_active).map(|c| c.order).collect();
+    format!("cámaras {cams:?} imagen: {} | sombras: {}", tally(world, &main), tally(world, &shade))
 }
 
 /// Los 80 rincones de cerca: `isla-rincon-00` a `isla-rincon-79`, los que salgan a esa hora.
@@ -614,6 +615,13 @@ fn menus(s: &mut Studio) {
             }
             s.snap(&name);
         }
+    }
+    // El rótulo de F3.
+    if s.wants("menu-f3") {
+        s.act(UiAction::Goto(Screen::Setup));
+        s.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::F3);
+        s.run(2.0);
+        s.snap("menu-f3");
     }
     // Una pantalla que sale y otra que entra, en tres instantes.
     for k in 0..3 {

@@ -206,7 +206,7 @@ fn arrange(
     let whole = picture.inner(size);
     let sizes: Vec<UVec2> = if owners.is_empty() && whole == size { vec![] } else { rects.iter().map(|r| (whole.as_vec2() * r.size() / CANVAS).round().as_uvec2().max(UVec2::ONE)).collect() };
     let want = Some((owners.clone(), size, factor, sizes.clone()));
-    if *shown == want {
+    if *shown == want && !outlet.is_changed() {
         return;
     }
     *shown = want;

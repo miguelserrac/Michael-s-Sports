@@ -271,7 +271,7 @@ impl Default for Pulse {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Picture>().init_resource::<Pulse>().add_systems(PreUpdate, (beat, (note, sign).run_if(on_screen)).chain());
+    app.init_resource::<Picture>().init_resource::<Pulse>().add_systems(PreUpdate, (beat, note.run_if(on_screen), sign.run_if(resource_exists::<RenderAdapterInfo>)).chain());
 }
 
 /// En las pruebas, que van sin ventana ni tarjeta o con una de mentira, el tiempo no dice nada.

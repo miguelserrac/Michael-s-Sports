@@ -6,6 +6,7 @@ use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, Mater
 use bevy::prelude::*;
 use bevy::core_pipeline::core_3d::Opaque3d;
 use bevy::platform::collections::HashMap;
+use bevy::render::batching::sort_binned_render_phase;
 use bevy::render::render_phase::ViewBinnedRenderPhases;
 use bevy::render::render_resource::{AsBindGroup, CachedRenderPipelineId, Face, PipelineCache, PipelineDescriptor, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::render::{Render, RenderApp, RenderSystems};
@@ -196,7 +197,8 @@ impl Maker {
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Surface>::default());
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
-        render.add_systems(Render, in_order.in_set(RenderSystems::PhaseSort));
+        // Bevy ordena por número de receta para agrupar; esto va después y no deshace los grupos.
+        render.add_systems(Render, in_order.in_set(RenderSystems::PhaseSort).after(sort_binned_render_phase::<Opaque3d>));
     }
     let shader = Shader::from_wgsl(include_str!("shaders/surface.wgsl"), "surface.wgsl");
     app.world_mut()
