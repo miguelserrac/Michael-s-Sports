@@ -18,7 +18,7 @@ use crate::props;
 use crate::state::Daytime;
 use crate::textures::Tex;
 
-const CLAY: Color = hex(0xe07a5c);
+const CLAY: Color = hex(0xcf6a4e);
 const TEAL: Color = hex(0x2f9384);
 const DEEP: Color = hex(0x1f5f62);
 const LINE: Color = hex(0xfdfaf2);
@@ -331,13 +331,20 @@ pub fn ball(kit: &mut Kit, kids: &mut Vec<Entity>) {
         g.surface(48, 1, true, |u, v| { let a = -u * std::f32::consts::TAU; Vec3::new(a.cos(), a.sin(), 0.0) * (0.86 + 0.14 * v) }, |_, _| Color::WHITE);
         g
     });
-    let (soft, gold) = (unlit(kit, "aro", Color::srgba(1.0, 1.0, 1.0, 0.85)), unlit(kit, "aro", Color::srgba(1.0, 0.80, 0.20, 0.95)));
+    let goal = kit.cached("diana de golpe", || {
+        let mut g = Geo::new();
+        for s in [1.0f32, -1.0] {
+            g.surface(40, 1, true, move |u, v| { let a = s * u * std::f32::consts::TAU; Vec3::new(a.cos(), a.sin(), 0.0) * (0.68 + 0.32 * v) }, |_, _| Color::WHITE);
+        }
+        g
+    });
+    let (soft, gold) = (unlit(kit, "aro", Color::srgba(1.0, 1.0, 1.0, 0.92)), unlit(kit, "aro", Color::srgba(1.0, 0.86, 0.10, 1.0)));
     let hidden = Transform::from_scale(Vec3::splat(1e-3));
     let mut add = |mesh: &Handle<Mesh>, m: &Handle<StandardMaterial>, p: Prop| kids.push(kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(m.clone()), hidden, p, NotShadowCaster)).id());
     add(&disc, &dark, Prop::Shadow);
     (0..MARKS).for_each(|k| add(&print, &mark, Prop::Mark(k)));
     add(&hoop, &soft, Prop::Ring);
-    add(&hoop, &gold, Prop::Goal);
+    add(&goal, &gold, Prop::Goal);
 }
 
 /// Público, jueza y recogepelotas.
@@ -392,7 +399,7 @@ pub fn halo(kit: &mut Kit, avatar: Entity, i: usize) {
 pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     kids.push(kit.toy(floor(), Transform::IDENTITY));
     net(kit, kids);
-    let who = crate::booth::cast(1);
+    let who = crate::booth::cast(0);
     let hit = Vec3::new(-0.75, 2.25, 4.0);
     let e = kit.avatar_playing(&who, Transform::from_xyz(-0.6, 0.0, 3.5).with_rotation(Quat::from_rotation_y(0.15)), Anim::TennisReady, 0.3);
     gear::hold(kit, e, gear::RIGHT, gear::Piece::Racket, gear::Look::plain(hex(0xe8745a)));
@@ -402,15 +409,15 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
         }
     });
     kids.push(e);
-    let to = Vec3::new(1.55, 1.05, 5.75);
+    let to = Vec3::new(1.40, 1.15, 5.75);
+    // Estela que se ensancha hacia quien mira.
+    let path: Vec<Vec3> = (0..=16).map(|k| { let t = k as f32 / 16.0; hit.lerp(to, t) + Vec3::Y * 0.35 * t * (1.0 - t) }).collect();
     let mut g = Geo::new();
-    for k in 0..14 {
-        let t = k as f32 / 14.0;
-        g.tex(Tex::Plain).ellipsoid_res(hit.lerp(to, t), Vec3::splat(0.018 + 0.05 * t * t), mix(hex(0xffffff), hex(0xffb347), t), 10, 8);
-    }
+    g.tex(Tex::Plain).tube_tapered(&path, |t| 0.006 + 0.10 * t * t, hex(0xffb04a));
+    g.tube_tapered(&path.iter().map(|p| *p + Vec3::new(0.02, 0.03, 0.03)).collect::<Vec<_>>(), |t| 0.004 + 0.06 * t * t, hex(0xfff1c9));
     let glow = kit.mats.glow.clone();
     kids.push(kit.geo(g, &glow, Transform::IDENTITY));
-    kids.push(gear::spawn(kit, gear::Piece::TennisBall, gear::Look::plain(BALL), Transform::from_translation(to).with_scale(Vec3::splat(4.6))));
+    kids.push(gear::spawn(kit, gear::Piece::TennisBall, gear::Look::plain(BALL), Transform::from_translation(to).with_scale(Vec3::splat(4.2))));
     let mut g = Geo::new();
     g.tex(Tex::Plain).block(Vec3::new(0.0, 0.9, -30.0), Vec3::new(60.0, 1.6, 0.2), hex(0x3fb6cf));
     kids.push(kit.geo(g, &glow, Transform::IDENTITY));

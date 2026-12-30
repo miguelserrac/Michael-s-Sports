@@ -99,6 +99,8 @@ impl Score {
             "Ventaja al saque".into()
         } else if b > 3 {
             "Ventaja al resto".into()
+        } else if a == 0 && b == 0 {
+            "Cero iguales".into()
         } else if a == b {
             format!("{} iguales", word(a))
         } else {

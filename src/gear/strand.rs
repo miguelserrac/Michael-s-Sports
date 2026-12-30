@@ -170,7 +170,8 @@ pub(super) fn follow_trails(mut commands: Commands, time: Res<Time>, places: Tra
         }
         let (n, most) = (s.points.len(), t.past.len());
         let show = t.on && most > 2 && t.past[0].0.distance(t.past[most - 1].0) > t.from_speed * life * 0.3;
-        if !show && s.points[0].1 == 0.0 {
+        // La punta siempre mide cero: hay que mirar el resto, o el último rastro se queda colgado.
+        if !show && s.points.iter().all(|p| p.1 == 0.0) {
             continue;
         }
         let next: Vec<(Vec3, f32)> = (0..n)

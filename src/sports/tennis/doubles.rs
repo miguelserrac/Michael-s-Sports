@@ -32,7 +32,7 @@ pub const LENGTHS: [(u8, bool); 4] = [(1, false), (3, false), (5, false), (3, tr
 
 #[derive(Resource)]
 pub struct Duel {
-    r: Rally,
+    pub r: Rally,
     /// Cámaras: de quién es cada vista y desde qué fondo mira.
     owners: Vec<usize>,
     view: f32,
@@ -77,7 +77,7 @@ fn behind(end: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     if narrow {
         (Vec3::new(x * 0.55, 6.6 + lift * 0.3, end * 22.4), Vec3::new(x * 0.62, 0.7 + lift * 0.25, end * 1.2), 0.80)
     } else {
-        (Vec3::new(x * 0.24, 5.9 + lift * 0.35, end * 21.2), Vec3::new(x * 0.34, 0.75 + lift * 0.3, end * 1.4), 0.62)
+        (Vec3::new(x * 0.24, 6.3 + lift * 0.35, end * 22.4), Vec3::new(x * 0.34, 0.35 + lift * 0.3, end * 2.6), 0.62)
     }
 }
 
@@ -120,16 +120,18 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         let ball = gear::hold(&mut kit, e, gear::LEFT, gear::Piece::TennisBall, gear::Look::plain(scene::BALL));
         kit.commands.entity(ball).insert((InHand(i), Visibility::Hidden));
         scene::halo(&mut kit, e, i);
+        // Los que se ven de espaldas llevan el nombre a los pies: encima de ellos va el aro del saque.
+        let height = if owners.is_empty() && teams[i] == 0 { -0.30 } else { 2.15 };
         if owners.is_empty() {
-            fx::name_over(&mut kit, e, i, &session, 2.15);
+            fx::name_over(&mut kit, e, i, &session, height);
         } else {
-            fx::name_in_views(&mut kit, e, i, &session, 2.15, owners.len());
+            fx::name_in_views(&mut kit, e, i, &session, height, owners.len());
         }
         kids.push(e);
     }
     kit.adopt(root, &kids);
     cams.split(&owners);
-    cams.main.fly(vec![(Vec3::new(9.8, 2.2, 9.0), Vec3::new(-3.0, 1.2, -2.0), 0.72), (Vec3::new(6.0, 3.6, 15.0), Vec3::new(-1.0, 1.2, -1.0), 0.68), (Vec3::new(1.2, 5.6, 21.0), Vec3::new(0.0, 0.9, 0.0), 0.62)], 7.0);
+    cams.main.fly(vec![(Vec3::new(9.8, 2.2, 9.0), Vec3::new(-3.0, 1.2, -2.0), 0.72), (Vec3::new(6.0, 3.6, 15.0), Vec3::new(-1.0, 1.2, -1.0), 0.68), (Vec3::new(1.2, 6.0, 22.0), Vec3::new(0.0, 0.5, 2.0), 0.62)], 7.0);
     let view = people.first().map_or(1.0, |i| r.end(*i));
     gaze.0 = Vec3::Y;
     mood.0 = 0.0;
@@ -181,15 +183,16 @@ pub fn play(mut kit: Kit, mut court: Court, mut duel: ResMut<Duel>, mut cams: Ca
     for e in std::mem::take(&mut duel.r.events) {
         tell(e, duel, &mut kit, &mut court, &mut cams, &mut stuff, &mut mood);
     }
-    if let Some((_, seconds, shot)) = duel.replay.filter(|r| duel.r.clock > r.0) {
-        duel.replay = None;
-        replay.start(seconds, 0.5, shot, &mut cams.main);
-    }
     pads(duel, &mut court);
     actors(duel, &mut stuff, dt);
     props(duel, &mut stuff, &cams, court.level() != Difficulty::Hard, court.t());
     scoreboard(duel, &mut court);
     film(duel, &mut cams, dt);
+    if let Some((_, seconds, shot)) = duel.replay.filter(|r| duel.r.clock > r.0) {
+        // Lo último: la repetición guarda la cámara y la devuelve al acabar.
+        duel.replay = None;
+        replay.start(seconds, 0.6, shot, &mut cams.main);
+    }
     gaze.0 = duel.focus;
     let tension = if duel.r.stage == Stage::Live { (duel.r.strokes as f32 / 14.0).min(0.5) } else { 0.25 };
     loops.hum(Loop::Murmur, 0, 0.35 + tension + mood.0 * 0.5, 1.0 + mood.0 * 0.12);
@@ -363,7 +366,7 @@ fn point(team: usize, how: How, by: usize, won: Won, duel: &mut Duel, kit: &mut 
             How::Winner | How::Ace => (Vec3::new(duel.from.x + side * 1.9, 1.5, duel.from.z + end * 3.4), Vec3::new(r.ball.at.x.clamp(-5.0, 5.0) * 0.5, 0.8, -end * 5.0), 0.74),
             _ => (Vec3::new(8.0, 2.0, end * 3.0), Vec3::new(0.0, 0.9, end * 1.0), 0.80),
         };
-        duel.replay = Some((r.clock + if won == Won::Match { 1.5 } else { 1.0 }, 3.0, shot));
+        duel.replay = Some((r.clock + if won == Won::Match { 1.4 } else { 0.9 }, 2.7, shot));
     }
 }
 

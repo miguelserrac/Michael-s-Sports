@@ -15,6 +15,8 @@ mod rally;
 mod rules;
 pub mod scene;
 pub mod strokes;
+#[cfg(test)]
+mod trial;
 
 use bevy::prelude::*;
 
@@ -37,12 +39,12 @@ pub static SPORT: SportDef = SportDef {
             id: ActivityId::Tennis,
             slug: "tenis",
             title: "Tenis de dobles",
-            text: "Partido de dobles a uno, tres o cinco juegos. El juego mueve a tu tenista: tú pones el golpe y el momento.",
+            text: "El juego mueve a tu tenista: tú pones el golpe y el momento. Si sois dos, «cara a cara» os pone a cada lado de la red.",
             minutes: "2-7",
             players: (4, 4),
             humans: 4,
             pace: Pace::Together,
-            options: Options { title: "Partido", list: &["1 juego", "3 juegos", "5 juegos", "3, cara a cara"], default: 0 },
+            options: Options { title: "Partido", list: &["1 juego", "3 juegos", "5 juegos", "3, cara a cara"], default: 1 },
             gesture: Gesture::Racket,
             lesson: [
                 Step {
@@ -51,13 +53,13 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Tu tenista corre solo: tú golpeas.",
                 },
                 Step {
-                    sensors: "Da un golpe con el brazo cuando la bola llegue a ti.",
-                    touch: "Desliza el dedo cuando la bola llegue a ti.",
-                    keys: "Pulsa tu tecla (o desliza el ratón) cuando llegue la bola.",
+                    sensors: "Da un golpe con el brazo cuando el aro se cierre sobre la bola. Al sacar, el primer golpe la lanza.",
+                    touch: "Desliza el dedo cuando el aro se cierre sobre la bola. Al sacar, el primer toque la lanza.",
+                    keys: "Pulsa tu tecla (o desliza el ratón) cuando se cierre el aro. Al sacar, la primera vez la lanza.",
                 },
                 Step {
-                    sensors: "Si golpeas pronto va cruzada a un lado; si golpeas tarde, al otro.",
-                    touch: "Pronto va a un lado y tarde al otro.",
+                    sensors: "Pronto va a un lado y tarde al otro. Hacia arriba y suave, globo; hacia abajo, dejada.",
+                    touch: "Pronto va a un lado y tarde al otro. Despacio y hacia arriba, globo; hacia abajo, dejada.",
                     keys: "Pronto va a un lado y tarde al otro.",
                 },
             ],
