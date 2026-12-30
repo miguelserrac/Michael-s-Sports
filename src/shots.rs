@@ -484,7 +484,7 @@ fn census(s: &mut Studio, place: Transform) -> String {
         let total: u32 = lots.values().map(|l| l.1).sum();
         let mut top: Vec<(u32, u32, Vec3)> = lots.values().copied().collect();
         top.sort_by_key(|l| std::cmp::Reverse(l.1));
-        format!("{} objetos, {} mallas, {}k triángulos ({})", list.len(), lots.len(), total / 1000, top.into_iter().take(8).map(|(n, t, p)| format!("{n}x{} en {:.0},{:.0}", t / n, p.x, p.z)).collect::<Vec<_>>().join(" "))
+        format!("{} objetos, {} mallas, {}k triángulos ({})", list.len(), lots.len(), total / 1000, top.into_iter().take(20).map(|(n, t, p)| format!("{n}x{} en {:.0},{:.0}", t / n, p.x, p.z)).collect::<Vec<_>>().join(" "))
     };
     let cams: Vec<isize> = world.query_filtered::<&Camera, With<Camera3d>>().iter(world).filter(|c| c.is_active).map(|c| c.order).collect();
     format!("cámaras {cams:?} imagen: {} | sombras: {}", tally(world, &main), tally(world, &shade))

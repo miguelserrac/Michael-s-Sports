@@ -4,8 +4,10 @@
 //! otra cosa le pone su `VisibilityRange`.
 
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::VisibilityRange;
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{NoAutoAabb, RenderLayers, VisibilityRange};
 use bevy::light::NotShadowCaster;
+use bevy::mesh::skinning::SkinnedMesh;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
@@ -22,6 +24,8 @@ const HUGE: usize = 12_000;
 const BLOCK: f32 = 10.0;
 /// Versiones de lejos: a cuántos metros de su borde entran y lo gruesas que son.
 const STEPS: [(f32, f32); 4] = [(14.0, 0.05), (38.0, 0.11), (95.0, 0.24), (300.0, 0.75)];
+/// Grosor de la malla que da la sombra de cerca: menos que lo que mide un punto de sombra.
+const GLOOM: f32 = 0.03;
 /// Radios de distancia a los que algo suelto ya no pasa de unos pocos puntos.
 const SPECK: f32 = 550.0;
 
@@ -33,6 +37,8 @@ struct Raw<'a> {
     grain: &'a [[f32; 2]],
     col: &'a [[f32; 4]],
     idx: &'a [u32],
+    /// Huesos y pesos, si los lleva.
+    pull: Option<(&'a [[u16; 4]], &'a [[f32; 4]])>,
 }
 
 impl Raw<'_> {
@@ -51,7 +57,11 @@ fn raw(m: &Mesh) -> Option<Raw<'_>> {
     let Some(Float32x2(grain)) = m.attribute(Mesh::ATTRIBUTE_UV_1) else { return None };
     let Some(Float32x4(col)) = m.attribute(Mesh::ATTRIBUTE_COLOR) else { return None };
     let Some(Indices::U32(idx)) = m.indices() else { return None };
-    Some(Raw { pos, nor, uv, grain, col, idx })
+    let pull = match (m.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), m.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) {
+        (Some(Uint16x4(bones)), Some(Float32x4(weights))) => Some((&bones[..], &weights[..])),
+        _ => None,
+    };
+    Some(Raw { pos, nor, uv, grain, col, idx, pull })
 }
 
 /// Une cada vértice con su pieza: los que comparten triángulos.
@@ -82,6 +92,8 @@ struct Blend {
     grain: Vec2,
     col: Vec4,
     n: f32,
+    /// El primero que cayó en ella: de él son los huesos.
+    first: usize,
 }
 
 /// Junta los vértices que caen en la misma casilla de `cell` metros y miran hacia el mismo lado, y
@@ -92,9 +104,9 @@ fn coarse(m: &Raw, cell: f32) -> Mesh {
     let mut ids: HashMap<(IVec3, IVec3, i32), u32> = default();
     let mut sums: Vec<Blend> = vec![];
     let add = |sums: &mut Vec<Blend>, k: Option<u32>, i: u32| {
-        let k = k.unwrap_or_else(|| { sums.push(default()); sums.len() as u32 - 1 });
+        let k = k.unwrap_or_else(|| { sums.push(Blend { first: i as usize, ..default() }); sums.len() as u32 - 1 });
         let (s, i) = (&mut sums[k as usize], i as usize);
-        *s = Blend { pos: s.pos + Vec3::from(m.pos[i]), nor: s.nor + Vec3::from(m.nor[i]), uv: s.uv + Vec2::from(m.uv[i]), grain: s.grain + Vec2::from(m.grain[i]), col: s.col + Vec4::from(m.col[i]), n: s.n + 1.0 };
+        *s = Blend { pos: s.pos + Vec3::from(m.pos[i]), nor: s.nor + Vec3::from(m.nor[i]), uv: s.uv + Vec2::from(m.uv[i]), grain: s.grain + Vec2::from(m.grain[i]), col: s.col + Vec4::from(m.col[i]), n: s.n + 1.0, first: s.first };
         k
     };
     let of: Vec<u32> = (0..m.pos.len() as u32)
@@ -131,13 +143,16 @@ fn coarse(m: &Raw, cell: f32) -> Mesh {
         k.rotate_left(first);
         if seen.insert(k) { idx.extend(k) }
     }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+    let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, sums.iter().map(|s| s.pos / s.n).collect::<Vec<_>>())
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, sums.iter().map(|s| s.nor.normalize_or(Vec3::Y)).collect::<Vec<_>>())
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, sums.iter().map(|s| (s.uv / s.n).to_array()).collect::<Vec<_>>())
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, sums.iter().map(|s| [s.grain.x / s.n, (s.grain.y / s.n).round()]).collect::<Vec<_>>())
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, sums.iter().map(|s| (s.col / s.n).to_array()).collect::<Vec<_>>())
-        .with_inserted_indices(Indices::U32(idx))
+        .with_inserted_indices(Indices::U32(idx));
+    let Some((bones, weights)) = m.pull else { return mesh };
+    mesh.with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(sums.iter().map(|s| bones[s.first]).collect()))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, sums.iter().map(|s| weights[s.first]).collect::<Vec<_>>())
 }
 
 fn reach(m: &Raw) -> f32 {
@@ -209,15 +224,17 @@ fn share<T: Send>(n: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
     out.into_iter().map(|o| o.1).collect()
 }
 
-/// Cuelga de `e`, que está en `at`, sus versiones de lejos. `end`: hasta dónde se ve.
-fn dress(commands: &mut Commands, mats: &Mats, e: Entity, at: GlobalTransform, far: &[(f32, Handle<Mesh>)], end: f32, bare: bool) {
+/// Cuelga de `e`, que está en `at`, sus versiones de lejos, y dice cuáles son. `end`: hasta dónde se ve.
+fn dress(commands: &mut Commands, mats: &Mats, e: Entity, at: GlobalTransform, far: &[(f32, Handle<Mesh>)], end: f32, bare: bool) -> Vec<Entity> {
     let to = |k: usize| far.get(k).map_or(end.max(far.last().map_or(0.0, |f| f.0 + 1.0)), |f| f.0);
     commands.entity(e).insert(range(0.0, to(0)));
-    for (k, (from, mesh)) in far.iter().enumerate() {
+    let hang = |(k, (from, mesh)): (usize, &(f32, Handle<Mesh>))| {
         let mut c = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mats.toy.clone()), Transform::IDENTITY, at, range(*from, to(k + 1)), ChildOf(e)));
         // Más allá no llegan las sombras.
         if bare || *from > 200.0 { c.insert(NotShadowCaster); }
-    }
+        c.id()
+    };
+    far.iter().enumerate().map(hang).collect()
 }
 
 /// Lo que se dibuja con el material de siempre.
@@ -264,34 +281,74 @@ pub(super) fn thin_out(mut commands: Commands, mats: Res<Mats>, mut meshes: ResM
     }
 }
 
-/// Las versiones ya hechas de lo que aparece durante el juego.
+/// Lo ya hecho para las mallas que aparecen durante el juego; aparte, las que llevan los jugadores.
 #[derive(Resource, Default)]
-pub(super) struct Lighter(HashMap<AssetId<Mesh>, Vec<(f32, Handle<Mesh>)>>);
+pub(super) struct Lighter(HashMap<(AssetId<Mesh>, bool), Light>);
+
+/// Una malla sencilla para la sombra de cerca, y versiones de lejos.
+#[derive(Default)]
+struct Light {
+    gloom: Option<Handle<Mesh>>,
+    far: Vec<(f32, Handle<Mesh>)>,
+}
+
+/// Lo que cuelga de algo aligerado, y si ya de por sí no daba sombra.
+#[derive(Component)]
+pub(super) struct Lightened {
+    kids: Vec<Entity>,
+    bare: bool,
+}
+
+/// Lo que se acaba de poner en escena o ha cambiado de malla (un marcador, alguien que se levanta).
+type Fresh<'w, 's> = Query<'w, 's, (Entity, &'static Mesh3d, &'static MeshMaterial3d<Surface>, &'static GlobalTransform, Has<NotShadowCaster>, Option<&'static Lightened>, Option<(&'static SkinnedMesh, &'static Aabb)>), (Changed<Mesh3d>, Or<(Without<VisibilityRange>, With<Lightened>)>, Without<RenderLayers>)>;
 
 /// Lo mismo con las escenas de cada partida (público, jardineras, gradas…) según aparecen. Los
-/// jugadores se quedan enteros: a ellos se los mira.
-pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, mut meshes: ResMut<Assets<Mesh>>, mut done: ResMut<Lighter>, mut news: MessageReader<AssetEvent<Mesh>>, fresh: Things<(Added<Mesh3d>, Without<VisibilityRange>)>, parents: Query<&ChildOf>, players: Query<(), With<crate::avatar::AvatarAnim>>) {
+/// jugadores se ven siempre enteros, que a ellos se los mira: solo se aligera su sombra.
+pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, mut meshes: ResMut<Assets<Mesh>>, mut done: ResMut<Lighter>, mut news: MessageReader<AssetEvent<Mesh>>, fresh: Fresh, parents: Query<&ChildOf>, players: Query<(), With<crate::avatar::AvatarAnim>>) {
     for e in news.read() {
-        if let AssetEvent::Removed { id } = e { done.0.remove(id); }
+        if let AssetEvent::Removed { id } = e { done.0.retain(|k, _| k.0 != *id); }
     }
-    let list: Vec<_> = fresh.iter().filter(|t| t.2.0 == mats.toy && !std::iter::once(t.0).chain(parents.iter_ancestors(t.0)).any(|e| players.contains(e))).collect();
-    let mut new: Vec<(AssetId<Mesh>, f32)> = vec![];
-    for (_, mesh, _, at, _) in &list {
-        // Las que cambian de forma a cada paso no se pueden aligerar.
+    let played = |e: Entity| std::iter::once(e).chain(parents.iter_ancestors(e)).any(|e| players.contains(e));
+    let list: Vec<_> = fresh.iter().filter(|t| t.2.0 == mats.toy).map(|t| ((t.1.id(), played(t.0)), t)).collect();
+    let mut new: Vec<((AssetId<Mesh>, bool), f32)> = vec![];
+    for (key, (_, mesh, _, at, ..)) in &list {
+        // Las que se retocan a cada paso no se pueden aligerar.
         let fixed = |m: &Mesh| m.asset_usage == RenderAssetUsages::RENDER_WORLD && m.try_indices().is_ok_and(|i| i.len() / 3 >= HEAVY);
-        if !done.0.contains_key(&mesh.id()) && !new.iter().any(|n| n.0 == mesh.id()) && meshes.get(&mesh.0).is_some_and(fixed) {
-            new.push((mesh.id(), at.scale().max_element().max(0.2)));
+        if !done.0.contains_key(key) && !new.iter().any(|n| n.0 == *key) && meshes.get(&mesh.0).is_some_and(fixed) {
+            new.push((*key, at.scale().max_element().max(0.2)));
         }
     }
-    let made = share(new.len(), |k| meshes.get(new[k].0).and_then(raw).map_or(vec![], |m| versions(&m, new[k].1)));
-    for ((id, _), far) in new.into_iter().zip(made) {
-        let far = far.into_iter().map(|(from, m)| (from, meshes.add(m))).collect();
-        done.0.insert(id, far);
+    let made = share(new.len(), |k| {
+        let ((id, player), scale) = new[k];
+        let m = meshes.get(id).and_then(raw)?;
+        let gloom = Some(coarse(&m, GLOOM / scale)).filter(|g| g.indices().is_some_and(|i| i.len() * 2 < m.idx.len()));
+        Some((gloom, if player { vec![] } else { versions(&m, scale) }))
+    });
+    for ((key, _), made) in new.into_iter().zip(made) {
+        let (gloom, far) = made.unwrap_or_default();
+        let light = Light { gloom: gloom.map(|m| meshes.add(m)), far: far.into_iter().map(|(from, m)| (from, meshes.add(m))).collect() };
+        done.0.insert(key, light);
     }
-    for (e, mesh, _, at, bare) in list {
-        if let Some(far) = done.0.get(&mesh.id()).filter(|f| !f.is_empty()) {
-            dress(&mut commands, &mats, e, *at, far, 1e5, bare);
+    for (key, (e, _, _, at, bare, old, skin)) in list {
+        let bare = old.map_or(bare, |o| o.bare);
+        if let Some(o) = old {
+            o.kids.iter().for_each(|k| commands.entity(*k).try_despawn());
+            commands.entity(e).remove::<(Lightened, VisibilityRange)>();
+            if !bare { commands.entity(e).remove::<NotShadowCaster>(); }
         }
+        let Some(light) = done.0.get(&key).filter(|l| !l.far.is_empty() || l.gloom.is_some() && !bare) else { continue };
+        let mut kids = vec![];
+        if !light.far.is_empty() {
+            kids = dress(&mut commands, &mats, e, *at, &light.far, 1e5, bare);
+        }
+        if let Some(m) = light.gloom.as_ref().filter(|_| !bare) {
+            let mut c = commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(mats.toy.clone()), Transform::IDENTITY, *at, RenderLayers::layer(crate::sky::SHADE), ChildOf(e)));
+            if let Some(f) = light.far.first() { c.insert(range(0.0, f.0)); }
+            if let Some((bones, size)) = skin { c.insert((bones.clone(), *size, NoAutoAabb)); }
+            kids.push(c.id());
+            commands.entity(e).insert(NotShadowCaster);
+        }
+        commands.entity(e).insert(Lightened { kids, bare });
     }
 }
 
@@ -321,6 +378,20 @@ mod tests {
         // Una versión de cada, cada vez más ligera y desde más lejos.
         let all = versions(&full, 1.0);
         assert!(!all.is_empty() && all.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1.count_vertices() > w[1].1.count_vertices()));
+    }
+
+    /// La sombra de un avatar: mucho más ligera, del mismo tamaño y con sus huesos.
+    #[test]
+    fn the_shadow_of_a_player_is_light_and_still_bends() {
+        for spec in crate::avatar::spec::presets().iter().take(4) {
+            let m = crate::avatar::body::sew(spec).build();
+            let full = raw(&m).unwrap();
+            let gloom = coarse(&full, GLOOM);
+            let g = raw(&gloom).unwrap();
+            assert!(g.idx.len() * 2 < full.idx.len(), "{} de {}", g.idx.len() / 3, full.idx.len() / 3);
+            assert!((reach(&g) - reach(&full)).abs() < GLOOM);
+            assert!(g.pull.is_some_and(|(b, w)| b.len() == g.pos.len() && w.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-2)));
+        }
     }
 
     #[test]
