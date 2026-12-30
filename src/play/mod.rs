@@ -443,7 +443,12 @@ mod tests {
         assert_eq!(sides(4, &[0, 1], Some(3), false), [0, 0, 1, 1]);
         let t = sides(4, &[0, 1, 2], Some(3), false);
         assert_eq!((t[0], t[1], t[2], t[3]), (0, 0, 1, 1));
-        assert_eq!(sides(6, &[0, 1], None, true), [0, 0, 0, 1, 1, 1]);
+        // Juntas, da igual en qué sitios: las personas en el mismo equipo mientras quepan, y tres por equipo.
+        for people in [&[0, 1][..], &[1, 4], &[0, 2, 5], &[0, 1, 2, 3]] {
+            let t = sides(6, people, None, true);
+            assert_eq!(t.iter().filter(|x| **x == 0).count(), 3, "{people:?}: {t:?}");
+            assert_eq!(people.iter().filter(|i| t[**i] == 0).count(), people.len().min(3), "{people:?}: {t:?}");
+        }
         for n in 2..=6 {
             for h in 0..=n {
                 let t = sides(n, &(0..h).collect::<Vec<_>>(), None, false);
