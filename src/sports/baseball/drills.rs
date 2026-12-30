@@ -116,7 +116,9 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
             }
         }
         scene::ring(&mut kit, e, i);
-        fx::name_over(&mut kit, e, i, &session, 2.05);
+        if i != me {
+            fx::name_over(&mut kit, e, i, &session, 2.05);
+        }
         kids.push(e);
     }
     if throwing {
