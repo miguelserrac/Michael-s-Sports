@@ -90,7 +90,7 @@ impl Dummy {
         let at = |t: f64, m: ClientMsg| (from + t, m);
         let swipe = |x: f32, y: f32, v: f32| ClientMsg::Swipe { x, y, v, c: 0.0 };
         self.todo = match gesture {
-            _ if lean => vec![at(0.1, ClientMsg::Stick { x: side, y: 0.0 }), at(0.6, ClientMsg::Stick { x: 0.0, y: 0.0 }), at(0.9, ClientMsg::Center)],
+            _ if lean => vec![at(0.0, ClientMsg::Stick { x: side, y: 0.0 }), at(0.8, ClientMsg::Stick { x: 0.0, y: 0.0 }), at(0.9, ClientMsg::Center)],
             Gesture::Punch => vec![at(0.3, ClientMsg::Stroke { right: side > 0.0 })],
             Gesture::Golf => vec![
                 at(0.8, ClientMsg::Grip { on: true, touch: true }), at(1.2, ClientMsg::Drag { x: 0.0, y: -0.2 }), at(1.5, ClientMsg::Drag { x: 0.0, y: -0.3 }),
