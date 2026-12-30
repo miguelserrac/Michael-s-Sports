@@ -439,6 +439,8 @@ fn tools(game: &Match, replay: bool) -> Vec<Button> {
     }
     if !matches!(game.phase, Phase::Tutorial | Phase::Results) {
         v.push(Button::new("again", "Repetir", UiAction::Again).style("azul"));
+    }
+    if game.phase != Phase::Results {
         v.push(Button::new("menu", "Menú", UiAction::ExitToMenu).style("gris"));
     }
     v

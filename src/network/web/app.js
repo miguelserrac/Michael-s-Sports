@@ -429,10 +429,16 @@ const HACE={
   azar(){fields.forEach(f=>draft[f.key]=Math.floor(Math.random()*(f.names||f.colors).length));encaja();pintaEditor()},
   guarda(){draft.name=($("#nombre").value||"").trim()||"Jugador";mine=draft;send({t:"avatar",avatar:draft});vibra([30,40,30]);cierraEditor();cabecera();pinta()}
 };
+/* Repetir y Menú cortan la partida de todos, y están al lado de donde se desliza: piden dos toques. */
+function dudoso(b){
+  if(b.parentNode.id!=="pie"||!["again","menu"].includes(b.dataset.do)||b.dataset.seguro)return false;
+  const t=b.textContent;b.dataset.seguro=1;b.textContent="¿Seguro?";b.classList.add("duda");
+  setTimeout(()=>{delete b.dataset.seguro;b.textContent=t;b.classList.remove("duda")},2500);return true;
+}
 function toque(e){
   const b=e.target.closest("button");if(!b||b.disabled)return;const a=b.dataset;
   if(b.id==="pildora"){if(!mantuvo)reconecta();mantuvo=false}
-  else if(a.do){if(Date.now()<quieto)return;vibra(15);if(a.do==="avatar")biblioteca();else send({t:"action",id:a.do})}
+  else if(a.do){if(Date.now()<quieto)return;vibra(15);if(dudoso(b))return;if(a.do==="avatar")biblioteca();else send({t:"action",id:a.do})}
   else if(a.emote){const f=b.parentNode;if(f.classList.contains("frio"))return;f.classList.add("frio");setTimeout(()=>f.classList.remove("frio"),2000);vibra(15);b.classList.remove("salta");void b.offsetWidth;b.classList.add("salta");send({t:"emote",id:+a.emote})}
   else if(a.tab){tab=a.tab;pintaEditor()}
   else if(a.sexo){draft[SEXO]=+a.sexo;encaja();vibra(15);pintaEditor()}

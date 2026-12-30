@@ -187,6 +187,13 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
     exige(await p.evaluate(() => document.querySelector("#brindis.ver") && !agarrado) && !de("grip").pop().on, "atrás: avisa y suelta, pero no se va de la partida"); await dedo("touchEnd");
     exige(await p.evaluate(() => history.state && history.state.mando), "atrás: y otro toque lo vuelve a armar");
   }
+  { // Cortar la partida de todos pide dos toques.
+    await vista({ screen: "watch", title: "Turno de Ana", text: "" }, [{ id: "pause", label: "Pausa", style: "gris" }, { id: "menu", label: "Menú", style: "gris" }]);
+    await p.locator("#pie [data-do=menu]").tap(); await pausa(60);
+    exige(!de("action").length && await p.evaluate(() => document.querySelector("#pie .duda").textContent === "¿Seguro?"), "menú: el primer toque pregunta");
+    await p.locator("#pie [data-do=menu]").tap(); await pausa(60);
+    exige(de("action").map(a => a.id).join() === "menu", "menú: y el segundo sale");
+  }
   // Sensores negados y sensores que no hay: se dice, y se sigue con el dedo.
   for (const [que, da, texto] of [["negados", "denied", "Has dicho que no"], ["que no dan datos", "granted", "no da datos"]]) {
     const o = await n.newContext({ ...TELEFONO, viewport: { width: 360, height: 640 } }), q = await o.newPage();

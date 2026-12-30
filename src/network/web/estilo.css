@@ -40,7 +40,7 @@ header{display:flex;align-items:center;gap:8px;flex:none;min-height:50px}
 .btn.oro{--b:#ffc640;--bt:#4a3000;--h:#c68a0c}.btn.gris{--b:#e8eff2;--h:#bccbd1}
 .btn.grande{min-height:64px;font-size:22px;border-radius:23px}.btn.grande.verde{--b:#138757;--h:#0c5f3c}
 .btn:disabled{--b:#e9f0f1;--bt:#6a7391;--h:#d5e0e2;box-shadow:0 4px 0 var(--h);cursor:default}
-.btn.sel{--b:var(--turq);--bt:#fff;--h:var(--turqh)}.btn.sel::after{content:"";position:absolute;inset:-4px;border-radius:inherit;border:3px solid var(--claro);opacity:.65}
+.btn.duda{--b:var(--coral);--bt:#fff;--h:var(--coralh)}.btn.sel{--b:var(--turq);--bt:#fff;--h:var(--turqh)}.btn.sel::after{content:"";position:absolute;inset:-4px;border-radius:inherit;border:3px solid var(--claro);opacity:.65}
 .pila{display:flex;flex-direction:column;gap:13px;width:100%}.fila{display:flex;gap:10px;width:100%}.fila .btn{flex:1 1 0;font-size:16px;padding-inline:6px}
 .nota{font-size:14.500px;font-weight:600;color:var(--tenue);text-align:center;text-wrap:balance}
 
@@ -141,7 +141,7 @@ header{display:flex;align-items:center;gap:8px;flex:none;min-height:50px}
 @keyframes punetazo{45%{transform:translateY(-9%) scale(1.16) rotate(6deg)}}@keyframes punetazoi{0%,100%{transform:scaleX(-1)}45%{transform:scaleX(-1) translateY(-9%) scale(1.16) rotate(6deg)}}
 
 /* Letra de sistema enorme: del nombre basta la cara */
-@media (max-width:339px){.quien{display:none}}
+@media (max-width:339px){.quien{display:none}#vista.lesson{overflow:hidden auto}#vista.lesson .practica{flex:1 0 210px}}
 /* Móvil bajo */
 @media (max-height:700px) and (orientation:portrait){
  .lesson .pasos li{padding:4px 10px 4px 6px;font-size:14.500px}.lesson .pasos li::before{width:24px;height:24px;font-size:13px}.lesson .pasos{gap:5px}.lesson .lado{gap:7px}.correa{padding:5px 10px;font-size:13.500px}.lesson .lado .btn{min-height:46px;font-size:18px}
