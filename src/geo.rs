@@ -226,19 +226,20 @@ impl Geo {
     pub fn capsule(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32, color: Color) -> &mut Self {
         let len = a.distance(b).max(1e-4);
         let q = Quat::from_rotation_arc(Vec3::Y, (b - a) / len);
-        const CAP: usize = 6;
-        let mut profile = Vec::with_capacity(CAP * 2 + 2);
-        for k in 0..=CAP {
-            let t = -PI / 2.0 + PI / 2.0 * k as f32 / CAP as f32;
+        let around = sides(ra.max(rb), 16);
+        let cap = around * 3 / 8;
+        let mut profile = Vec::with_capacity(cap * 2 + 2);
+        for k in 0..=cap {
+            let t = -PI / 2.0 + PI / 2.0 * k as f32 / cap as f32;
             profile.push((ra * t.cos(), ra * t.sin()));
         }
-        for k in 0..=CAP {
-            let t = PI / 2.0 * k as f32 / CAP as f32;
+        for k in 0..=cap {
+            let t = PI / 2.0 * k as f32 / cap as f32;
             profile.push((rb * t.cos(), len + rb * t.sin()));
         }
         let nv = profile.len() - 1;
         self.surface(
-            16,
+            around,
             nv,
             true,
             |u, v| {
@@ -292,17 +293,17 @@ impl Geo {
     pub fn cylinder(&mut self, base: Vec3, r: f32, h: f32, bevel: f32, color: Color) -> &mut Self {
         let b = bevel.min(r).min(h / 2.0);
         let mut p = vec![(0.0, 0.0)];
-        const K: usize = 4;
-        for k in 0..=K {
-            let t = PI / 2.0 * k as f32 / K as f32;
+        let n = bevel_steps(b);
+        for k in 0..=n {
+            let t = PI / 2.0 * k as f32 / n as f32;
             p.push((r - b + b * t.sin(), b - b * t.cos()));
         }
-        for k in 0..=K {
-            let t = PI / 2.0 * k as f32 / K as f32;
+        for k in 0..=n {
+            let t = PI / 2.0 * k as f32 / n as f32;
             p.push((r - b + b * t.cos(), h - b + b * t.sin()));
         }
         p.push((0.0, h));
-        self.lathe(base, &p, 40, color)
+        self.lathe(base, &p, if r < 0.04 { 20 } else if r < 0.12 { 28 } else { 40 }, color)
     }
 
     pub fn cone(&mut self, base: Vec3, r: f32, h: f32, color: Color) -> &mut Self {
@@ -316,8 +317,8 @@ impl Geo {
 
     pub fn torus_oriented(&mut self, c: Vec3, q: Quat, r: f32, thick: f32, color: Color) -> &mut Self {
         self.surface(
-            48,
-            12,
+            if r < 0.05 { 24 } else if r < 0.15 { 32 } else { 48 },
+            sides(thick, 12),
             true,
             |u, v| {
                 let (a, b) = (-u * TAU, v * TAU);
@@ -345,9 +346,10 @@ impl Geo {
             side = (side - dir * side.dot(dir)).normalize_or(dir.any_orthonormal_vector());
             frames.push((side, dir.cross(side)));
         }
-        const SIDES: usize = 10;
+        let fat = [0.0, 0.5, 1.0].map(&r).into_iter().fold(0.0, f32::max);
+        let around = sides(fat, 10);
         self.surface(
-            SIDES,
+            around,
             n,
             true,
             |u, v| {
@@ -358,8 +360,17 @@ impl Geo {
             },
             |_, _| color,
         );
-        self.ball(pts[0], r(0.0), color);
-        self.ball(pts[n], r(1.0), color)
+        for (p, r) in [(pts[0], r(0.0)), (pts[n], r(1.0))] {
+            self.ellipsoid_res(p, Vec3::splat(r), color, around + around / 5, around * 4 / 5);
+        }
+        self
+    }
+
+    /// Brizna o tallo: cinco lados y sin tapas, para lo menudo que se repite cientos de veces.
+    pub fn stem(&mut self, pts: &[Vec3], r: impl Fn(f32) -> f32, color: Color) -> &mut Self {
+        let n = pts.len() - 1;
+        let side = (pts[n] - pts[0]).normalize_or(Vec3::Y).any_orthonormal_pair();
+        self.surface(5, n, true, |u, v| pts[(v * n as f32).round() as usize] + (side.0 * (u * TAU).cos() + side.1 * (u * TAU).sin()) * r(v), |_, _| color)
     }
 
     /// Caja con aristas y esquinas redondeadas.
@@ -368,7 +379,12 @@ impl Geo {
     }
 
     pub fn rounded_box_q(&mut self, c: Vec3, q: Quat, half: Vec3, radius: f32, color: Color) -> &mut Self {
-        self.box_res::<4>(c, q, half, radius, color)
+        match bevel_steps(radius.min(half.min_element())) {
+            1 => self.box_res::<1>(c, q, half, radius, color),
+            2 => self.box_res::<2>(c, q, half, radius, color),
+            3 => self.box_res::<3>(c, q, half, radius, color),
+            _ => self.box_res::<4>(c, q, half, radius, color),
+        }
     }
 
     /// Caja de pocos polígonos con el canto matado: para decorados con muchas piezas.
@@ -377,6 +393,8 @@ impl Geo {
     }
 
     pub fn block_q(&mut self, c: Vec3, q: Quat, half: Vec3, color: Color) -> &mut Self {
+        // En lo más fino el canto no se vería.
+        if half.min_element() < 0.012 { return self.slat_q(c, q, half, color) }
         self.box_res::<1>(c, q, half, (half.min_element() * 0.3).min(0.05), color)
     }
 
@@ -529,6 +547,28 @@ impl Geo {
         self
     }
 
+    /// Quita los triángulos con los tres vértices donde diga `f`: lo que no se va a ver nunca.
+    pub fn hollow(&mut self, f: impl Fn(Vec3) -> bool) -> &mut Self {
+        self.settle();
+        let old = std::mem::take(self);
+        let mut own = vec![u32::MAX; old.pos.len()];
+        self.tex = old.tex;
+        for t in old.idx.chunks(3).filter(|t| !t.iter().all(|i| f(old.pos[*i as usize]))) {
+            for i in t.iter().map(|i| *i as usize) {
+                if own[i] == u32::MAX {
+                    own[i] = self.pos.len() as u32;
+                    self.pos.push(old.pos[i]);
+                    self.nor.push(old.nor[i]);
+                    self.col.push(old.col[i]);
+                    self.grain.push(old.grain[i]);
+                    self.layer.push(old.layer[i]);
+                }
+                self.idx.push(own[i]);
+            }
+        }
+        self
+    }
+
     /// Recolorea cada vértice según su posición y normal.
     pub fn paint(&mut self, f: impl Fn(Vec3, Vec3) -> Color) -> &mut Self {
         for i in 0..self.pos.len() {
@@ -635,6 +675,17 @@ impl Geo {
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.col)
             .with_inserted_indices(Indices::U32(self.idx))
     }
+}
+
+/// Lados de algo redondo de radio `r`, en metros: `full` si es grueso, y menos en lo fino, que en la
+/// tele no pasa de unos pocos puntos.
+fn sides(r: f32, full: usize) -> usize {
+    if r < 0.013 { 6 } else if r < 0.03 { 8 } else if r < 0.06 { full.min(10) } else { full }
+}
+
+/// Lo mismo con un canto matado: en cuántos tramos se redondea.
+fn bevel_steps(r: f32) -> usize {
+    if r < 0.007 { 1 } else if r < 0.03 { 2 } else if r < 0.10 { 3 } else { 4 }
 }
 
 /// Dirección unitaria: `v = 0` es el polo sur, `v = 1` el norte y `u = 0` mira a +X.

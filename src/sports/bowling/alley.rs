@@ -195,7 +195,7 @@ pub fn light_pin(kit: &mut Kit) -> Handle<Mesh> {
     kit.cached("bolo ligero", || {
         let mut g = Geo::new();
         let rows = [(0.0, 0.0), (0.026, 0.0), (0.036, 0.03), (0.048, 0.07), (0.0605, 0.118), (0.056, 0.16), (0.036, 0.215), (0.0245, 0.243), (0.0225, 0.27), (0.0285, 0.31), (0.0322, 0.35), (0.026, 0.372), (0.0, PIN_H)];
-        g.tex(Tex::Plain).surface(14, 26, true, |u, w| {
+        g.tex(Tex::Plain).surface(12, 24, true, |u, w| {
             let y = w * PIN_H;
             let k = rows.iter().rposition(|r| r.1 <= y).unwrap_or(1).clamp(1, rows.len() - 2);
             let (a, b) = (rows[k], rows[k + 1]);
@@ -354,7 +354,7 @@ fn furniture(g: &mut Geo) {
         g.append(&ball_return(), xyz(x, 0.0, 0.0));
         for k in 0..5 {
             let c = PLAYER_COLORS[(k * 3 + (x > 0.0) as usize) % 8];
-            g.tex(Tex::Plain).ellipsoid_res(slot(k) + v(x, 0.0, 0.0), Vec3::splat(BALL), mix(c, NAVY, 0.1), 24, 16);
+            g.tex(Tex::Plain).ellipsoid_res(slot(k) + v(x, 0.0, 0.0), Vec3::splat(BALL), mix(c, NAVY, 0.1), 18, 12);
         }
     }
     // Pantallas colgadas sobre cada par de pistas.
@@ -481,7 +481,7 @@ fn shelf(seed: i32) -> Geo {
         slab(&mut g, v(-0.6, y, -0.16), v(0.6, y + 0.04, 0.16), TEAK);
         for k in 0..5 {
             let c = PLAYER_COLORS[(k * 3 + r * 5 + seed.unsigned_abs() as usize) % 8];
-            g.tex(Tex::Plain).ellipsoid_res(v((k as f32 - 2.0) * 0.235, y + 0.04 + BALL, 0.0), Vec3::splat(BALL), mix(c, if (k + r) % 3 == 0 { PEARL } else { NAVY }, 0.18), 20, 14);
+            g.tex(Tex::Plain).ellipsoid_res(v((k as f32 - 2.0) * 0.235, y + 0.04 + BALL, 0.0), Vec3::splat(BALL), mix(c, if (k + r) % 3 == 0 { PEARL } else { NAVY }, 0.18), 14, 10);
         }
     }
     g

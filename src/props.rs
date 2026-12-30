@@ -120,13 +120,13 @@ pub fn flowers(c: Color, seed: f32) -> Geo {
         let r = 0.075 * (i as f32).sqrt();
         let h = 0.15 + 0.07 * (a * 1.3).sin().abs();
         let top = Vec3::new(a.cos() * r * 1.3, h, a.sin() * r * 1.3);
-        g.tex(Tex::Leaf).tube_tapered(&[Vec3::new(a.cos() * r, -0.03, a.sin() * r), top], |_| 0.009, hex(0x5fa83c));
+        g.tex(Tex::Leaf).stem(&[Vec3::new(a.cos() * r, -0.03, a.sin() * r), top], |_| 0.009, hex(0x5fa83c));
         g.tex(Tex::Plain);
         for k in 0..5 {
             let b = k as f32 * TAU / 5.0 + a;
-            g.ellipsoid_res(top + Vec3::new(b.cos() * 0.032, 0.0, b.sin() * 0.032), Vec3::new(0.026, 0.012, 0.026), c, 8, 5);
+            g.ellipsoid_res(top + Vec3::new(b.cos() * 0.032, 0.0, b.sin() * 0.032), Vec3::new(0.026, 0.012, 0.026), c, 6, 4);
         }
-        g.ellipsoid_res(top + Vec3::Y * 0.008, Vec3::splat(0.017), hex(0xffd23a), 8, 5);
+        g.ellipsoid_res(top + Vec3::Y * 0.008, Vec3::splat(0.017), hex(0xffd23a), 6, 4);
     }
     g
 }

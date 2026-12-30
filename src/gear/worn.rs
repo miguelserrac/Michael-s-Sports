@@ -36,7 +36,7 @@ fn chest(y: f32, a: f32, lift: f32) -> Vec3 {
 }
 
 /// Casquete de semiejes `r` que acaba en `rim(frente)`, con `frente` de −1 (nuca) a 1 (cara).
-fn dome(g: &mut Geo, r: Vec3, rim: impl Fn(f32, f32) -> f32, bump: impl Fn(Vec3) -> f32) {
+fn dome(g: &mut Geo, nu: usize, r: Vec3, rim: impl Fn(f32, f32) -> f32, bump: impl Fn(Vec3) -> f32) {
     let c = Vec3::new(0.0, 0.012, -0.006);
     let at = |u: f32, v: f32| {
         let a = -u * TAU;
@@ -46,9 +46,9 @@ fn dome(g: &mut Geo, r: Vec3, rim: impl Fn(f32, f32) -> f32, bump: impl Fn(Vec3)
         let d = Vec3::new(x * el.cos(), el.sin(), z * el.cos());
         c + d * r * (1.0 + bump(d))
     };
-    g.surface(56, 26, true, at, |_, _| CREAM);
+    g.surface(nu, 18, true, at, |_, _| CREAM);
     // Canto acolchado.
-    let edge: Vec<Vec3> = (0..=56).map(|i| at(i as f32 / 56.0, 0.0) * 0.985).collect();
+    let edge: Vec<Vec3> = (0..=nu).map(|i| at(i as f32 / nu as f32, 0.0) * 0.985).collect();
     g.tube(&edge, 0.0085, CREAM);
 }
 
@@ -82,7 +82,7 @@ pub(super) fn model(piece: Piece, look: &Look, m: &mut Model) {
         Piece::BattingHelmet => {
             // Orejera hacia el lanzador, que queda a su izquierda.
             let rim = |z: f32, x: f32| 0.105 * smooth(0.25, 0.75, z) - 0.055 * smooth(0.0, -0.9, z) - 0.150 * smooth(0.72, 0.95, x) * smooth(0.62, 0.30, z.abs());
-            m.coated(Tex::Plain, look, over, |_| look.color, |g| dome(g, Vec3::new(0.240, 0.268, 0.252), rim, |_| 0.0));
+            m.coated(Tex::Plain, look, over, |_| look.color, |g| dome(g, 44, Vec3::new(0.240, 0.268, 0.252), rim, |_| 0.0));
             m.matt.tex(Tex::Plain).append(Geo::new().ellipsoid_res(Vec3::ZERO, Vec3::new(0.165, 0.011, 0.120), if fancy { NIGHT } else { darken(look.color, 0.12) }, 30, 8), Transform::from_xyz(0.0, 0.112, 0.225).with_rotation(Quat::from_rotation_x(0.16)));
             m.matt.lathe(Vec3::Y * 0.278, &[(0.016, -0.004), (0.014, 0.006), (0.0, 0.009)], 14, trim);
             if fancy {
@@ -93,7 +93,7 @@ pub(super) fn model(piece: Piece, look: &Look, m: &mut Model) {
             // Costillas a lo largo y canales de ventilación.
             let rib = |d: Vec3| (d.x * 13.0).cos() * smooth(0.18, 0.45, d.y) * smooth(-1.0, -0.6, d.z);
             let rim = |z: f32, _: f32| 0.112 * smooth(-0.1, 0.8, z) + 0.018 - 0.060 * smooth(-0.2, -0.95, z);
-            m.coated(Tex::Plain, look, over, |p| if rib((p / Vec3::new(0.24, 0.265, 0.275)).normalize()) < -0.42 { INK } else { look.color }, |g| dome(g, Vec3::new(0.237, 0.262, 0.262), rim, |d| 0.030 * rib(d) + 0.10 * smooth(-0.35, -1.0, d.z) * smooth(0.1, 0.5, d.y)));
+            m.coated(Tex::Plain, look, over, |p| if rib((p / Vec3::new(0.24, 0.265, 0.275)).normalize()) < -0.42 { INK } else { look.color }, |g| dome(g, 56, Vec3::new(0.237, 0.262, 0.262), rim, |d| 0.030 * rib(d) + 0.10 * smooth(-0.35, -1.0, d.z) * smooth(0.1, 0.5, d.y)));
             strap(&mut m.matt, INK);
             if fancy {
                 m.shine.torus_oriented(Vec3::new(0.0, 0.140, 0.222), Quat::from_rotation_x(1.0), 0.020, 0.005, GOLD);
@@ -102,7 +102,7 @@ pub(super) fn model(piece: Piece, look: &Look, m: &mut Model) {
         Piece::WaterHelmet | Piece::JumpHelmet => {
             let jump = piece == Piece::JumpHelmet;
             let rim = |z: f32, x: f32| 0.112 * smooth(0.15, 0.75, z) - 0.055 - 0.040 * smooth(0.5, 0.95, x.abs()) * smooth(0.6, 0.2, z.abs());
-            m.coated(Tex::Plain, look, over, |p| if !jump && p.x.abs() < 0.035 { CREAM } else { look.color }, |g| dome(g, Vec3::new(0.240, 0.266, 0.252), rim, |_| 0.0));
+            m.coated(Tex::Plain, look, over, |p| if !jump && p.x.abs() < 0.035 { CREAM } else { look.color }, |g| dome(g, 44, Vec3::new(0.240, 0.266, 0.252), rim, |_| 0.0));
             strap(&mut m.matt, INK);
             if jump {
                 // Gafas de salto, subidas sobre la frente para que se vea la cara.

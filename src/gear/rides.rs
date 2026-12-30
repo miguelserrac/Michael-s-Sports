@@ -159,7 +159,7 @@ fn bike(part: Part, look: &Look, m: &mut Model) {
             }
             for i in 0..22 {
                 let a = i as f32 / 22.0 * TAU;
-                m.shine.append(Geo::new().block(Vec3::ZERO, Vec3::new(0.0025, 0.0055, 0.004), steel), Transform::from_xyz(CHAIN_X, a.cos() * (COG + 0.006), a.sin() * (COG + 0.006)).with_rotation(Quat::from_rotation_x(a)));
+                m.shine.append(Geo::new().slat(Vec3::ZERO, Vec3::new(0.0025, 0.0055, 0.004), steel), Transform::from_xyz(CHAIN_X, a.cos() * (COG + 0.006), a.sin() * (COG + 0.006)).with_rotation(Quat::from_rotation_x(a)));
             }
             m.matt.tex(Tex::Plain);
             for s in [-1.0f32, 1.0] {
@@ -178,10 +178,10 @@ fn bike(part: Part, look: &Look, m: &mut Model) {
             let long = (REAR - bb).length() + 0.02;
             m.matt.tex(Tex::Plain);
             for i in 0..(long / LINK) as usize {
-                m.matt.block(Vec3::new(0.0, 0.0, (i as f32 + 0.5) * LINK), Vec3::new(0.0030, 0.0042, LINK * 0.34), hex(0x596070));
+                m.matt.slat(Vec3::new(0.0, 0.0, (i as f32 + 0.5) * LINK), Vec3::new(0.0030, 0.0042, LINK * 0.34), hex(0x596070));
             }
             for i in 0..(long / LINK) as usize {
-                m.shine.block(Vec3::new(0.0, 0.0, (i as f32 + 1.0) * LINK), Vec3::new(0.0045, 0.0050, LINK * 0.20), STEEL);
+                m.shine.slat(Vec3::new(0.0, 0.0, (i as f32 + 1.0) * LINK), Vec3::new(0.0045, 0.0050, LINK * 0.20), STEEL);
             }
         }
         // Horquilla y manillar, con el origen en la pipa.
@@ -217,7 +217,7 @@ fn bike(part: Part, look: &Look, m: &mut Model) {
         // Sillín con su tija, con el origen en lo alto del asiento.
         _ => {
             m.shine.capsule(yz(-0.03, 0.0), top - yz(0.72, seat::BIKE_SADDLE_Z), 0.0125, 0.0125, STEEL);
-            m.matt.tex(Tex::Cloth).surface(28, 22, true, |u, v| {
+            m.matt.tex(Tex::Cloth).surface(20, 14, true, |u, v| {
                 let k = v * 2.0 - 1.0;
                 let w = 0.022 + 0.058 * smooth(0.2, -0.75, k);
                 let e = (1.0 - k.abs().powf(6.0)).max(0.0).sqrt();

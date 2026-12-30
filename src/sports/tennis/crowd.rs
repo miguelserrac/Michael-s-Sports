@@ -3,13 +3,14 @@
 
 use std::f32::consts::TAU;
 
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use crate::avatar::spec::SKINS;
 use crate::decor::{COAL, dice};
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::play::crowd::Mood;
+use crate::play::crowd::{self, Mood};
 use crate::textures::Tex;
 
 /// Adónde miran todos.
@@ -86,10 +87,11 @@ pub fn sit(kit: &mut Kit, at: Vec3, yaw: f32, k: usize) -> Entity {
     let toy = kit.mats.toy.clone();
     let (b, h) = (kit.cached_kind("público", kind, || body(kind, false)), kit.cached_kind("cabeza de público", top % 5 * 8 + kind, || head(top % 5 * 8 + kind)));
     let size = 0.94 + 0.14 * dice(k + 31);
-    let face = kit.commands.spawn((Mesh3d(h), MeshMaterial3d(toy.clone()), Transform::from_xyz(0.0, 0.72, 0.01), Face { yaw, now: 0.0, quick: 4.0 + 5.0 * dice(k + 60) })).id();
+    let face = kit.commands.spawn((Mesh3d(h), MeshMaterial3d(toy.clone()), Transform::from_xyz(0.0, 0.72, 0.01), Face { yaw, now: 0.0, quick: 4.0 + 5.0 * dice(k + 60) }, NotShadowCaster)).id();
     let turned = yaw + (dice(k + 8) - 0.5) * 0.3;
     let e = kit.commands.spawn((Mesh3d(b), MeshMaterial3d(toy), Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turned)).with_scale(Vec3::splat(size)), Visibility::default(), Fan { home: at, k, up: false })).id();
     kit.commands.entity(e).insert(Kind(kind)).add_child(face);
+    crowd::cast_simply(kit, e, Transform::from_scale(Vec3::new(1.1, 1.14, 1.1)));
     e
 }
 

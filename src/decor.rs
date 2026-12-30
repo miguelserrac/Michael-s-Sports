@@ -54,8 +54,8 @@ pub fn string_lights(g: &mut Geo, a: Vec3, b: Vec3, sag: f32) {
     g.tex(Tex::Plain).tube(&(0..=14).map(|i| rope(a, b, sag, i as f32 / 14.0)).collect::<Vec<_>>(), 0.02, hex(0x4a3b3a));
     for i in 0..n {
         let p = rope(a, b, sag, (i as f32 + 0.5) / n as f32);
-        g.tex(Tex::Plain).capsule(p, p - Vec3::Y * 0.06, 0.035, 0.035, hex(0x4a3b3a));
-        g.tex(Tex::Lamp).ball(p - Vec3::Y * 0.15, 0.085, WARM);
+        g.tex(Tex::Plain).lathe(p - Vec3::Y * 0.095, &[(0.035, 0.0), (0.035, 0.11), (0.0, 0.13)], 8, hex(0x4a3b3a));
+        g.tex(Tex::Lamp).ellipsoid_res(p - Vec3::Y * 0.15, Vec3::splat(0.085), WARM, 10, 7);
     }
 }
 
@@ -108,13 +108,15 @@ pub fn column(h: f32, r: f32, c: Color) -> Geo {
     let mut g = Geo::new();
     g.tex(Tex::Masonry);
     g.block(Vec3::Y * 0.12, Vec3::new(r * 1.45, 0.12, r * 1.45), c);
-    g.torus(Vec3::Y * 0.3, r * 1.1, r * 0.2, c);
+    // Las molduras: medio aro, que lo de dentro no se ve.
+    let ring = |g: &mut Geo, y: f32, k: f32| { g.lathe(Vec3::Y * y, &(0..=6).map(|i| { let (s, c) = (PI * (i as f32 / 6.0 - 0.5)).sin_cos(); (r * (k + 0.2 * c), r * 0.2 * s) }).collect::<Vec<_>>(), 32, c); };
+    ring(&mut g, 0.3, 1.1);
     g.surface(36, 6, true, |u, v| {
         let a = -u * TAU;
         let rr = r * (1.0 - 0.13 * v) * (1.0 - 0.07 * (a * 12.0).cos().abs());
         Vec3::new(a.cos() * rr, 0.3 + v * (h - 0.7), a.sin() * rr)
     }, |_, _| c);
-    g.torus(Vec3::Y * (h - 0.36), r * 1.05, r * 0.2, c);
+    ring(&mut g, h - 0.36, 1.05);
     g.block(Vec3::Y * (h - 0.13), Vec3::new(r * 1.5, 0.13, r * 1.5), c);
     g
 }
@@ -236,7 +238,7 @@ pub fn tuft(c: Color, seed: usize) -> Geo {
     for k in 0..9 {
         let (a, h) = (dice(seed + k) * TAU, 0.3 + 0.28 * dice(seed + k + 30));
         let d = Vec3::new(a.cos(), 0.0, a.sin());
-        g.tube_tapered(&[d * 0.05, d * 0.1 + Vec3::Y * h * 0.6, d * (0.16 + 0.2 * h) + Vec3::Y * h], |t| 0.03 * (1.0 - 0.85 * t), mix(c, lighten(c, 0.25), dice(seed + k + 60)));
+        g.stem(&[d * 0.05, d * 0.1 + Vec3::Y * h * 0.6, d * (0.16 + 0.2 * h) + Vec3::Y * h], |t| 0.03 * (1.0 - 0.85 * t), mix(c, lighten(c, 0.25), dice(seed + k + 60)));
     }
     g
 }

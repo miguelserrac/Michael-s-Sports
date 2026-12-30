@@ -1,5 +1,5 @@
-//! De lejos, menos: lo que lleva muchos polígonos se cambia con la distancia por versiones cada vez
-//! más sencillas, que además cuestan menos en las sombras. Se hace solo, con lo que cada deporte
+//! De lejos, menos: lo que lleva muchos polígonos, jugadores incluidos, se cambia con la distancia por
+//! versiones cada vez más sencillas, que además cuestan menos en las sombras. Se hace solo, con lo que cada deporte
 //! pone en su `SportDef::venue` (al arrancar) y con lo que aparece en cada partida. Quien quiera
 //! otra cosa le pone su `VisibilityRange`.
 
@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::Isle;
 use crate::kit::Mats;
+use crate::play::views::Views;
 use crate::surface::Surface;
 
 /// Con menos triángulos no compensa.
@@ -24,10 +25,16 @@ const HUGE: usize = 12_000;
 const BLOCK: f32 = 10.0;
 /// Versiones de lejos: a cuántos metros de su borde entran y lo gruesas que son.
 const STEPS: [(f32, f32); 4] = [(14.0, 0.05), (38.0, 0.11), (95.0, 0.24), (300.0, 0.75)];
+/// Las de los jugadores y lo que llevan encima, que a ellos se los mira más.
+const PLAYER: [(f32, f32); 3] = [(9.0, 0.035), (22.0, 0.07), (50.0, 0.14)];
+/// Con tres o cuatro vistas cada una es la mitad de alta: todo entra antes.
+const SPLIT: f32 = 0.6;
 /// Grosor de la malla que da la sombra de cerca: menos que lo que mide un punto de sombra.
 const GLOOM: f32 = 0.04;
 /// Radios de distancia a los que algo suelto ya no pasa de unos pocos puntos.
 const SPECK: f32 = 550.0;
+/// Metros a los que ya no hay nada: lo que aparece en una partida se ve siempre.
+const FOREVER: f32 = 1e5;
 
 /// Datos de una malla de `Geo`.
 struct Raw<'a> {
@@ -164,21 +171,27 @@ fn range(from: f32, to: f32) -> VisibilityRange {
     VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) }
 }
 
-/// Versiones de lejos de una malla estirada `scale` veces, con los metros desde los que valen. Solo
-/// las que ahorran de verdad.
-fn versions(m: &Raw, scale: f32) -> Vec<(f32, Mesh)> {
+/// Versiones de lejos de una malla estirada `scale` veces, con los metros de su borde desde los que
+/// valen. Solo las que ahorran de verdad.
+fn versions(m: &Raw, scale: f32, steps: &[(f32, f32)]) -> Vec<(f32, Mesh)> {
     let (mut faces, r) = (m.idx.len() / 3, reach(m) * scale);
     let mut out = vec![];
     if faces < HEAVY { return out }
-    for (from, cell) in STEPS.into_iter().filter(|s| (r * 0.004..r * 0.5).contains(&s.1)) {
+    for (from, cell) in steps.iter().copied().filter(|s| (r * 0.004..r * 0.5).contains(&s.1)) {
         let far = coarse(m, cell / scale, false);
         let n = far.indices().map_or(0, |i| i.len() / 3);
         if n * 3 < faces * 2 {
             faces = n;
-            out.push((from + r, far));
+            out.push((from, far));
         }
     }
     out
+}
+
+/// La malla de su sombra de cerca, si ahorra al menos la mitad.
+fn shadow(m: &Raw, scale: f32) -> Option<Mesh> {
+    if m.idx.len() / 3 < HEAVY { return None }
+    Some(coarse(m, GLOOM / scale, true)).filter(|g| g.indices().is_some_and(|i| i.len() * 2 < m.idx.len()))
 }
 
 /// Parte una malla ancha en manzanas de `size` metros, sin romper ninguna pieza: así se descarta lo
@@ -224,17 +237,41 @@ fn share<T: Send>(n: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
     out.into_iter().map(|o| o.1).collect()
 }
 
-/// Cuelga de `e`, que está en `at`, sus versiones de lejos, y dice cuáles son. `end`: hasta dónde se ve.
-fn dress(commands: &mut Commands, mats: &Mats, e: Entity, at: GlobalTransform, far: &[(f32, Handle<Mesh>)], end: f32, bare: bool) -> Vec<Entity> {
-    let to = |k: usize| far.get(k).map_or(end.max(far.last().map_or(0.0, |f| f.0 + 1.0)), |f| f.0);
-    commands.entity(e).insert(range(0.0, to(0)));
-    let hang = |(k, (from, mesh)): (usize, &(f32, Handle<Mesh>))| {
-        let mut c = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mats.toy.clone()), Transform::IDENTITY, at, range(*from, to(k + 1)), ChildOf(e)));
-        // Más allá no llegan las sombras.
-        if bare || *from > 200.0 { c.insert(NotShadowCaster); }
+/// Lo que se aligera: dónde está, si ya de por sí no daba sombra, hasta dónde se ve, cuánto se
+/// acercan sus versiones y, si es de carne y hueso, su esqueleto.
+struct Wearer<'a> {
+    e: Entity,
+    at: GlobalTransform,
+    bare: bool,
+    end: f32,
+    near: f32,
+    skin: Option<(&'a SkinnedMesh, &'a Aabb)>,
+}
+
+/// Le cuelga sus versiones de lejos y la malla de su sombra, y dice cuáles son.
+fn dress(commands: &mut Commands, mats: &Mats, w: &Wearer, light: &Light) -> Vec<Entity> {
+    let far = &light.far;
+    let from = |k: usize| light.r + far[k].0 * w.near;
+    let to = |k: usize| if k < far.len() { from(k) } else { w.end.max(far.len().checked_sub(1).map_or(0.0, |k| from(k) + 1.0)) };
+    let bones = |mut c: EntityCommands| {
+        if let Some((bones, size)) = w.skin { c.insert((bones.clone(), *size, NoAutoAabb)); }
         c.id()
     };
-    far.iter().enumerate().map(hang).collect()
+    let mut kids = vec![];
+    if !far.is_empty() || w.end < FOREVER { commands.entity(w.e).insert(range(0.0, to(0))); }
+    for (k, (_, mesh)) in far.iter().enumerate() {
+        let mut c = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mats.toy.clone()), Transform::IDENTITY, w.at, range(from(k), to(k + 1)), ChildOf(w.e)));
+        // Más allá no llegan las sombras.
+        if w.bare || from(k) > 200.0 { c.insert(NotShadowCaster); }
+        kids.push(bones(c));
+    }
+    if let Some(m) = light.gloom.as_ref().filter(|_| !w.bare) {
+        let mut c = commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(mats.shade.clone()), Transform::IDENTITY, w.at, ChildOf(w.e)));
+        if !far.is_empty() || w.end < FOREVER { c.insert(range(0.0, to(0))); }
+        kids.push(bones(c));
+        commands.entity(w.e).insert(NotShadowCaster);
+    }
+    kids
 }
 
 /// Lo que se dibuja con el material de siempre.
@@ -253,7 +290,7 @@ pub(super) fn thin_out(mut commands: Commands, mats: Res<Mats>, mut meshes: ResM
     let parts = share(list.len(), |k| {
         let (id, users) = &list[k];
         let m = meshes.get(*id).and_then(raw).filter(|m| users.len() == 1 && m.idx.len() / 3 > HUGE)?;
-        (reach(&m) * users[0].1 > BLOCK * 1.2).then(|| blocks(&m, BLOCK / users[0].1))
+        (reach(&m) * users[0].1 > BLOCK * 0.7).then(|| blocks(&m, BLOCK / users[0].1))
     });
     for (k, parts) in parts.into_iter().enumerate() {
         let Some(parts) = parts else { continue };
@@ -270,13 +307,14 @@ pub(super) fn thin_out(mut commands: Commands, mats: Res<Mats>, mut meshes: ResM
     let made = share(list.len(), |k| {
         let (id, users) = &list[k];
         let big = users.iter().map(|u| u.1).fold(1e-3, f32::max);
-        meshes.get(*id).and_then(raw).filter(|_| !users.is_empty()).map(|m| (reach(&m), versions(&m, big)))
+        meshes.get(*id).and_then(raw).filter(|_| !users.is_empty()).map(|m| (reach(&m), versions(&m, big, &STEPS), shadow(&m, big)))
     });
     for ((_, users), made) in list.iter().zip(made) {
-        let Some((r, far)) = made else { continue };
-        let far: Vec<_> = far.into_iter().map(|(from, m)| (from, meshes.add(m))).collect();
+        let Some((r, far, gloom)) = made else { continue };
+        let big = users.iter().map(|u| u.1).fold(1e-3, f32::max);
+        let light = Light::new(&mut meshes, r * big, gloom, far);
         for (e, scale, bare) in users {
-            dress(&mut commands, &mats, *e, GlobalTransform::IDENTITY, &far, (SPECK * r * scale).max(140.0), *bare);
+            dress(&mut commands, &mats, &Wearer { e: *e, at: GlobalTransform::IDENTITY, bare: *bare, end: (SPECK * r * scale).max(140.0), near: 1.0, skin: None }, &light);
         }
     }
 }
@@ -285,11 +323,18 @@ pub(super) fn thin_out(mut commands: Commands, mats: Res<Mats>, mut meshes: ResM
 #[derive(Resource, Default)]
 pub(super) struct Lighter(HashMap<(AssetId<Mesh>, bool), Light>);
 
-/// Una malla sencilla para la sombra de cerca, y versiones de lejos.
+/// Una malla sencilla para la sombra de cerca, y versiones de lejos, a tantos metros de su borde.
 #[derive(Default)]
 struct Light {
+    r: f32,
     gloom: Option<Handle<Mesh>>,
     far: Vec<(f32, Handle<Mesh>)>,
+}
+
+impl Light {
+    fn new(meshes: &mut Assets<Mesh>, r: f32, gloom: Option<Mesh>, far: Vec<(f32, Mesh)>) -> Self {
+        Self { r, gloom: gloom.map(|m| meshes.add(m)), far: far.into_iter().map(|(from, m)| (from, meshes.add(m))).collect() }
+    }
 }
 
 /// Lo que cuelga de algo aligerado, y si ya de por sí no daba sombra.
@@ -302,9 +347,20 @@ pub(super) struct Lightened {
 /// Lo que se acaba de poner en escena o ha cambiado de malla (un marcador, alguien que se levanta).
 type Fresh<'w, 's> = Query<'w, 's, (Entity, &'static Mesh3d, &'static MeshMaterial3d<Surface>, &'static GlobalTransform, Has<NotShadowCaster>, Option<&'static Lightened>, Option<(&'static SkinnedMesh, &'static Aabb)>), (Changed<Mesh3d>, Or<(Without<VisibilityRange>, With<Lightened>)>)>;
 
-/// Lo mismo con las escenas de cada partida (público, jardineras, gradas…) según aparecen. Los
-/// jugadores se ven siempre enteros, que a ellos se los mira: solo se aligera su sombra.
-pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, mut meshes: ResMut<Assets<Mesh>>, mut done: ResMut<Lighter>, mut news: MessageReader<AssetEvent<Mesh>>, fresh: Fresh, parents: Query<&ChildOf>, players: Query<(), With<crate::avatar::AvatarAnim>>) {
+/// Al partir la pantalla en tres o cuatro, o al dejar de estarlo, todo se vuelve a colgar.
+pub(super) fn regroup(views: Res<Views>, mut last: Local<bool>, mut q: Query<&mut Mesh3d, With<Lightened>>) {
+    if *last != small(&views) {
+        *last = !*last;
+        q.iter_mut().for_each(|mut m| m.set_changed());
+    }
+}
+
+fn small(v: &Views) -> bool {
+    v.on() && v.count() > 2
+}
+
+/// Lo mismo con las escenas de cada partida (público, jugadores, jardineras, gradas…) según aparecen.
+pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, views: Res<Views>, mut meshes: ResMut<Assets<Mesh>>, mut done: ResMut<Lighter>, mut news: MessageReader<AssetEvent<Mesh>>, fresh: Fresh, parents: Query<&ChildOf>, players: Query<(), With<crate::avatar::AvatarAnim>>) {
     for e in news.read() {
         if let AssetEvent::Removed { id } = e { done.0.retain(|k, _| k.0 != *id); }
     }
@@ -321,13 +377,11 @@ pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, mut meshes: ResMu
     let made = share(new.len(), |k| {
         let ((id, player), scale) = new[k];
         let m = meshes.get(id).and_then(raw)?;
-        let gloom = Some(coarse(&m, GLOOM / scale, true)).filter(|g| g.indices().is_some_and(|i| i.len() * 2 < m.idx.len()));
-        Some((gloom, if player { vec![] } else { versions(&m, scale) }))
+        Some((reach(&m) * scale, shadow(&m, scale), versions(&m, scale, if player { &PLAYER } else { &STEPS })))
     });
     for ((key, _), made) in new.into_iter().zip(made) {
-        let (gloom, far) = made.unwrap_or_default();
-        let light = Light { gloom: gloom.map(|m| meshes.add(m)), far: far.into_iter().map(|(from, m)| (from, meshes.add(m))).collect() };
-        done.0.insert(key, light);
+        let (r, gloom, far) = made.unwrap_or_default();
+        done.0.insert(key, Light::new(&mut meshes, r, gloom, far));
     }
     for (key, (e, _, _, at, bare, old, skin)) in list {
         let bare = old.map_or(bare, |o| o.bare);
@@ -337,17 +391,8 @@ pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, mut meshes: ResMu
             if !bare { commands.entity(e).remove::<NotShadowCaster>(); }
         }
         let Some(light) = done.0.get(&key).filter(|l| !l.far.is_empty() || l.gloom.is_some() && !bare) else { continue };
-        let mut kids = vec![];
-        if !light.far.is_empty() {
-            kids = dress(&mut commands, &mats, e, *at, &light.far, 1e5, bare);
-        }
-        if let Some(m) = light.gloom.as_ref().filter(|_| !bare) {
-            let mut c = commands.spawn((Mesh3d(m.clone()), MeshMaterial3d(mats.shade.clone()), Transform::IDENTITY, *at, ChildOf(e)));
-            if let Some(f) = light.far.first() { c.insert(range(0.0, f.0)); }
-            if let Some((bones, size)) = skin { c.insert((bones.clone(), *size, NoAutoAabb)); }
-            kids.push(c.id());
-            commands.entity(e).insert(NotShadowCaster);
-        }
+        let near = if small(&views) { SPLIT } else { 1.0 };
+        let kids = dress(&mut commands, &mats, &Wearer { e, at: *at, bare, end: FOREVER, near, skin }, light);
         commands.entity(e).insert(Lightened { kids, bare });
     }
 }
@@ -376,7 +421,7 @@ mod tests {
             assert!(far.idx.iter().all(|i| (*i as usize) < far.pos.len()));
         }
         // Una versión de cada, cada vez más ligera y desde más lejos.
-        let all = versions(&full, 1.0);
+        let all = versions(&full, 1.0, &STEPS);
         assert!(!all.is_empty() && all.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1.count_vertices() > w[1].1.count_vertices()));
     }
 
@@ -390,7 +435,11 @@ mod tests {
             let g = raw(&gloom).unwrap();
             assert!(g.idx.len() * 2 < full.idx.len(), "{} de {}", g.idx.len() / 3, full.idx.len() / 3);
             assert!((reach(&g) - reach(&full)).abs() < GLOOM);
-            assert!(g.pull.is_some_and(|(b, w)| b.len() == g.pos.len() && w.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-2)));
+            let bends = |g: &Raw| g.pull.is_some_and(|(b, w)| b.len() == g.pos.len() && w.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-2));
+            assert!(bends(&g));
+            // Y de lejos, también él.
+            let far = versions(&full, 1.0, &PLAYER);
+            assert!(far.len() > 1 && far.iter().all(|(_, m)| bends(&raw(m).unwrap())), "{}", far.len());
         }
     }
 

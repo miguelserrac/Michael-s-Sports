@@ -51,7 +51,7 @@ fn vine(g: &mut Geo, pts: &[Vec3], thick: f32, seed: usize) {
             let c = [hex(0xff7fa8), hex(0xffffff), hex(0xffb03a)][k % 3];
             g.tex(Tex::Plain).ellipsoid_res(p + d * 0.4, Vec3::new(s, s * 0.6, s), c, 8, 5);
         } else {
-            g.tex(Tex::Leaf).ellipsoid_res(p, Vec3::new(s, s * 0.45, s * 0.8), mix(VINE, lighten(VINE, 0.3), dice(seed + k + 7)), 7, 5);
+            g.tex(Tex::Leaf).ellipsoid_res(p, Vec3::new(s, s * 0.45, s * 0.8), mix(VINE, lighten(VINE, 0.3), dice(seed + k + 7)), 6, 4);
         }
     }
 }
@@ -520,7 +520,7 @@ fn pond() -> Geo {
         if k % 3 == 0 {
             for i in 0..8 {
                 let q = Quat::from_rotation_y(i as f32 / 8.0 * TAU);
-                g.tex(Tex::Plain).ellipsoid_res(at + q * Vec3::new(0.09, 0.09, 0.0), Vec3::new(0.05, 0.1, 0.05), if k % 2 == 0 { hex(0xff9ec2) } else { hex(0xfff4fa) }, 7, 5);
+                g.tex(Tex::Plain).ellipsoid_res(at + q * Vec3::new(0.09, 0.09, 0.0), Vec3::new(0.05, 0.1, 0.05), if k % 2 == 0 { hex(0xff9ec2) } else { hex(0xfff4fa) }, 6, 4);
             }
             g.ball(at + Vec3::Y * 0.08, 0.055, hex(0xffc93a));
         }

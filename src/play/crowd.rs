@@ -225,6 +225,13 @@ fn shade() -> Geo {
     g
 }
 
+/// Cuelga de alguien sentado, que ya no da la suya, esa sombra sencilla.
+pub fn cast_simply(kit: &mut Kit, body: Entity, at: Transform) {
+    let mesh = kit.cached("espectador: sombra", shade);
+    let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(kit.mats.shade.clone()), at)).id();
+    kit.commands.entity(body).insert(NotShadowCaster).add_child(e);
+}
+
 /// Un brazo con el origen en el hombro y las manos hacia delante, como apoyadas en las rodillas.
 fn arm(f: &Folk, s: f32) -> Geo {
     let mut g = Geo::new();
@@ -372,9 +379,7 @@ fn crew(kit: &mut Kit, at: Transform, spots: &[Transform], points: Option<f32>) 
             };
             kit.adopt(e, &[legs, body]);
             kit.adopt(body, &arms);
-            let gloom = part(kit, "espectador: sombra", 0, &shade, Transform::IDENTITY);
-            kit.commands.entity(gloom).insert(MeshMaterial3d(kit.mats.shade.clone()));
-            kit.adopt(body, &[gloom]);
+            cast_simply(kit, body, Transform::IDENTITY);
             // El banderín va en la mano derecha; la pancarta, por encima de la cabeza.
             kit.adopt(if prop == Prop::Flag { arms[1] } else { body }, &[held]);
             for x in arms.into_iter().chain([held, body]) {

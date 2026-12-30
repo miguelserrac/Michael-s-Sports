@@ -263,7 +263,7 @@ pub fn plugin(app: &mut App) {
     // Sin tarjeta gráfica no hay nada que aligerar.
     let drawn = resource_exists::<bevy::render::renderer::RenderDevice>;
     app.add_systems(PostStartup, far::thin_out.after(TransformSystems::Propagate).run_if(drawn))
-        .add_systems(PostUpdate, far::lighten.after(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::CalculateBounds).run_if(drawn));
+        .add_systems(PostUpdate, (far::regroup, far::lighten).chain().after(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::CalculateBounds).run_if(drawn));
     quality::plugin(app);
     life::plugin(app);
 }

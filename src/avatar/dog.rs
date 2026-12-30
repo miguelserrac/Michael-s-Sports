@@ -522,7 +522,7 @@ mod tests {
     #[test]
     fn kiko_is_well_built() {
         for g in [body(), head(), jaw(), ear(DARK), tail(0), tail(1), leg(true, true), leg(false, false)] {
-            assert!(g.sound() && g.vertex_count() > 100);
+            assert!(g.sound() && g.vertex_count() > 60);
         }
     }
 }
