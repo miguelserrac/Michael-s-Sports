@@ -335,8 +335,10 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         Place::Bay(v) => bay(&mut kit, v, &frame, &mut kids),
     }
     for i in 0..session.len() {
-        let e = fx::player(&mut kit, &session, i, hidden(), if i == me { Anim::GolfReady } else { [Anim::Idle, Anim::Hips, Anim::Watch][i % 3] });
-        fx::name_over(&mut kit, e, i, &session, 1.98);
+        let e = fx::player(&mut kit, &session, i, Transform::from_xyz(0.0, -900.0, 0.0), if i == me { Anim::GolfReady } else { [Anim::Idle, Anim::Hips, Anim::Watch][i % 3] });
+        if i != me {
+            fx::name_over(&mut kit, e, i, &session, 1.98);
+        }
         kids.push(e);
     }
     kit.adopt(root, &kids);
@@ -741,7 +743,12 @@ fn settle(p: &mut Practice, kit: &mut Kit, court: &mut Court, people: &mut Peopl
         },
     };
     let good = r.points > 0;
-    fx::shout(&mut kit.commands, &text, c, 1.1);
+    // Junto al hoyo, el letrero grande taparía justo lo que se quiere ver.
+    if p.putt() && !r.holed {
+        fx::pop_text(kit, at + Vec3::Y * 0.42, &text, 44.0, c, 1.1);
+    } else {
+        fx::shout(&mut kit.commands, &text, c, 1.1);
+    }
     if r.holed {
         Golf.sink(kit, at);
     } else if good {
