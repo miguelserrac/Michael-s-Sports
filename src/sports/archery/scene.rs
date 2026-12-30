@@ -316,9 +316,9 @@ pub fn stage(kit: &mut Kit, k: usize, s: &Stage, kids: &mut Vec<Entity>) -> Vec<
     let frame = s.frame();
     let temple = s.solids.iter().any(|o| matches!(o, super::physics::Solid::Post(_, r, h) if *r == 0.6 && *h > 6.0));
     kids.push(kit.toy(dais(), frame));
-    let fix = fixed(s, temple);
-    if fix.vertex_count() > 0 {
-        kids.push(kit.toy(fix, frame));
+    // En algún puesto no hay nada más que las dianas.
+    if s.solids.iter().any(|_| !temple) || s.marks.iter().any(|m| matches!(m.path, Path::Slide(..) | Path::Flip(..) | Path::Wheel(..))) {
+        kids.push(kit.toy(fixed(s, temple), frame));
     }
     if let Some((m, Path::Wheel(r, ..))) = s.marks.first().map(|m| (m, m.path)) {
         let e = kit.toy(mill(r), frame * Transform::from_translation(m.at));
@@ -628,7 +628,7 @@ fn walk() -> Geo {
                 k += 1;
                 let across = d.normalize().perp() * (side + 0.12 * (dice(k) - 0.5));
                 let p = p + across;
-                g.tex(Tex::Masonry).stone(Vec3::new(p.x, GROUND - 0.03, p.y), Quat::from_rotation_y(-d.to_angle() + 0.25 * (dice(k + 5) - 0.5)), Vec3::new(0.42 + 0.08 * dice(k + 8), 0.06, 0.5), 0.03, mix(SAND, MARBLE, dice(k + 70)));
+                g.tex(Tex::Masonry).stone(Vec3::new(p.x, GROUND + 0.005, p.y), Quat::from_rotation_y(-d.to_angle() + 0.25 * (dice(k + 5) - 0.5)), Vec3::new(0.42 + 0.08 * dice(k + 8), 0.06, 0.5), 0.03, mix(SAND, MARBLE, dice(k + 70)));
             }
         }
     }
@@ -725,8 +725,8 @@ pub fn poster(kit: &mut Kit, kids: &mut Vec<Entity>) -> crate::booth::View {
         g.append(&props::flowers([hex(0xff7da6), hex(0xffd23f), hex(0xffffff)][k % 3], k as f32), at);
     }
     // El volcán y las lomas, a lo lejos.
-    decor::hills(&mut g, Tex::Grass, -0.4, -26.0, hex(0x6fb45a));
-    g.tex(Tex::Rock).lathe(Vec3::new(2.4, -1.0, -44.0), &[(24.0, 0.0), (15.0, 5.0), (8.0, 12.0), (5.0, 17.0), (4.2, 17.4), (3.0, 16.4)], 40, hex(0xb0634a));
+    decor::hills(&mut g, Tex::Grass, -3.6, -26.0, hex(0x8cc873));
+    g.tex(Tex::Rock).lathe(Vec3::new(-0.6, -1.0, -46.0), &[(17.0, 0.0), (10.0, 3.6), (5.4, 8.2), (3.4, 11.4), (2.9, 11.7), (2.0, 11.0)], 40, hex(0xd08a72));
     kids.push(kit.toy(g, Transform::IDENTITY));
     let face = Transform::from_xyz(1.75, 1.42, -0.5).with_rotation(Quat::from_rotation_y(-0.62));
     let mut t = boss(1.12);

@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 use super::ai::{self, Plan};
 use super::course::*;
-use super::physics::{CALM, FAST, Flight, Hit, LEAST, Steady, speed, sway, tremble};
+use super::physics::{CALM, FAST, Flight, Hit, LEAST, Solid, Steady, speed, sway, tremble};
 use super::rules::{self, Card};
 use super::scene::{self, Breeze, Mill, tint};
 use super::sight::{Show, Sight};
@@ -61,6 +61,8 @@ struct Shot {
     /// Instante de las dianas en el que salió.
     start: f32,
     land: Landing,
+    /// Se va lejos sin dar en nada: se cuenta en cuanto pasa la diana, sin esperar a que caiga.
+    lost: bool,
     arrow: Entity,
 }
 
@@ -613,7 +615,12 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
     if !court.bot(i) {
         flight = ai::help(s, flight, start, &gone, super::aid(court.level()));
     }
-    let land = s.land(&flight, start, &gone);
+    let mut land = s.land(&flight, start, &gone);
+    let past = s.far / v.length() * 1.05 + 0.3;
+    let lost = land.points == 0 && land.t > past;
+    if lost {
+        (land.t, land.at) = (past, flight.at(past));
+    }
     let look = r.looks[i];
     let arrow = gear::spawn(kit, Gear::Arrow, look, s.frame() * arrow_at(HAND, v));
     kit.commands.entity(arrow).insert(Recorded);
@@ -629,17 +636,29 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
     court.buzz(i, Haptic::Good);
     court.stat(i, "arrows", 1.0);
     w.rig.shake += 0.02;
-    r.shot = Some(Shot { flight, start, land, arrow });
+    r.shot = Some(Shot { flight, start, land, lost, arrow });
     r.go(Step::Fly);
 }
 
-/// Encuadre de cerca del sitio donde ha dado.
+/// Encuadre de cerca del sitio donde ha dado, por donde ninguna columna lo tape.
 fn close(s: &Stage, l: &Landing) -> (Vec3, Vec3, f32) {
     let f = s.frame();
     let side = if l.at.x > 0.4 { -1.0 } else { 1.0 };
-    let (back, up) = if l.points > 0 { (4.6, 0.55) } else { (8.5, 1.9) };
-    let eye = l.at + Vec3::new(side * back * 0.42, up, back);
-    (f.transform_point(eye.with_y(eye.y.max(0.7))), f.transform_point(l.at), 0.66)
+    let spots: [(f32, f32); 5] = if l.points > 0 { [(4.6, 1.0), (4.6, -1.0), (3.4, 1.0), (3.4, -1.0), (2.4, 1.0)] } else { [(8.5, 1.0), (8.5, -1.0), (6.0, 1.0), (6.0, -1.0), (3.0, 1.0)] };
+    let eye = |(back, turn): (f32, f32)| {
+        let up = if l.points > 0 { 0.12 * back } else { 0.22 * back };
+        let p = l.at + Vec3::new(side * turn * back * 0.42, up, back);
+        p.with_y(p.y.max(0.7))
+    };
+    // Ni con algo por medio ni pegada a una columna.
+    let clear = |p: Vec3| {
+        s.solids.iter().all(|o| {
+            let near = matches!(o, Solid::Post(foot, r, _) if foot.xz().distance(p.xz()) < r + 1.0);
+            !near && o.hit(p, l.at + (p - l.at) * 0.12).is_none()
+        })
+    };
+    let at = spots.into_iter().map(eye).find(|p| clear(*p)).unwrap_or_else(|| eye(spots[0]));
+    (f.transform_point(at), f.transform_point(l.at), 0.66)
 }
 
 fn fly(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, actors: &mut Query<(&Actor, &mut Transform, &mut AvatarAnim)>, marks: &mut Query<&mut Transform, (Without<Actor>, Without<Mill>)>) {
@@ -655,7 +674,7 @@ fn fly(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
     }
     // La cámara sale detrás de la flecha y llega con ella; si va mal, se queda a medio camino.
     let (from, to) = (framing(s, s.view()), close(s, &l));
-    let k = ease(t / l.t.max(0.35)) * if l.points > 0 { 1.0 } else { 0.55 };
+    let k = ease(t / l.t.max(0.35)) * if l.points > 0 { 1.0 } else if shot.lost { 0.2 } else { 0.55 };
     w.rig.speed = 9.0;
     w.rig.aim(from.0.lerp(to.0, k), from.1.lerp(to.1, ease(t / l.t.max(0.35) * 1.6)), from.2 + (to.2 - from.2) * k);
     if t >= l.t {
@@ -675,7 +694,7 @@ fn land(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, act
     let c = &mut kit.commands;
     let mut keep = arrow_at(l.at + d * DEEP, d);
     match l.hit {
-        Hit::Mark(k, _) => {
+        Hit::Mark(k, _) if !shot.lost => {
             let m = &s.marks[k];
             if m.kind.breaks() {
                 r.broken.push((k, m.lap(when)));
@@ -712,6 +731,10 @@ fn land(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, act
                 w.rig.shake += 0.05;
             }
         }
+        _ if shot.lost => {
+            // Sigue su camino.
+            c.entity(shot.arrow).insert((Debris { velocity: frame.rotation * shot.flight.velocity(l.t), spin: Vec3::ZERO, floor: None }, fx::Ttl(1.6)));
+        }
         Hit::Ground if wet(at) => {
             c.entity(shot.arrow).insert(fx::Ttl(0.05));
             fx::splash(kit, at.with_y(FLOOR + 0.1));
@@ -725,7 +748,7 @@ fn land(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, act
             sfx_with(c, Sfx::ArrowHit, 0.45, 0.7);
             fx::burst(kit, at, hex(0x7cb64a), 9, 0.06, 1.8);
         }
-        Hit::Solid => {
+        Hit::Mark(..) | Hit::Solid => {
             c.entity(shot.arrow).insert(Debris { velocity: frame.rotation * Vec3::new(d.x * 2.0 + gauss(0.0, 1.0), 2.4, 3.2), spin: Vec3::new(9.0, 2.0, 7.0), floor: Some(FLOOR + 0.05) });
             sfx(c, Sfx::Bonk);
             fx::burst(kit, at, hex(0xf3e6cc), 14, 0.07, 2.6);
