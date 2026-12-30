@@ -85,9 +85,9 @@ fn behind(f: &Fight, i: usize, narrow: bool) -> (Vec3, Vec3, f32) {
     let side = Vec3::new(a.z, 0.0, -a.x);
     let mid = Vec3::new(f.mid.x, FLOOR, f.mid.y);
     if narrow {
-        (mid + a * 2.60 + side * 1.75 + Vec3::Y * 2.30, mid - a * 0.10 + Vec3::Y * 1.18, 0.74)
+        (mid + a * 2.0 + side * 3.0 + Vec3::Y * 2.80, mid - a * 0.20 + side * 0.05 + Vec3::Y * 0.95, 0.78)
     } else {
-        (mid + a * 2.35 + side * 2.25 + Vec3::Y * 2.20, mid - a * 0.10 + Vec3::Y * 1.18, 0.68)
+        (mid + a * 1.75 + side * 2.7 + Vec3::Y * 2.70, mid - a * 0.45 + side * 0.05 + Vec3::Y * 0.95, 0.70)
     }
 }
 
@@ -371,7 +371,7 @@ fn referee(f: &Fight, judge: &mut Referee, dt: f32) {
     let (goal, look) = match f.b.stage {
         Stage::Floor { who, .. } => (f.spot(who) - side * 1.25, f.spot(who)),
         // Fuera del plano de quien mira, por su izquierda.
-        _ if f.owners.is_empty() => { let a = f.axis(f.viewer()); (mid + a * 1.6 - Vec3::new(a.z, 0.0, -a.x) * 1.5, mid) }
+        _ if f.owners.is_empty() => { let a = f.axis(f.viewer()); (mid + a * 2.1 - Vec3::new(a.z, 0.0, -a.x) * 1.4, mid) }
         _ => (mid - side * 2.0, mid),
     };
     let goal = Vec3::new(goal.x.clamp(-2.35, 2.35), FLOOR, goal.z.clamp(-2.35, 2.35));
@@ -460,13 +460,13 @@ fn film(f: &mut Fight, cams: &mut Cameras) {
             let (a, p) = (f.axis(who), f.feet[who]);
             // Desde la cabeza y por el lado contrario al árbitro.
             let side = Vec3::new(f.axis(0).z, 0.0, -f.axis(0).x);
-            Some((p + side * 2.3 + a * 1.1 + Vec3::Y * 1.9, p - a * 0.2 + Vec3::Y * 0.55, 0.80))
+            Some((p + side * 3.0 + a * 1.5 + Vec3::Y * 2.3, p - a * 0.35 + Vec3::Y * 1.0, 0.90))
         }
         Stage::Rest(_) => Some((Vec3::new(5.4, 4.3, 5.4), Vec3::new(0.0, FLOOR + 0.7, 0.0), 0.72)),
         Stage::Over => {
             let w = b.result.map_or(0, |r| r.0);
             let (a, p) = (f.axis(w), f.feet[w]);
-            Some((p - a * 2.4 + Vec3::new(a.z, 0.0, -a.x) * 1.0 + Vec3::Y * 1.6, p + Vec3::Y * 1.12, 0.70))
+            Some((p - a * 2.9 + Vec3::new(a.z, 0.0, -a.x) * 1.2 + Vec3::Y * 1.7, p + Vec3::Y * 1.28, 0.70))
         }
         _ => None,
     };
