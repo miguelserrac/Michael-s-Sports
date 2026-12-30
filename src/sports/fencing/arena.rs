@@ -25,7 +25,6 @@ use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
-pub const GOLD: Color = hex(0xffb800);
 const RUST: Color = hex(0xe0704a);
 
 #[derive(Resource)]

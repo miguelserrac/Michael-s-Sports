@@ -52,7 +52,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Boya roja, por la derecha; amarilla, por la izquierda.",
                 },
             ],
-            mark: Mark { name: "Tiempo", unit: "s", digits: 1, lower: true },
+            mark: Mark { unit: "s", digits: 1, lower: true },
             solo: [84.0, 71.0, 61.0],
             badges: [
                 Badge { title: "A toda mecha", text: "Baja de 62 segundos.", test: Test::Mark(62.0) },

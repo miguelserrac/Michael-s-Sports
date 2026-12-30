@@ -18,17 +18,14 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::Actor;
-use super::movers::{Flake, Flicker};
+use super::movers::Flicker;
 use crate::audio::{Sfx, sfx};
 use crate::avatar::Anim;
-use crate::decor::dice;
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::network::{Buzz, Haptic};
 use crate::podium;
 use crate::props;
 use crate::state::*;
-use crate::textures::Tex;
 use crate::ui::canvas;
 use crate::ui::nav::Spring;
 use crate::ui::scenery::SceneRoot;
@@ -143,11 +140,6 @@ pub fn pop_on(kit: &mut Kit, e: Entity, view: Option<usize>, height: f32, text: 
 pub fn pop_beside(kit: &mut Kit, e: Entity, view: Option<usize>, at: Vec3, text: &str, size: f32, color: Color, seconds: f32) {
     let t = tag(&mut kit.commands, WorldLabel { at, view, ..WorldLabel::over(e, 0.0) }, text, size, color, Color::WHITE);
     kit.commands.entity(t).insert((Ttl(seconds), SceneRoot, DespawnOnExit(Screen::Match)));
-}
-
-/// Aro de color en el suelo, a los pies de cada uno.
-pub fn halo(g: &mut Geo, at: Vec3, r: f32, i: usize) {
-    g.tex(Tex::Lamp).lathe(at + Vec3::Y * 0.02, &[(r, 0.0), (r * 0.8, 0.0)], 32, PLAYER_COLORS[i]);
 }
 
 /// Texto enorme en el centro que rebota y desaparece.
@@ -371,11 +363,6 @@ fn bits(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Bit,
     }
 }
 
-/// El móvil de un jugador nota un impacto.
-pub fn jolt(kit: &mut Kit, i: usize) {
-    kit.commands.write_message(Buzz(i, Haptic::Hit));
-}
-
 /// Zambullida: corona de gotas, espuma y ondas. `at`, en la superficie.
 pub fn splash(kit: &mut Kit, at: Vec3) {
     drops(kit, at, Vec3::Y, 1.0);
@@ -410,32 +397,6 @@ pub fn boom(kit: &mut Kit, at: Vec3, size: f32) {
     smoke(kit, at + Vec3::Y * 0.4, hex(0x6a6470), size * 1.1);
     sfx(&mut kit.commands, Sfx::Burst);
     sfx(&mut kit.commands, Sfx::Quake);
-}
-
-/// Copos (o chispas, si suben) por todo el escenario.
-pub fn flurry(kit: &mut Kit, n: usize, c: Color, half: Vec3, fall: f32, size: f32) -> Vec<Entity> {
-    let [r, green, b, _] = c.to_srgba().to_u8_array().map(usize::from);
-    let mesh = kit.cached_kind("copo", r << 16 | green << 8 | b, || {
-        let mut g = Geo::new();
-        g.ellipsoid_res(Vec3::ZERO, Vec3::ONE, c, 8, 6);
-        g
-    });
-    let m = kit.mats.glow.clone();
-    (0..n)
-        .map(|k| {
-            let at = Vec3::new((dice(k) * 2.0 - 1.0) * half.x, dice(k + 400) * half.y, (dice(k + 800) * 2.0 - 1.0) * half.z);
-            let s = size * (0.6 + 0.8 * dice(k + 77));
-            kit.commands
-                .spawn((
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(m.clone()),
-                    Transform::from_translation(at).with_scale(Vec3::splat(s)),
-                    Flake { velocity: Vec3::new(0.2 * dice(k + 5), -fall * (0.7 + 0.6 * dice(k + 9)), 0.0), low: -0.2, high: half.y },
-                    NotShadowCaster,
-                ))
-                .id()
-        })
-        .collect()
 }
 
 /// Llama viva; con `power`, también alumbra.

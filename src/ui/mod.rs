@@ -197,7 +197,6 @@ pub struct Data<'w> {
     pub studio: Res<'w, Studio>,
     pub settings: Res<'w, Settings>,
     pub music: Res<'w, Music>,
-    pub controls: Res<'w, crate::motion::Controls>,
     pub bench: Res<'w, padtest::Bench>,
     pub checkup: Res<'w, Checkup>,
     pub photos: Photos<'w>,

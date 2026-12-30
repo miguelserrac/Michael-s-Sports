@@ -20,7 +20,6 @@ pub mod spec;
 pub mod stances;
 
 pub use anim::{Action, Anim, AvatarAnim, AvatarParts, Limb, Target};
-pub use face::Expr;
 pub use rig::TORSO;
 pub use spec::{AvatarLibrary, AvatarSpec, Field};
 

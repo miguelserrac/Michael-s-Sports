@@ -59,7 +59,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Al lanzar: elige con 1 a 4 y pulsa tu tecla.",
                 },
             ],
-            mark: Mark { name: "Diferencia", unit: "carreras", digits: 0, lower: false },
+            mark: Mark { unit: "carreras", digits: 0, lower: false },
             solo: [0.0, 2.0, 6.0],
             badges: [
                 Badge { title: "Goleada en el diamante", text: "Gana por seis carreras.", test: Test::Mark(6.0) },

@@ -113,11 +113,6 @@ impl Pitch {
     pub fn strike(&self) -> bool {
         inside(self.target)
     }
-
-    /// Kilómetros por hora de cara a la galería, en un campo a tamaño real.
-    pub fn speed(&self) -> f32 {
-        (98.0 / self.time).min(165.0)
-    }
 }
 
 /// ¿Pasa por la zona? Rozarla vale.
@@ -231,6 +226,7 @@ impl Path {
     }
 
     /// Metros hasta donde cae, contando lo que habría volado sin valla.
+    #[allow(dead_code)]
     pub fn carry(&self) -> f32 {
         self.landing().xz().length()
     }

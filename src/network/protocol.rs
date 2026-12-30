@@ -430,15 +430,6 @@ impl PhoneView {
         }
     }
 
-    /// Gesto que se atiende ahora mismo en ese móvil.
-    pub fn gesture(&self) -> Option<Gesture> {
-        match self {
-            PhoneView::Pad { pad, enabled: true, .. } => Some(pad.gesture),
-            PhoneView::Lesson { gesture, .. } => Some(*gesture),
-            _ => None,
-        }
-    }
-
     /// ¿Tiene ahora mismo esa tecla y se puede pulsar?
     pub fn accepts(&self, key: u8) -> bool {
         matches!(self, PhoneView::Pad { pad, enabled: true, .. } if pad.accepts(key))

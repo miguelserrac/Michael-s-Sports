@@ -9,7 +9,6 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity, clippy::needless_range_loop)]
 
 // Mientras se construyen los deportes hay piezas del marco que aún no usa nadie.
-#![allow(dead_code, unused_imports)]
 
 mod audio;
 mod avatar;

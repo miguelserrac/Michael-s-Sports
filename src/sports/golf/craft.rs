@@ -8,7 +8,9 @@ use super::course::Field;
 use super::physics::{Club, Stroke, Trace, Turf, strike, turn};
 use super::round::Round;
 use crate::audio::{Sfx, sfx, sfx_with};
-use crate::avatar::stances::{golf_ball, golf_hands};
+use crate::avatar::stances::golf_ball;
+#[cfg(test)]
+use crate::avatar::stances::golf_hands;
 use crate::avatar::{Action, Anim};
 use crate::catalog::Sport;
 use crate::gear::Piece;
@@ -74,6 +76,7 @@ pub trait Craft: Send + Sync {
     /// Segundos que tarda el gesto desde que se decide hasta que sale.
     fn delay(&self, tool: usize) -> f32;
     /// Del puño a la punta de lo que se lleva: ahí ha de estar la bola en el impacto.
+    #[cfg(test)]
     fn reach_of(&self, tool: usize) -> f32;
     /// La bola o el disco.
     fn ball(&self) -> Piece;
@@ -213,6 +216,7 @@ impl Craft for Golf {
         if self.putts(tool) { 0.16 } else { 0.20 }
     }
 
+    #[cfg(test)]
     fn reach_of(&self, tool: usize) -> f32 {
         golf_ball(self.putts(tool)).distance(golf_hands(self.putts(tool)))
     }

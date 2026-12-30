@@ -46,6 +46,7 @@ impl Score {
     }
 
     /// Diferencia a favor de `i`.
+    #[cfg(test)]
     pub fn lead(&self, i: usize) -> i32 {
         self.points[i] as i32 - self.points[1 - i] as i32
     }

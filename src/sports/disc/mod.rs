@@ -56,7 +56,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Curva el trazo, o usa izquierda y derecha.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [400.0, 700.0, 1000.0],
             badges: [
                 Badge { title: "Buen chico", text: "Suma 800 puntos en una partida.", test: Test::Mark(800.0) },
@@ -95,7 +95,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Curva el trazo para rodear los árboles.",
                 },
             ],
-            mark: Mark { name: "Tiros sobre el par", unit: "tiros", digits: 0, lower: true },
+            mark: Mark { unit: "tiros", digits: 0, lower: true },
             solo: [4.0, 0.0, -3.0],
             badges: [
                 Badge { title: "Suma y sigue bajando", text: "Acaba dos por debajo del par.", test: Test::Mark(-2.0) },

@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 
 use super::feel::{self, Aid, Shot, Verdict};
-use super::physics::{Ball, HALF, HOOP, R, Touch};
+use super::physics::{Ball, HALF, HOOP, Touch};
 use crate::motion::Swing;
 
 /// Lo que dura un partido, lo que dura un ataque y con cuántos segundos se avisa.

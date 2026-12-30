@@ -27,7 +27,6 @@ pub struct Sight {
     /// La buena trazada, un poco más adelante.
     pub good: f32,
     pub stamina: f32,
-    pub blown: bool,
     pub draft: f32,
     pub slope: f32,
     /// Metros a la meta.

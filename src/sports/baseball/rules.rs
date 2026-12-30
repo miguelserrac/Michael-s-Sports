@@ -169,6 +169,7 @@ impl Game {
         self.line[self.bats()].push(0);
     }
 
+    #[cfg(test)]
     pub fn loaded(&self) -> bool {
         self.bases == [true; 3]
     }

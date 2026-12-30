@@ -58,6 +58,7 @@ impl Track {
 
     /// Hueco `k` de la parrilla, en filas de `cols` a `wide` metros uno de otro y `deep` entre
     /// filas, al tresbolillo. Devuelve dónde y hacia dónde mira. El primero, justo antes de la raya.
+    #[cfg(test)]
     pub fn grid(&self, k: usize, cols: usize, wide: f32, deep: f32) -> (Vec3, Vec3) {
         let (col, row) = (k % cols, k / cols);
         let back = 2.0 + row as f32 * deep + col as f32 * deep / cols as f32;

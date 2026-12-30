@@ -56,7 +56,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Tu tecla abre el paracaídas.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [70.0, 110.0, 150.0],
             badges: [
                 Badge { title: "Postal desde el cielo", text: "Suma 170 puntos en un salto.", test: Test::Mark(170.0) },
@@ -95,7 +95,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Sigue la flecha y pasa cerca de los globos con interrogante.",
                 },
             ],
-            mark: Mark { name: "Rincones", unit: "rincones", digits: 0, lower: false },
+            mark: Mark { unit: "rincones", digits: 0, lower: false },
             solo: [6.0, 14.0, 28.0],
             badges: [
                 Badge { title: "Guía local", text: "Pasa por 25 rincones en un vuelo.", test: Test::Mark(25.0) },
@@ -134,7 +134,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Cada globo pinchado es un punto. El dorado vale dos y te devuelve uno.",
                 },
             ],
-            mark: Mark { name: "Puntuación", unit: "puntos", digits: 0, lower: false },
+            mark: Mark { unit: "puntos", digits: 0, lower: false },
             solo: [8.0, 18.0, 32.0],
             badges: [
                 Badge { title: "Alfiler", text: "Pincha 20 globos en un combate.", test: Test::Stat("pops", 20.0) },

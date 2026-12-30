@@ -1,7 +1,7 @@
 //! La CPU en la tabla: abre, cruza la estela, salta en la cresta y pide un truco que (casi
 //! siempre) le da tiempo a acabar.
 
-use super::ride::{Ask, CREST, Rider, STEP, Trick};
+use super::ride::{Ask, CREST, Rider, Trick};
 
 /// Azar propio, para que las pruebas se repitan.
 #[derive(Clone, Copy, Debug)]
@@ -105,6 +105,7 @@ impl Pilot {
 }
 
 /// Una pasada entera sin pantalla, para el reparto de resultados y para acortar la espera.
+#[cfg(test)]
 pub fn pass(skill: f32, help: f32, seconds: f32, seed: u64) -> Rider {
     let (mut r, mut p, mut out) = (Rider::new(5.0), Pilot::new(skill, seed), vec![]);
     let mut t = 0.0;
@@ -112,7 +113,7 @@ pub fn pass(skill: f32, help: f32, seconds: f32, seed: u64) -> Rider {
         let ask = p.ask(&r);
         r.step(ask, help, &mut out);
         out.clear();
-        t += STEP;
+        t += super::ride::STEP;
     }
     r
 }
