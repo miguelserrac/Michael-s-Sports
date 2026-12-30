@@ -24,7 +24,7 @@ pub fn meadow(g: &mut Geo) {
     for (k, (x, z, s)) in [(6.2f32, -6.4f32, 1.7f32), (-6.8, -7.5, 1.9), (-2.4, -10.5, 1.6), (8.6, -9.0, 2.0)].into_iter().enumerate() {
         g.append(&props::tree([hex(0x4fae46), hex(0x74bf4a)][k % 2], k as f32 * 1.7), Transform::from_xyz(x, if z < -9.0 { 0.3 } else { 0.4 }, z).with_scale(Vec3::splat(s)));
     }
-    for (k, (x, y)) in [(-9.0f32, 11.5f32), (9.5, 12.5), (2.5, 15.0)].into_iter().enumerate() {
+    for (k, (x, y)) in [(-11.0f32, 8.6f32), (11.5, 9.4), (4.0, 11.0)].into_iter().enumerate() {
         g.append(&props::cloud(k), Transform::from_xyz(x, y, -38.0).with_scale(Vec3::splat(1.5)));
     }
     for (k, (x, z)) in [(-4.4f32, 0.4f32), (-3.6, -1.6), (4.3, 0.6), (3.3, 1.8), (-2.7, 2.2)].into_iter().enumerate() {
@@ -52,7 +52,7 @@ pub fn golf(kit: &mut Kit, kids: &mut Vec<Entity>) -> View {
     let color = hex(0xff5f45);
     let look = gear::Look::plain(color);
     let yaw = Quat::from_rotation_y(0.62);
-    let feet = Vec3::new(-1.0, 0.0, 1.7);
+    let feet = Vec3::new(-0.8, 0.0, 0.7);
     let e = kit.avatar_playing(&AvatarSpec::guest("golf", "Elsa Eagle", 13), Transform::from_translation(feet).with_rotation(yaw), Anim::GolfReady, 0.3);
     let mut anim = AvatarAnim::new(Anim::GolfReady, 0.3);
     anim.eyes = Some(true);

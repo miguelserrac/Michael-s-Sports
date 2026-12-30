@@ -406,6 +406,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
         Step::Tally => {
             if r.t > if n > 4 { 2.6 } else { 3.2 } || pressed && r.t > 0.5 {
                 court.hud.drop("tarjeta de golf");
+                court.hud.own_cards = false;
                 if r.last_hole() {
                     finale(&mut kit, &mut court, r, &mut w, &mut actors);
                 } else {
@@ -1014,9 +1015,10 @@ fn tally(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, ac
     let rows = (0..n).map(|i| (i, (0..r.pars.len()).map(|k| r.cards[i].holes.get(k).copied()).collect())).collect();
     court.hud.drop("hoyo");
     court.hud.pin("tarjeta de golf", 0, None, Corner::Top, Piece::Golf { pars: r.pars.clone(), rows, hole: r.now });
-    let (eye, look, fov) = group(r, n, actors);
+    court.hud.own_cards = true;
+    let (eye, look, fov) = group(r, n, actors, true);
     w.rig.cut_to(eye, look, fov);
-    w.rig.drift(0.06, 0.05);
+    w.rig.drift(0.05, 0.03);
     let best = (0..n).filter_map(|i| r.cards[i].holes.last()).min().copied().unwrap_or(0);
     for (a, _, mut anim) in actors.iter_mut() {
         let mine = r.cards[a.0].holes.last().copied().unwrap_or(0);
@@ -1029,7 +1031,7 @@ fn tally(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, ac
 }
 
 /// Los coloca en fila junto a la bandera, mirando a la cámara, y devuelve el encuadre.
-fn group(r: &Round, n: usize, actors: &mut Actors) -> Framing {
+fn group(r: &Round, n: usize, actors: &mut Actors, table: bool) -> Framing {
     let f = &r.field;
     // El fondo más bonito: hacia donde el terreno baja.
     let c = f.cup;
@@ -1040,9 +1042,19 @@ fn group(r: &Round, n: usize, actors: &mut Actors) -> Framing {
     let (d, side) = (Vec3::new(view.x, 0.0, view.y), Vec3::new(-view.y, 0.0, view.x));
     for (a, mut t, _) in actors.iter_mut() {
         let x = (a.0 as f32 - (n as f32 - 1.0) / 2.0) * 0.95;
-        let p = c + side * x + d * (0.8 + 0.35 * (a.0 % 2) as f32);
+        let p = c + side * x - d * (0.8 + 0.35 * (a.0 % 2) as f32);
         let to = -d;
         *t = r.frame.place(Transform::from_translation(f.ground(p)).with_rotation(Quat::from_rotation_y(to.x.atan2(to.z))));
+    }
+    if table {
+        // Enteros por debajo de la tarjeta, que mide 86 y 44 por jugador; los nombres, también.
+        let scale = (690.0 - (175.0 + 44.0 * n as f32)) / 2.1;
+        let far = (360.0 / 0.33f32.tan() / scale).max(4.4);
+        let scale = 360.0 / 0.33f32.tan() / far;
+        let mid = c - d * 1.0;
+        let eye = mid - d * far + Vec3::Y * 1.6;
+        let eye = eye.with_y(eye.y.max(f.height(eye.xz()) + 0.9));
+        return (r.w(eye), r.w(mid + Vec3::Y * 330.0 / scale), 0.66);
     }
     let far = 4.6 + 0.75 * n as f32;
     let eye = c - d * far + Vec3::Y * 1.5;
@@ -1062,7 +1074,7 @@ fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
     sfx(c, Sfx::Fanfare);
     sfx(c, Sfx::Cheer);
     w.crowd.cheer(1.0);
-    let (eye, look, fov) = group(r, n, actors);
+    let (eye, look, fov) = group(r, n, actors, false);
     let mut won = vec![];
     for (a, t, mut anim) in actors.iter_mut() {
         anim.relax();
