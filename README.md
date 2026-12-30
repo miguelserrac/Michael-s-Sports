@@ -44,6 +44,7 @@ El iPhone no deja que una web lo haga vibrar: responde con sonido y color.
 - **La página no carga**: revisa la Wi-Fi y el permiso del cortafuegos. Si el PC tiene varias redes, usa «Probar otra red» junto al QR.
 - **El móvil se ha dormido o ha perdido la Wi-Fi**: vuelve solo, y si no, toca **Reconectar**. Tu sitio te espera.
 - **No nota tus golpes**: en Opciones sube la sensibilidad de ese jugador. En **Prueba de mando** ves si llegan datos y a qué velocidad.
+- **Va a tirones**: la calidad de los gráficos es automática y tarda unos segundos en ajustarse. Si no basta, en Opciones elige **Baja**. `F3` enseña los fotogramas por segundo, y `michaels-plus.log` los va anotando.
 
 ## Jugar con cuidado
 
@@ -69,7 +70,7 @@ Por ejemplo, `11 mi cancion.mp3` suena en los bolos.
 
 ## Sin móviles
 
-También se juega con el teclado: el jugador 1 usa Espacio, flechas y números, y el ratón para los menús. `F11` cambia entre pantalla completa y ventana.
+También se juega con el teclado: el jugador 1 usa Espacio, flechas y números, y el ratón para los menús. `F11` cambia entre pantalla completa y ventana, y `F3` enseña los fotogramas por segundo.
 
 ## Compilar
 

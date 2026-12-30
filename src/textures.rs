@@ -621,6 +621,13 @@ fn with_mips(level0: Vec<u8>, side: usize) -> Vec<u8> {
     out
 }
 
+/// Lecturas por muestra en lo que se ve muy tumbado, como el suelo.
+fn stretch() -> u16 {
+    #[cfg(test)]
+    if let Some(n) = std::env::var("ESTIRADO").ok().and_then(|n| n.parse().ok()) { return n }
+    8
+}
+
 fn image(data: Vec<u8>, side: usize, layers: usize, wrap: ImageAddressMode) -> Image {
     let mut img = Image { data: Some(data), ..default() };
     img.texture_descriptor.size = Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: layers as u32 };
@@ -633,7 +640,7 @@ fn image(data: Vec<u8>, side: usize, layers: usize, wrap: ImageAddressMode) -> I
         mag_filter: ImageFilterMode::Linear,
         min_filter: ImageFilterMode::Linear,
         mipmap_filter: ImageFilterMode::Linear,
-        anisotropy_clamp: 8,
+        anisotropy_clamp: stretch(),
         ..default()
     });
     img.asset_usage = RenderAssetUsages::RENDER_WORLD;

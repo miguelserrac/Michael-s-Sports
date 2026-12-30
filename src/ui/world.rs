@@ -6,7 +6,7 @@ use bevy::{ecs::entity::EntityHashMap, prelude::*};
 
 use super::scenery::MainCamera;
 use super::widgets::*;
-use crate::play::views::ViewCamera;
+use crate::play::views::{ViewCamera, Views};
 
 /// Coloca el nodo centrado sobre un punto del mundo (o sobre una entidad).
 #[derive(Component, Clone, PartialEq)]
@@ -76,6 +76,7 @@ pub fn place_labels(
     mut commands: Commands,
     camera: Single<(&Camera, &Transform), With<MainCamera>>,
     views: Query<(&Camera, &Transform, &ViewCamera)>,
+    split: Res<Views>,
     targets: Query<&Transform, Without<MainCamera>>,
     scale: Res<UiScale>,
     window: Single<&Window>,
@@ -112,7 +113,11 @@ pub fn place_labels(
             .min_by(|a, b| a.2.translation().distance_squared(point).total_cmp(&b.2.translation().distance_squared(point)))
             .filter(|(_, _, t)| t.translation().distance(point) < l.reach)
             // Lo que cae fuera de su vista no puede asomar en la de al lado.
-            .and_then(|(_, c, t)| c.world_to_viewport(t, point).ok().filter(|p| c.logical_viewport_rect().is_none_or(|r| cams.len() == 1 || r.contains(*p))));
+            .and_then(|(k, c, t)| {
+                let p = c.world_to_viewport(t, point).ok().filter(|p| c.logical_viewport_rect().is_none_or(|r| cams.len() == 1 || r.contains(*p)))?;
+                // Cada vista cuenta desde su propia esquina.
+                Some(p + k.map_or(Vec2::ZERO, |k| split.corner(k) * window.size()))
+            });
         let shown = match seen {
             // En el primer fotograma aún no hay tamaño con que centrar.
             Some(p) if size.size().x > 0.0 => {

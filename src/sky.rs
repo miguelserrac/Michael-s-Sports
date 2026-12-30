@@ -200,7 +200,7 @@ fn weather(
     mut commands: Commands,
     time: Res<Time<Real>>,
     mut mood: ResMut<Mood>,
-    settings: Res<crate::music::Settings>,
+    picture: Res<crate::pulse::Picture>,
     ground: Res<Ground>,
     mut sun: Single<(&mut DirectionalLight, &mut CascadeShadowConfig, &mut Transform), With<Sun>>,
     mut reach: Local<(f32, usize)>,
@@ -212,7 +212,7 @@ fn weather(
     let k = 1.0 - (-1.6 * time.delta_secs()).exp();
     let now = if mood.now == mood.want { mood.want } else { mood.now.lerp(&mood.want, k) };
     mood.bypass_change_detection().now = now;
-    let quality = settings.quality;
+    let quality = picture.quality;
     (sun.0.color, sun.0.illuminance) = (now.sun, now.lux);
     *sun.2 = Transform::IDENTITY.looking_to(-now.toward, Vec3::Y);
     (ambient.color, ambient.brightness) = (now.ambient, now.brightness);
@@ -234,7 +234,7 @@ fn weather(
     }
     // Desde el aire las sombras tienen que llegar más lejos; a escalones, para no temblar.
     let far = (0.75 * (lift / 50.0).max(1.0).log2().round()).exp2().min(4.0);
-    let want = (now.reach * quality.shade() * far, quality.cascades());
+    let want = (now.reach * quality.shade(picture.views) * far, quality.cascades(picture.views));
     if *reach != want {
         *reach = want;
         *sun.1 = shadows(want.0, want.1);
@@ -244,7 +244,7 @@ fn weather(
     let air = Air {
         frame: Vec4::new(origin.x, origin.z, turn.cos(), turn.sin()),
         place: Vec4::new(origin.y, now.night, now.cover, 260.0 * quality.sight()),
-        zenith: v(now.zenith),
+        zenith: v(now.zenith).with_w(quality.detail()),
         haze: v(now.haze),
         glow: v(now.glow),
         cloud: v(now.cloud),

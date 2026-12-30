@@ -15,7 +15,7 @@ use crate::avatar::spec::BODY_NAMES;
 use crate::catalog::Sport;
 use crate::geo::*;
 use crate::input::KEYS;
-use crate::music::Quality;
+use crate::music::Choice;
 use crate::play::decimal;
 use crate::progress::skill;
 use crate::state::*;
@@ -313,9 +313,11 @@ fn options(p: &mut Ui, d: &mut Data) {
             btn(text, c, a, at(32.0, 60.0 + 80.0 * k as f32, 450.0, 70.0)).size(27.0).round().icon(icon).spawn(p);
         }
         line(p, [32.0, 384.0, 450.0, 32.0], "Calidad de la imagen", 24.0, INK, JustifyContent::Start);
-        for (k, q) in Quality::ALL.into_iter().enumerate() {
-            let on = d.settings.quality == q;
-            btn(q.label(), if on { CORAL } else { TEAL }, UiAction::SetQuality(q), at(32.0 + 153.0 * k as f32, 420.0, 144.0, 56.0)).size(24.0).round().selected(on).spawn(p);
+        let mut x = 32.0;
+        for q in Choice::ALL {
+            let (on, w) = (d.settings.quality == q, if q == Choice::Auto { 156.0 } else { 91.0 });
+            btn(q.label(), if on { CORAL } else { TEAL }, UiAction::SetQuality(q), at(x, 420.0, w, 56.0)).size(22.0).round().selected(on).spawn(p);
+            x += w + 7.0;
         }
     });
     window(p, 588.0, 114.0, 640.0, 498.0, |p| {

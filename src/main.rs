@@ -31,6 +31,7 @@ mod playtest;
 mod podium;
 mod progress;
 mod props;
+mod pulse;
 #[cfg(test)]
 mod shots;
 mod sky;
@@ -111,6 +112,7 @@ fn build(app: &mut App, data: Option<PathBuf>) {
             sports::plugin,
             island::plugin,
             podium::plugin,
+            pulse::plugin,
             sky::plugin,
             audio::plugin,
             music::MusicPlugin(data),

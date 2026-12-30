@@ -58,6 +58,7 @@ Las cabeceras pueden ser mínimas (assert, limits, stdint, stdlib, string…), p
 | `play/` | El marco común (ver abajo): `mod` (fases), `court` (`Court`), `views` (pantalla dividida: `Cameras`), `hud`, `tutorial`, `intro` (presentación), `results`, `replay`, `crowd`, `fx`, `movers` |
 | `motion/` | Gestos: `mod` (tipos y ejes), `detect` (funciones puras de muestras a `Act`), `touch` (lo mismo desde el dedo y el teclado) |
 | `island/` | Isla Brisa: un solo mundo en metros; `venue(deporte)` da la sede y `settle` coloca la isla para que esa sede quede en el origen, mirando a −Z |
+| `pulse.rs` | Calidad automática: mide los fotogramas y decide `Picture` (calidad, resolución del 3D y vistas), que leen cielo, cámaras y público; registro y rótulo de `F3` |
 | `progress/` | Habilidad, insignias, récords: `skill` y `badges` son fórmulas puras |
 | `training/` | Los 15 retos con medalla (`Drill`) |
 | `input.rs` | Teclado y ratón → `Nav` (menús) y `Move`/`Controls` (juego) |
@@ -108,6 +109,9 @@ Las trazas van en `tests/traces/*.json` y se vuelven tests solas (`motion/trials
 - Lo de una escena lleva `SceneRoot` (`fx::loose`) y desaparece al salir **y en la revancha** (`DespawnOnExit` solo no basta: de `Match` a `Match` no actúa). `Ttl(segundos)` borra algo pasado un tiempo.
 - `Geo::tex(Tex::…)` elige la textura de lo que se añada después. En terreno y mar, el color de vértice son pesos de mezcla.
 - Toda `Camera3d` lleva su `Tonemapping` explícito.
+- Lo elegido en Opciones es `Settings::quality` (`Choice`); lo que se dibuja, `pulse::Picture`. Con el 3D reducido o la pantalla dividida, cada vista va a su imagen y la interfaz se pinta encima a resolución completa (`play/views.rs`).
+- `island/far.rs` simplifica solo las mallas pesadas de cada `venue` cuando se ven de lejos.
+- `surface.wgsl` compila una versión por `Kind`: lo de un tipo va en su `#ifdef`, y las lecturas de textura, solo donde se vean. Para medir: `ONLY=isla-coste` (ver `shots.rs::cost`).
 - **Nada de mallas ni materiales nuevos en cada golpe**: `kit.cached`, `kit.cached_kind` o `kit.material`. Una sola luz con sombras: el sol.
 - `Kit` tiene `ResMut<Assets<Image>>`: no pidas ese recurso en el mismo sistema.
 - **Un panel abierto se retoca, no se rehace** (`ui/morph.rs`). Tocar un recurso cada fotograma sin cambiarlo redibuja toda la interfaz: compara antes de escribir.

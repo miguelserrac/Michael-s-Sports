@@ -25,7 +25,7 @@ use crate::avatar::{AvatarLibrary, AvatarSpec, Field};
 use crate::booth::Photos;
 use crate::catalog::{ActivityId, Sport};
 use crate::motion::Trackers;
-use crate::music::{Music, Quality, Settings};
+use crate::music::{Choice, Music, Settings};
 use crate::network::NetInfo;
 use crate::play::Match;
 use crate::progress::{Progress, Records, skill};
@@ -73,7 +73,7 @@ pub enum UiAction {
     ShowSport(Sport),
     /// Actividad de ese deporte cuyas insignias se miran.
     ShowActivity(usize),
-    SetQuality(Quality),
+    SetQuality(Choice),
     /// Gesto que se prueba en la prueba de mando.
     TryGesture(u8),
     /// Aceptar el reto del campeón, desde los resultados.

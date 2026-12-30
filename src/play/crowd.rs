@@ -30,8 +30,8 @@ use crate::decor::dice;
 use crate::geo::*;
 use crate::island::quality::Quality;
 use crate::kit::Kit;
-use crate::music::Settings;
 use crate::progress::Progress;
+use crate::pulse::Picture;
 use crate::progress::skill::{LEGEND, PRO};
 use crate::state::*;
 use crate::textures::{Painter, Tex};
@@ -417,7 +417,7 @@ fn attend(
     game: Res<Match>,
     session: Res<Session>,
     progress: Res<Progress>,
-    settings: Res<Settings>,
+    picture: Res<Picture>,
     stands: Query<&Stand>,
     fresh: Query<(), Or<(Added<Fan>, Added<Guest>)>>,
     mut fans: Query<(&Fan, &mut Visibility)>,
@@ -427,7 +427,7 @@ fn attend(
 ) {
     let sport = game.id.sport();
     let best = session.players.iter().filter(|p| !p.cpu).map(|p| progress.skill(&p.spec.id, sport)).fold(0.0, f32::max);
-    let now = (best, settings.quality);
+    let now = (best, picture.quality);
     if *last == Some(now) && fresh.is_empty() {
         return;
     }
@@ -437,7 +437,7 @@ fn attend(
     }
     for (f, mut v) in &mut fans {
         let points = stands.get(f.stand).ok().and_then(|s| s.0).unwrap_or(best);
-        let here = f.order < turnout(points) * settings.quality.crowd();
+        let here = f.order < turnout(points) * picture.quality.crowd();
         v.set_if_neq(if here { Visibility::Inherited } else { Visibility::Hidden });
         let carries = match f.prop { Prop::None => false, Prop::Flag => points >= PRO, Prop::Banner => points >= LEGEND };
         if let Ok(mut v) = held.get_mut(f.held) {
