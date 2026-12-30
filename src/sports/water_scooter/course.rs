@@ -81,11 +81,11 @@ pub fn course(option: usize) -> Course {
     let mut buoys = vec![];
     if race {
         // Una por dentro de cada curva: no se puede atajar.
-        let n = (len / 48.0).round() as usize;
+        let n = (len / 40.0).round() as usize;
         for k in 1..n {
             let s = k as f32 * len / n as f32;
             let bend = track.at(s - 16.0).dir.xz().angle_to(track.at(s + 16.0).dir.xz());
-            if bend.abs() > 0.16 && ramps.iter().all(|r| (r.0 - s).abs() > 13.0) {
+            if bend.abs() > 0.16 && ramps.iter().all(|r| !(-13.0..42.0).contains(&(s - r.0))) {
                 let side = bend.signum() * 5.0;
                 buoys.push(Buoy { s, side, red: side < 0.0, at: spot(s, side) });
             }
@@ -95,9 +95,9 @@ pub fn course(option: usize) -> Course {
         let (gap, wide) = if option == 0 { (46.0, 3.0) } else { (44.0, 4.2) };
         let (mut s, mut red) = (48.0, true);
         while s < len - 34.0 {
-            if let Some(r) = ramps.iter().find(|r| (r.0 - s).abs() < 24.0) {
-                // La rampa ocupa el sitio de una boya, y se sale recto de ella.
-                s = r.0 + 34.0;
+            if let Some(r) = ramps.iter().find(|r| (-24.0..45.0).contains(&(s - r.0))) {
+                // La rampa ocupa el sitio de una boya, y se cae al agua con tiempo para la otra.
+                s = r.0 + 46.0;
                 continue;
             }
             let side = (0.6 + wide * (s / len).powf(0.7)) * if red { 1.0 } else { -1.0 };

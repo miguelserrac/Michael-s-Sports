@@ -543,7 +543,7 @@ fn pads(court: &mut Court, st: &Stage) {
                 None => "¡A la meta!",
             }
         };
-        let keys = vec![PadKey::new("Turbo").color("amarillo").on(r.ski.boost > 0.0).off(r.ski.tank < 1.0), PadKey::new("Volver")];
+        let keys = vec![PadKey::new("Turbo").color("coral").on(r.ski.boost > 0.0).off(r.ski.tank < 1.0), PadKey::new("Volver")];
         let text = if court.control(i).grip { "Sigue la flecha de tu color." } else { "Mantén el gas." };
         court.pad(i, title, text, true, Pad::new(Gesture::Handlebar).grip("Gas").keys(keys).gauge((r.ski.tank / TANK * 20.0).round() / 20.0));
     }

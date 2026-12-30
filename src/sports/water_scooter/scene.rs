@@ -118,11 +118,13 @@ fn crest() -> Geo {
         let k = (-(z / WAVE_THICK).powi(2)).exp() * (1.0 - (x / WAVE_HALF).powi(4));
         Vec3::new(x, WAVE_TALL * k - 0.10 + 0.04 * (x * 1.7).sin() * k, z)
     };
-    g.tex(Tex::Water).surface(56, 22, false, |u, v| at(u, 1.0 - v), |p, _| {
+    g.tex(Tex::Plain).surface(110, 44, false, |u, v| at(u, 1.0 - v), |p, _| {
         let k = ((p.y + 0.05) / WAVE_TALL).clamp(0.0, 1.0);
-        let ragged = 0.10 * (p.x * 2.3).sin() + 0.06 * (p.x * 5.1 + 1.0).sin();
-        let foam = ((k + ragged - 0.80) / 0.16).clamp(0.0, 1.0);
-        mix(mix(hex(0x1597ab), hex(0x4fd3cf), k), Color::WHITE, foam)
+        // La espuma corona la cresta y chorrea a jirones por la espalda.
+        let ragged = 0.10 * (p.x * 2.3).sin() + 0.07 * (p.x * 5.1 + 1.0 + p.z).sin() + 0.05 * (p.x * 9.7 - p.z * 2.0).sin();
+        let drip = if p.z < 0.0 { 0.16 * (p.x * 3.7).sin().max(0.0) } else { 0.0 };
+        let foam = ((k + ragged + drip - 0.84) / 0.10).clamp(0.0, 1.0);
+        mix(mix(hex(0x0f86a3), hex(0x46cfd0), k * k), hex(0xf4fdff), foam)
     });
     g
 }
@@ -143,7 +145,7 @@ fn arch() -> Geo {
     let p = |k: usize| {
         let a = k as f32 / N as f32 * PI;
         // Arco de punto redondo: casi recto a los lados.
-        Vec3::new(a.cos().signum() * a.cos().abs().powf(0.6) * ARCH, a.sin().powf(0.6) * 8.4 - 0.2, 0.0)
+        Vec3::new(a.cos().signum() * a.cos().abs().powf(0.6) * ARCH, a.sin().max(0.0).powf(0.6) * 8.4 - 0.2, 0.0)
     };
     for k in 0..N {
         let c = [CORAL, Color::WHITE, TEAL, Color::WHITE][k / 2 % 4];

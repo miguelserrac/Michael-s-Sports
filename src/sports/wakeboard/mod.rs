@@ -1,5 +1,11 @@
 //! Wakeboard.
 
+mod ai;
+mod ride;
+mod scene;
+mod stage;
+mod tow;
+
 use bevy::prelude::*;
 
 use crate::avatar::AvatarSpec;
@@ -8,6 +14,7 @@ use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
 use crate::motion::Gesture;
+use crate::play;
 
 pub static SPORT: SportDef = SportDef {
     sport: Sport::Wakeboard,
@@ -53,7 +60,7 @@ pub static SPORT: SportDef = SportDef {
                 Badge { title: "Lunático", text: "Pasa 300 segundos en el aire en total.", test: Test::Total("air", 300.0) },
                 Badge { title: "Espuma para todos", text: "Hay quien saluda al público desde el aire.", test: Test::Secret("wave", 1.0) },
             ],
-            ready: false,
+            ready: true,
         },
     ],
     champion: Champion {
@@ -66,12 +73,14 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-fn plugin(_app: &mut App) {}
+fn plugin(app: &mut App) {
+    play::install(app, ActivityId::Wakeboard, stage::setup, stage::play);
+}
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.
 fn venue(_kit: &mut Kit, _kids: &mut Vec<Entity>) {}
 
 /// Maqueta para la foto de la tarjeta.
 fn poster(kit: &mut Kit, _id: ActivityId, kids: &mut Vec<Entity>) -> View {
-    crate::booth::plain_poster(kit, SPORT.color, kids)
+    scene::poster(kit, kids)
 }
