@@ -430,13 +430,13 @@ fn film(a: &mut Arena, cams: &mut Cameras, dt: f32) {
         let shot = if done {
             // Con quien gana, a pantalla entera.
             let at = a.b.men[1 - loser].at;
-            (Vec3::new(side * 1.4, DAIS + 1.5, at + e * 2.9), Vec3::new(0.0, DAIS + 1.15, at), 0.72)
+            (Vec3::new(side * 1.4, DAIS + 1.6, at + e * 3.2), Vec3::new(0.0, DAIS + 1.35, at), 0.72)
         } else {
             (Vec3::new(side * 3.6, DAIS + 1.9, e * 1.4), Vec3::new(0.0, DAIS + 0.25, e * 4.2), 0.80)
         };
         cams.aside(true);
         if a.closing { cams.main.aim(shot.0, shot.1, shot.2) } else { cams.main.cut_to(shot.0, shot.1, shot.2) }
-        (a.closing, cams.main.speed) = (true, 2.4);
+        (a.closing, cams.main.speed) = (true, if done { 6.0 } else { 2.4 });
         return;
     }
     let was = std::mem::replace(&mut a.closing, false);
