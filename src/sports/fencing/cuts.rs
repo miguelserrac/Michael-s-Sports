@@ -11,7 +11,7 @@ use crate::sports::tennis::ai::{Luck, mix};
 
 /// Lo bien que corta la CPU en cada nivel, y el campeón.
 pub const SKILLS: [f32; 3] = [0.45, 0.62, 0.80];
-pub const CHAMPION: f32 = 0.87;
+pub const CHAMPION: f32 = 0.85;
 pub const GOAL: u8 = 8;
 pub const WINS: u8 = 2;
 /// Lo que deja parado un fallo.
