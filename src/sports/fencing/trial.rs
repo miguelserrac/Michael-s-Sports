@@ -4,7 +4,7 @@
 //! `SHOTS=/tmp/fotos PEOPLE=2 GAME=0 TIME=1 LEVEL=0 ONLY=aviso-1,golpe-2 cargo test people_with_swords -- --ignored --nocapture`
 //!
 //! `GAME`: 0 duelo, 1 cortes, 2, 3 y 4 los tres recorridos del asalto. Tomas: aviso, golpe, guardia,
-//! agua, gana (duelo); flecha, tajo, mitades, campana, tarta (cortes); tramo, aviso, golpe, coco,
+//! agua, gana (duelo); flecha, tajo, mitades, campana, tarta, pelo (cortes); tramo, aviso, golpe, coco,
 //! jefa, final (asalto).
 
 use std::collections::BTreeMap;
@@ -53,6 +53,7 @@ fn people_with_swords() {
     let mut taken: BTreeMap<String, u32> = default();
     let mut gaps: Vec<f32> = vec![];
     let (mut done, mut next, mut was) = (0, [0.0f32; 2], (0u32, 0u32, 0u32));
+    let mut pelo = 0;
     let clock = std::time::Instant::now();
     while done < wanted.len() && clock.elapsed().as_secs() < number("SECS").unwrap_or(150) as u64 {
         s.run(0.05);
@@ -131,6 +132,10 @@ fn people_with_swords() {
         // En la repetición nadie se mueve por su cuenta y lo último se repetiría.
         if !s.app.world().resource::<crate::play::replay::Replay>().active() { gaps.extend(struck.iter().map(|s| s.1)) }
         s.app.world_mut().write_message_batch(moves);
+        // El rótulo de quien llega tarde por poco, ya abierto.
+        let late = s.app.world_mut().run_system_once(|q: Query<&Text>| q.iter().any(|t| t.0 == "¡Por un pelo!")).unwrap();
+        pelo = if late { pelo + 1 } else { 0 };
+        if pelo == 8 { name = Some("pelo".into()) }
         if let Some(name) = name {
             let k = taken.entry(name.clone()).or_default();
             *k += 1;

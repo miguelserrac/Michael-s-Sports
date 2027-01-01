@@ -6,9 +6,10 @@ use bevy::prelude::*;
 
 use super::bout::Kind;
 use super::gym::{Gym, LIVES, News};
-use super::scene::{self, FLOOR, Sign, Warning};
+use super::scene::{self, FLOOR};
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::{Action, Anim, AvatarAnim, Limb, Target, anim};
+use crate::booth::Photos;
 use crate::catalog::Sport;
 use crate::gear;
 use crate::geo::*;
@@ -16,6 +17,7 @@ use crate::kit::Kit;
 use crate::motion::{Act, Gesture, Side, Source, Swing};
 use crate::network::{Haptic, Pad};
 use crate::play::crowd::{Gaze, Mood};
+use crate::play::cue::{self, Cue};
 use crate::play::hud::{Corner, Piece};
 use crate::play::{Actor, Court, fx};
 use crate::progress::Progress;
@@ -73,7 +75,7 @@ fn sign(s: Side) -> f32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>, lobby: Res<Lobby>, progress: Res<Progress>, mut rig: ResMut<CameraRig>, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
+pub fn setup(mut kit: Kit, mut photos: Photos, session: Res<Session>, game: Res<crate::play::Match>, lobby: Res<Lobby>, progress: Res<Progress>, mut rig: ResMut<CameraRig>, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
     let Some(d) = game.drill else { return };
     let me = game.relay.now();
     let root = fx::scene_root(&mut kit);
@@ -102,7 +104,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         Drill::Dodging => thrower(&mut kit, &mut kids),
         _ => mitts(&mut kit, &mut kids),
     }
-    scene::warnings(&mut kit, 0, &mut kids);
+    cue::sign(&mut kit, &mut photos, 0, "Esquiva", hex(0x14a396), None);
     kit.adopt(root, &kids);
     let (eye, look, fov) = behind(d);
     rig.fly(vec![(Vec3::new(8.0, 5.6, 7.6), Vec3::new(0.0, 1.4, 0.0), 0.72), (Vec3::new(-3.4, 3.1, 2.4), Vec3::new(0.0, 2.0, -0.4), 0.72), (eye, look, fov)], 5.0);
@@ -221,12 +223,12 @@ fn paint(kit: &mut Kit, lit: Option<bool>) -> Handle<StandardMaterial> {
     kit.material(name, c, |c| StandardMaterial { base_color: c, emissive: c.to_linear() * glow, perceptual_roughness: 0.8, ..default() })
 }
 
-type People<'w, 's> = Query<'w, 's, (&'static Actor, &'static mut Transform, &'static mut AvatarAnim), (Without<Bit>, Without<Warning>, Without<Coach>)>;
+type People<'w, 's> = Query<'w, 's, (&'static Actor, &'static mut Transform, &'static mut AvatarAnim), (Without<Bit>, Without<Coach>)>;
 type Coaches<'w, 's> = Query<'w, 's, &'static mut AvatarAnim, (With<Coach>, Without<Actor>)>;
-type Bits<'w, 's> = Query<'w, 's, (Entity, &'static Bit, &'static mut Transform), Without<Warning>>;
+type Bits<'w, 's> = Query<'w, 's, (Entity, &'static Bit, &'static mut Transform)>;
 
 #[allow(clippy::too_many_arguments)]
-pub fn play(mut kit: Kit, mut court: Court, mut class: ResMut<Class>, mut rig: ResMut<CameraRig>, mut people: People, mut coach: Coaches, mut bits: Bits, mut signs: Query<(&Warning, &mut Transform), Without<Bit>>, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut loops: ResMut<Loops>) {
+pub fn play(mut kit: Kit, mut court: Court, mut class: ResMut<Class>, mut rig: ResMut<CameraRig>, mut people: People, mut coach: Coaches, mut bits: Bits, mut cues: Query<&mut Cue>, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut loops: ResMut<Loops>) {
     let c = &mut *class;
     let (me, dt) = (court.runner(), court.dt());
     court.tally(&mut kit, c.g.mark as f32);
@@ -264,7 +266,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut class: ResMut<Class>, mut rig: R
         a.reach(Limb::LeftHand, Target::World(at(Side::Right) - Vec3::Z * 0.07));
     }
     dress(c, &mut kit, &mut bits, dt);
-    warn(c, &mut signs);
+    warn(c, &mut cues);
     pad(c, &mut court, me);
     show(c, &mut court);
     gaze.0 = Some(BAG);
@@ -374,7 +376,7 @@ fn tell(e: News, c: &mut Class, me: usize, kit: &mut Kit, court: &mut Court, rig
                 fx::shout(&mut kit.commands, &format!("¡{} seguidas!", c.g.row), hex(0xffb800), 0.9);
                 mood.cheer(0.6);
             } else if c.g.row <= 3 {
-                fx::pop_text(kit, head, "¡Esquiva!", 28.0, teal, 0.7);
+                fx::pop_text(kit, head, "¡Esquivada!", 28.0, teal, 0.7);
             }
         }
         News::Bonk(side) => {
@@ -478,19 +480,15 @@ fn dress(c: &mut Class, kit: &mut Kit, bits: &mut Bits, dt: f32) {
     }
 }
 
-/// Flecha hacia el lado bueno, mientras llega la pelota.
-fn warn(c: &Class, signs: &mut Query<(&Warning, &mut Transform), Without<Bit>>) {
+/// Hacia dónde quitarse, mientras llega la pelota.
+fn warn(c: &Class, cues: &mut Query<&mut Cue>) {
     let ball = c.g.balls.first().filter(|_| c.g.drill == Drill::Dodging && c.end.is_none());
-    for (w, mut t) in signs {
-        t.scale = Vec3::splat(1e-3);
-        if let (Some(b), Sign::Slip) = (ball, w.1) {
+    for mut cue in cues {
+        cue.at = ball.map(|b| {
             // Al centro valen los dos lados: se enseña uno.
             let away = if b.side > 0.0 { -1.0 } else { 1.0 };
-            let beat = 1.0 + 0.12 * (c.g.clock * 22.0).sin();
-            t.translation = SPOT + Vec3::new(away * 0.72, 1.62, -0.35);
-            t.rotation = crate::sports::fencing::scene::aimed(Vec2::X * away, 0.0);
-            t.scale = Vec3::splat(0.22 * beat);
-        }
+            (SPOT + Vec3::new(away * 0.72, 1.62, -0.35), away > 0.0)
+        });
     }
 }
 
