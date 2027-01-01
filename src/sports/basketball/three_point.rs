@@ -490,7 +490,9 @@ fn enter(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff) {
         court.pad(i, "Prepárate", "Pulsa para coger un balón", false, pad(court, i));
     }
     let there = s.actors.iter().find(|a| a.0.0 == i).is_none_or(|a| a.1.translation.distance(spot(c.first())) < 0.1);
-    if ready && there && c.t > 1.0 || c.t > 12.0 {
+    // A una persona se le deja leer que le toca antes de que corra el reloj.
+    let wait = if court.bot(i) || court.n() == 1 { 1.0 } else { 2.0 };
+    if ready && there && c.t > wait || c.t > 12.0 {
         sfx(&mut kit.commands, Sfx::Whistle);
         fx::shout(&mut kit.commands, "¡Ya!", scene::CORAL, 0.8);
         c.go(Step::Play);

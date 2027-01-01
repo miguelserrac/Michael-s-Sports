@@ -714,12 +714,13 @@ fn how_often_ties() {
     let games = std::env::var("GAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(3);
     for id in ActivityId::ALL.into_iter().filter(|id| wanted(id.spec().slug)) {
         let n = id.spec().players.1;
-        let mut marks = vec![];
+        let (mut marks, mut level) = (vec![], 0);
         for _ in 0..games {
             let mut g = Playtest::new().coarse(20.0);
             g.play(id, 0, 0, n);
             g.fool(2400.0);
             marks.extend(g.game().reports.iter().filter_map(|r| r.mark));
+            level += usize::from(g.game().reports.iter().filter(|r| r.place == 1).count() > 1);
         }
         let ties = |k: usize| {
             let hits = (0..20000).filter(|_| {
@@ -730,7 +731,7 @@ fn how_often_ties() {
             hits as f32 / 200.0
         };
         if marks.len() >= 4 {
-            println!("{:18} {:3} marcas: a dos, {:4.1} %; a cuatro, {:4.1} %", id.spec().slug, marks.len(), ties(2), ties(4));
+            println!("{:18} {:3} marcas: a dos, {:4.1} %; a cuatro, {:4.1} %. Empatadas al acabar, a {n}: {level} de {games}", id.spec().slug, marks.len(), ties(2), ties(4));
         }
     }
 }

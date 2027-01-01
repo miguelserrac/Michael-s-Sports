@@ -69,7 +69,13 @@ fn names(v: &[&str]) -> String {
 
 /// Lo que se lee: en grande y, si no cabe todo, los nombres debajo.
 fn words(who: &[usize], allies: bool, name: impl Fn(usize) -> String) -> (String, String) {
-    let all: Vec<String> = who.iter().map(|i| name(*i)).collect();
+    let mut all: Vec<String> = who.iter().map(|i| name(*i)).collect();
+    if all.len() > FACES {
+        // Ocho nombres no se leen: los primeros, y cuántos más.
+        let more = all.len() - 3;
+        all.truncate(3);
+        all.push(format!("{more} más"));
+    }
     let all = names(&all.iter().map(String::as_str).collect::<Vec<_>>());
     match who.len() {
         1 => (format!("¡Gana {all}!"), String::new()),
@@ -124,7 +130,7 @@ fn draw(p: &mut Ui, big: &str, small: &str, c: Color, faces: Vec<(Color, Handle<
     // De lado a lado de la tele, para que se lea desde la otra punta del salón.
     p.spawn((
         Node { border: UiRect::vertical(px(6.0)), ..at(-20.0, TOP, CANVAS.x + 40.0, TALL) },
-        vertical(alpha(lighten(c, 0.1), 0.94), alpha(darken(c, 0.3), 0.94)),
+        vertical(lighten(c, 0.1), darken(c, 0.3)),
         BorderColor::all(Color::WHITE),
         soft_shadow(0.4),
         Spring::enter(0.0, vec2(-1300.0, 0.0)),
@@ -155,6 +161,7 @@ mod tests {
         assert_eq!(say(&[0, 2], true).0, "¡Ganan Ana e Inés!");
         assert_eq!(say(&[0, 1, 3], true), ("¡Victoria!".into(), "Ana, Leo y Hielo".into()));
         assert_eq!(say(&[0, 1], false), ("¡Empate!".into(), "Ana y Leo".into()));
+        assert_eq!(say(&[0, 1, 3, 0, 1, 3, 0], false).1, "Ana, Leo, Hielo y 4 más");
     }
 
     #[test]

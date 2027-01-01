@@ -79,7 +79,8 @@ fn announce(
 
 fn draw(p: &mut Ui, name: &str, c: Color, face: Handle<Image>) {
     const TALL: f32 = 124.0;
-    let (text, size) = fit(&format!("¡Te toca, {name}!"), 860.0, 84.0);
+    // Sin llegar a las esquinas, donde están el viento, el mapa y el palo.
+    let (text, size) = fit(&format!("¡Te toca, {name}!"), 660.0, 84.0);
     let wide = breadth(&text, size) + TALL + 96.0;
     p.spawn((at((CANVAS.x - wide) / 2.0, 124.0, wide, TALL), Spring::enter(0.0, vec2(620.0, 0.0)))).with_children(|p| {
         p.spawn((
