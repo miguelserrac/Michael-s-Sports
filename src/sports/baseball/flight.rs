@@ -5,7 +5,6 @@
 use bevy::prelude::*;
 
 use crate::motion::Swing;
-use crate::state::Difficulty;
 
 pub const R: f32 = crate::gear::radius::BASEBALL;
 const GRAVITY: f32 = 9.81;
@@ -88,10 +87,8 @@ pub struct Pitch {
     pub time: f32,
 }
 
-/// Segundos que tarda una recta a tope.
-pub fn haste(level: Difficulty) -> f32 {
-    level.pick(0.98, 0.84, 0.72)
-}
+/// Segundos que tarda una recta a tope, en cada nivel.
+pub const HASTE: [f32; 3] = [0.98, 0.84, 0.72];
 
 impl Pitch {
     /// `force` de 0 a 1: lo rápida que va.
@@ -134,10 +131,8 @@ pub fn deliver(g: &Swing, kind: Kind, haste: f32, help: f32, noise: &mut dyn FnM
 
 // ---------------------------------------------------------------- El golpe
 
-/// Lo que se le perdona a quien batea: segundos de margen para darle.
-pub fn margin(level: Difficulty) -> f32 {
-    level.pick(0.165, 0.132, 0.112)
-}
+/// Lo que se le perdona a quien batea: segundos de margen para darle, en cada nivel.
+pub const MARGIN: [f32; 3] = [0.165, 0.132, 0.112];
 
 /// Una bola bateada: hacia dónde sale.
 #[derive(Clone, Copy, Debug, PartialEq)]

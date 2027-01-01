@@ -258,7 +258,10 @@ fn tryouts(p: &mut Ui, photos: &mut Photos, session: &Session, seats: &Seats, pr
         let (x, c, (power, n)) = (from + slot * i as f32, PLAYER_COLORS[i], practice.0[i]);
         let mid = x + slot / 2.0;
         let image = photos.portrait(&session.players[i].spec);
-        p.spawn(at(mid - 30.0, 594.0, 60.0, 60.0)).with_children(|p| portrait(p, 60.0, c, image));
+        p.spawn(at(mid - 30.0, 594.0, 60.0, 60.0)).with_children(|p| {
+            portrait(p, 60.0, c, image);
+            if session.aided(i) { help_mark(p, 60.0) }
+        });
         if n > 0 {
             check(p, mid + 14.0, 628.0, 26.0);
         }

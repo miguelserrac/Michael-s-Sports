@@ -94,6 +94,11 @@ impl Court<'_, '_> {
         self.lobby.difficulty
     }
 
+    /// Lo que se le perdona a esta persona, según el nivel y su ayuda.
+    pub fn ease(&self, i: usize, easy: f32, medium: f32, hard: f32) -> f32 {
+        self.session.ease(self.lobby.difficulty, i, easy, medium, hard)
+    }
+
     /// Lo bien que juega una CPU, de 0 a 1.
     pub fn prowess(&self, i: usize) -> f32 {
         if self.game.champion == Some(i) { 1.0 } else { self.level().pick(0.35, 0.62, 0.86) }

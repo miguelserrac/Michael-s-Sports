@@ -119,6 +119,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let skill = cast(&teams, &human, game.champion, level.pick(0.35, 0.62, 0.86));
     let first = rand::random::<u32>() as usize % 4;
     let mut r = Rally::new(best_of, teams, first, human, skill, level.pick(0.0, 0.5, 1.0), rand::random());
+    (0..4).filter(|i| session.aided(*i)).for_each(|i| r.help(i, session.ease(level, i, 0.0, 0.5, 1.0)));
     (0..4).for_each(|i| r.bodies[i].tall = session.players[i].spec.scale());
 
     let root = fx::scene_root(&mut kit);

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::physics::{self, HOOP};
 use crate::motion::Swing;
-use crate::state::Difficulty;
+use crate::state::{Difficulty, Session};
 
 /// La fuerza justa, la misma desde todas partes: lo lejos que está el aro ya lo pone el avatar.
 pub const RIGHT: f32 = 0.75;
@@ -30,6 +30,11 @@ pub fn aid(level: Difficulty) -> Aid {
         Aid { slack: 0.13, lane: 0.20, learn: 0.22, shake: 0.0045 },
         Aid { slack: 0.08, lane: 0.13, learn: 0.0, shake: 0.006 },
     )
+}
+
+/// Lo de una persona: lo de su nivel o, si juega con ayuda, más que en fácil.
+pub fn aid_of(session: &Session, level: Difficulty, i: usize) -> Aid {
+    if session.aided(i) { Aid { slack: 0.27, lane: 0.42, learn: 0.50, shake: 0.002 } } else { aid(level) }
 }
 
 /// Lo que le ha pasado a un tiro, para decírselo a quien tira.

@@ -1,16 +1,45 @@
-//! Puntuación de los bolos de diez entradas.
+//! Puntuación de los bolos. La partida entera son diez entradas; las cortas se juegan igual, con la
+//! última haciendo de décima.
 
-/// Bolos derribados en cada bola de un jugador, seguidas.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Sheet(pub Vec<u8>);
+/// Entradas de una partida entera.
+pub const WHOLE: usize = 10;
+
+/// Entradas que se juegan: las elegidas en `Spec::options` o, si se deja «Según la gente», las que
+/// caben en unos cinco minutos.
+pub fn frames(option: usize, players: usize) -> usize {
+    match option {
+        1 => 3,
+        2 => 5,
+        3 => WHOLE,
+        _ if players <= 3 => WHOLE,
+        _ if players <= 6 => 5,
+        _ => 3,
+    }
+}
+
+/// Bolos derribados en cada bola de un jugador, seguidas, y las entradas que se juegan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sheet {
+    balls: Vec<u8>,
+    of: usize,
+}
 
 impl Sheet {
+    pub fn new(of: usize) -> Self {
+        Self { balls: vec![], of }
+    }
+
+    /// Entradas de la partida.
+    pub fn of(&self) -> usize {
+        self.of
+    }
+
     /// Primera bola de cada entrada empezada.
     fn starts(&self) -> Vec<usize> {
         let (mut v, mut k) = (vec![], 0);
-        while k < self.0.len() && v.len() < 10 {
+        while k < self.balls.len() && v.len() < self.of {
             v.push(k);
-            k += if self.0[k] == 10 { 1 } else { 2 };
+            k += if self.balls[k] == 10 { 1 } else { 2 };
         }
         v
     }
@@ -18,11 +47,11 @@ impl Sheet {
     /// Puntos de cada entrada ya cerrada, acumulados. Un pleno o un semipleno esperan a las
     /// bolas que les suman.
     pub fn totals(&self) -> Vec<u16> {
-        let b = |k: usize| self.0.get(k).map(|v| *v as u16);
+        let b = |k: usize| self.balls.get(k).map(|v| *v as u16);
         let mut sum = 0;
         let mut out = vec![];
         for k in self.starts() {
-            let first = self.0[k] == 10;
+            let first = self.balls[k] == 10;
             let need = match (first, b(k), b(k + 1)) {
                 (true, _, _) => 3,
                 (_, Some(x), Some(y)) if x + y == 10 => 3,
@@ -43,28 +72,28 @@ impl Sheet {
     /// Lo mismo, contando ya los bolos de las entradas a medias: lo que se enseña mientras se juega.
     pub fn so_far(&self) -> u16 {
         let closed = self.totals().len();
-        self.score() + self.starts().get(closed).map_or(0, |&k| self.0[k..].iter().map(|v| *v as u16).sum())
+        self.score() + self.starts().get(closed).map_or(0, |&k| self.balls[k..].iter().map(|v| *v as u16).sum())
     }
 
     /// ¿Ha tirado ya todas sus bolas?
     pub fn done(&self) -> bool {
-        self.totals().len() == 10
+        self.totals().len() == self.of
     }
 
-    /// Entrada en la que está, de 0 a 9, y cuántos bolos quedan en pie para su próxima bola.
+    /// Entrada en la que está, desde 0, y cuántos bolos quedan en pie para su próxima bola.
     pub fn next(&self) -> (usize, u8) {
         let s = self.starts();
         let Some(&k) = s.last() else { return (0, 10) };
-        let here = &self.0[k..];
-        if s.len() == 10 {
-            // La décima da bolas de más: tras un pleno o un semipleno, bolos nuevos.
+        let here = &self.balls[k..];
+        if s.len() == self.of {
+            // La última da bolas de más: tras un pleno o un semipleno, bolos nuevos.
             let up = match here {
                 [10] | [10, 10] => 10,
                 [10, a] => 10 - a,
                 [a] => 10 - a,
                 _ => 10,
             };
-            return (9, up);
+            return (self.of - 1, up);
         }
         match here {
             [10] | [_, _] => (s.len(), 10),
@@ -78,8 +107,8 @@ impl Sheet {
         let mark = |v: u8| if v == 0 { "–".to_string() } else { v.to_string() };
         let starts = self.starts();
         starts.iter().enumerate().map(|(i, &k)| {
-            let here = &self.0[k..starts.get(i + 1).copied().unwrap_or(self.0.len())];
-            // En la décima puede haber tres bolas, y tras un pleno se cuenta de nuevo.
+            let here = &self.balls[k..starts.get(i + 1).copied().unwrap_or(self.balls.len())];
+            // En la última puede haber tres bolas, y tras un pleno se cuenta de nuevo.
             let mut up = 10;
             here.iter().map(|&v| {
                 let text = if v == up && up == 10 { "X".into() } else if v == up { "/".into() } else { mark(v) };
@@ -105,7 +134,7 @@ impl Sheet {
 
     pub fn roll(&mut self, pins: u8) {
         debug_assert!(!self.done());
-        self.0.push(pins.min(self.next().1));
+        self.balls.push(pins.min(self.next().1));
     }
 }
 
@@ -114,7 +143,7 @@ mod tests {
     use super::*;
 
     fn play(balls: &[u8]) -> Sheet {
-        let mut s = Sheet::default();
+        let mut s = Sheet::new(WHOLE);
         balls.iter().for_each(|b| s.roll(*b));
         s
     }
@@ -127,6 +156,26 @@ mod tests {
         let s = play(&[10, 7, 3, 9, 0, 10, 0, 8, 8, 2, 0, 6, 10, 10, 10, 8, 1]);
         assert_eq!((s.score(), s.done()), (167, true));
         assert_eq!(s.totals(), [20, 39, 48, 66, 74, 84, 90, 120, 148, 167]);
+    }
+
+    /// Las cortas acaban como la entera: la última entrada da sus bolas de más.
+    #[test]
+    fn short_games_end_like_the_long_one() {
+        let of = |n: usize, v: &[u8]| { let mut s = Sheet::new(n); v.iter().for_each(|p| s.roll(*p)); s };
+        let s = of(3, &[10; 5]);
+        assert_eq!((s.score(), s.done(), s.cells().len()), (90, true, 3));
+        assert_eq!(s.cells()[2], "X X X");
+        assert!(!of(3, &[10; 4]).done());
+        let open = of(5, &[[3, 4]; 5].concat());
+        assert_eq!((open.score(), open.done()), (35, true));
+    }
+
+    #[test]
+    fn more_people_play_fewer_frames() {
+        assert_eq!([1, 3, 4, 6, 7, 8].map(|n| frames(0, n)), [10, 10, 5, 5, 3, 3]);
+        assert_eq!([1, 2, 3].map(|o| frames(o, 8)), [3, 5, 10]);
+        // Unos diez segundos por entrada y persona: la partida por defecto no pasa de cinco o seis minutos.
+        assert!((1..=8).all(|n| frames(0, n) * n * 10 <= 300));
     }
 
     #[test]
@@ -158,7 +207,7 @@ mod tests {
 
     #[test]
     fn the_sheet_is_written_like_on_paper() {
-        let of = |v: &[u8]| { let mut s = Sheet::default(); v.iter().for_each(|p| s.roll(*p)); s };
+        let of = |v: &[u8]| { let mut s = Sheet::new(WHOLE); v.iter().for_each(|p| s.roll(*p)); s };
         assert_eq!(of(&[10, 7, 3, 9, 0, 0, 0, 4]).cells(), ["X", "7 /", "9 –", "– –", "4"]);
         let mut last = [[3, 4]; 9].concat();
         last.extend([10, 10, 10]);

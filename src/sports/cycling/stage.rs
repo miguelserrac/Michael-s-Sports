@@ -181,8 +181,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
             st.run.stroke(i, side, force);
         }
     }
-    let (help, extra) = (court.level().pick(1.0, 0.8, 0.6), court.level().pick(0.05, 0.02, 0.0));
-    let rules: Vec<Rule> = (0..n).map(|i| Rule { wheel: (!court.bot(i)).then(|| court.control(i).wheel), help, extra }).collect();
+    let rules: Vec<Rule> = (0..n).map(|i| Rule { wheel: (!court.bot(i)).then(|| court.control(i).wheel), help: court.ease(i, 1.0, 0.8, 0.6), extra: court.ease(i, 0.05, 0.02, 0.0) }).collect();
     for i in 0..n {
         st.run.riders[i].pilot.skill = court.prowess(i);
     }

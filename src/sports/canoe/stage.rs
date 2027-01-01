@@ -159,8 +159,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         }
     }
     let [easy, medium, hard] = super::run::HELP;
-    let help = court.level().pick(easy, medium, hard);
-    let rules: Vec<Rule> = (0..n).map(|i| Rule { bot: court.bot(i), skill: court.prowess(i), help }).collect();
+    let rules: Vec<Rule> = (0..n).map(|i| Rule { bot: court.bot(i), skill: court.prowess(i), help: court.ease(i, easy, medium, hard).min(1.0) }).collect();
     events.extend(st.run.advance(dt, &rules));
     if st.end.is_none() && st.run.over(&people) {
         st.run.hurry(&rules);

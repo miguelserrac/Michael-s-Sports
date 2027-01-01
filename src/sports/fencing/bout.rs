@@ -135,7 +135,8 @@ pub struct Bout {
     pub round: u8,
     pub since: f32,
     pub men: [Fighter; 2],
-    pub level: Tuning,
+    /// Lo que se le perdona a cada uno.
+    pub level: [Tuning; 2],
     luck: Luck,
     /// Asaltos que ha ganado cada uno en menos de diez segundos.
     pub quick: [u32; 2],
@@ -147,7 +148,7 @@ impl Bout {
     /// `level`, de 0 a 1, lo que se perdona a la gente; `skill`, lo buena que es cada CPU.
     pub fn new(human: [bool; 2], skill: [f32; 2], level: f32, seed: u64) -> Self {
         let men = std::array::from_fn(|i| Fighter::new(i, human[i], skill[i]));
-        let mut b = Self { clock: 0.0, left: 0.0, stage: Stage::Salute(0.0), round: 0, since: 0.0, men, level: Tuning::level(level), luck: Luck::new(seed), quick: [0; 2], splashes: [0; 2], events: vec![] };
+        let mut b = Self { clock: 0.0, left: 0.0, stage: Stage::Salute(0.0), round: 0, since: 0.0, men, level: [Tuning::level(level); 2], luck: Luck::new(seed), quick: [0; 2], splashes: [0; 2], events: vec![] };
         b.salute();
         b
     }
@@ -314,10 +315,11 @@ impl Bout {
 
     fn touch(&mut self, i: usize, dir: u8, line: Vec2, force: f32) {
         let (now, foe) = (self.clock, 1 - i);
-        let need = if self.men[foe].human { self.level.cross } else { 0.60 };
+        let need = if self.men[foe].human { self.level[foe].cross } else { 0.60 };
         let stopped = self.men[foe].guard.is_some_and(|g| crossing(g, mirror(line)) > need);
         if stopped {
-            let daze = self.level.daze[usize::from(!self.men[i].human)];
+            // Cuenta lo que se le perdona a la persona: quien ataca o, si ataca la CPU, quien para.
+            let daze = self.level[if self.men[i].human { i } else { foe }].daze[usize::from(!self.men[i].human)];
             self.men[i].doing = Move::Daze(now + daze);
             self.men[i].v += end(i) * 1.5;
             let d = &mut self.men[foe];
@@ -332,7 +334,7 @@ impl Bout {
         let open = matches!(self.men[foe].doing, Move::Wind { .. } | Move::Daze(_));
         let guarded = self.men[foe].guard.is_some();
         let hurry = 1.0 + ((now - self.since - HURRY) / 20.0).max(0.0) * 0.7;
-        let might = if self.men[i].human { 1.0 } else { self.level.might * mix(0.85, 1.15, self.men[i].skill) };
+        let might = if self.men[i].human { 1.0 } else { self.level[foe].might * mix(0.85, 1.15, self.men[i].skill) };
         let push = 0.42 * force * might * hurry * if open { 1.30 } else if guarded { 0.75 } else { 1.0 };
         let was = self.men[foe].dazed();
         let d = &mut self.men[foe];
@@ -406,7 +408,7 @@ impl Bout {
                 dir = nearest(mirror(g));
                 if self.luck.unit() < 0.5 { dir = (dir + 4) % 8 }
             }
-            let secs = if self.men[foe].dazed() { mix(0.45, 0.20, k) } else { self.level.warn * mix(1.15, 0.85, k) };
+            let secs = if self.men[foe].dazed() { mix(0.45, 0.20, k) } else { self.level[foe].warn * mix(1.15, 0.85, k) };
             self.men[i].feint = !self.men[foe].dazed() && self.luck.unit() < mix(-0.25, 0.32, k);
             (self.men[i].guard, self.men[i].doing) = (None, Move::Wind { dir, at: now + secs });
             self.men[i].think = now + secs + mix(1.15, 0.45, k);

@@ -138,7 +138,7 @@ pub enum Piece {
     /// Carros de balones del concurso de triples, uno por fila: cada balón, sin tirar, dentro o fuera. El último
     /// de cada carro es el dorado.
     Racks { shots: Vec<bool>, carts: usize, each: usize },
-    /// Hoja de bolos: diez entradas por jugador.
+    /// Hoja de bolos: una fila por jugador, con las entradas que traiga `totals`.
     Sheet(Vec<Frames>),
     /// Béisbol: carreras, entrada, bases ocupadas y bolas, strikes y eliminados.
     Baseball(Diamond),
@@ -505,7 +505,10 @@ impl Cast<'_, '_> {
     fn face(&mut self, p: &mut Ui, i: usize, s: f32) {
         if let Some(q) = self.session.players.get(i) {
             let face = self.photos.portrait(&q.spec);
-            portrait(p, s, PLAYER_COLORS[i], face);
+            p.spawn(Node { width: px(s), height: px(s), flex_shrink: 0.0, ..default() }).with_children(|p| {
+                portrait(p, s, PLAYER_COLORS[i], face);
+                if q.aid { help_mark(p, s) }
+            });
         }
     }
 }
@@ -579,7 +582,7 @@ impl Piece {
             Piece::Combo { .. } => vec2(200.0, 86.0),
             Piece::Versus { sides, .. } => vec2(900.0, if sides.iter().any(|s| s.stamina.is_some()) { 100.0 } else { 84.0 }),
             Piece::Racks { carts, each, .. } => vec2(22.0 + *each as f32 * 27.0, 22.0 + *carts as f32 * 27.0),
-            Piece::Sheet(rows) => vec2(880.0, 8.0 + 64.0 * rows.len() as f32),
+            Piece::Sheet(rows) => vec2(295.0 + 65.0 * (rows.first().map_or(10, |f| f.totals.len()).max(3) as f32 - 1.0), 8.0 + 64.0 * rows.len() as f32),
             Piece::Baseball(_) => vec2(348.0, 150.0),
             Piece::Teams { players, .. } => vec2(216.0 + 32.0 * players.iter().map(Vec::len).max().unwrap_or(0) as f32, 110.0),
             Piece::Rally(rows) => vec2(256.0 + 40.0 * rows.iter().map(|r| r.games.len()).max().unwrap_or(0) as f32, 14.0 + 48.0 * rows.len() as f32),
@@ -880,8 +883,8 @@ fn sheet(p: &mut Ui, s: Vec2, rows: &[Frames], cast: &mut Cast) {
             p.spawn(at(8.0, y + 4.0, 50.0, 50.0)).with_children(|p| cast.face(p, f.player, 50.0));
             let (name, size) = fit(cast.name(f.player), 104.0, 22.0);
             p.spawn(row([66.0, y, 108.0, 58.0], 0.0)).with_children(|p| label(p, name, size, darken(c, 0.3)));
-            for e in 0..10 {
-                let w = if e == 9 { 84.0 } else { 62.0 };
+            for e in 0..f.totals.len() {
+                let w = if e + 1 == f.totals.len() { 84.0 } else { 62.0 };
                 let on = f.now == Some(e);
                 p.spawn((Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::all(px(9.0)), ..at(178.0 + 65.0 * e as f32, y + 2.0, w, 54.0) }, BackgroundColor(if on { hex(0xfff1c2) } else { Color::WHITE }), BorderColor::all(if on { GOLD } else { hex(0xc3cee0) }))).with_children(|p| {
                     p.spawn((centered(at(0.0, 0.0, w - 4.0, 24.0)), BackgroundColor(alpha(c, 0.18)))).with_children(|p| {
@@ -1067,7 +1070,7 @@ pub fn samples(hud: &mut Hud, set: usize, people: &[usize]) {
             hud.own_cards = true;
             let side = |player: usize, health: f32, wins: u8| Fighter { player, health: Some(health), stamina: Some(0.6), wins: (wins, 3) };
             hud.pin("duelo", 0, None, Corner::Top, Piece::Versus { sides: [side(0, 0.8, 2), side(1, 0.25, 1)], text: "0:47".into() });
-            let frames = |player: usize| Frames { player, rolls: ["X", "7 /", "9 –", "X", "X", "8 1"].map(String::from).to_vec(), totals: vec![Some(20), Some(39), Some(48), Some(76), Some(95), Some(104)], now: Some(6) };
+            let frames = |player: usize| Frames { player, rolls: ["X", "7 /", "9 –", "X", "X", "8 1"].map(String::from).to_vec(), totals: [20, 39, 48, 76, 95, 104, 0, 0, 0, 0].map(|t| (t > 0).then_some(t)).to_vec(), now: Some(6) };
             hud.pin("hoja", 0, None, Corner::Bottom, Piece::Sheet(vec![frames(0), frames(1)]));
             let row = |players: Vec<usize>, points: &str, serving: bool| Side { players, games: vec![6, 3, 2], points: points.into(), serving };
             hud.pin("tenis", 0, None, Corner::TopLeft, Piece::Rally(vec![row(vec![0], "40", true), row(vec![1], "V", false)]));

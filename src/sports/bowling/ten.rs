@@ -1,18 +1,19 @@
-//! Diez entradas: la partida de siempre, en dos pistas para que nadie espere a la máquina.
+//! La partida de siempre, de diez entradas o más corta si hay mucha gente, en dos pistas para que
+//! nadie espere a la máquina.
 
 use bevy::prelude::*;
 
 use super::alley::{self, Fixture, LANES};
 use super::lane;
 use super::physics::World;
-use super::rules::Sheet;
+use super::rules::{Sheet, WHOLE, frames};
 use super::stage::{Event, Feel, Hall, Outcome, Rig, Setup, Stage};
 use super::throw::{self, Planner};
 use crate::audio::{Sfx, sfx};
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::play::hud::{Frames, Piece};
-use crate::play::{fx, gauss, rank};
+use crate::play::{Match, fx, gauss, rank};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
@@ -32,7 +33,7 @@ pub struct Ten {
     end: Option<f32>,
 }
 
-pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>, mut fixed: Query<(&Fixture, &mut Visibility)>) {
+pub fn setup(mut kit: Kit, session: Res<Session>, mut game: ResMut<Match>, mut rig: ResMut<CameraRig>, mut fixed: Query<(&Fixture, &mut Visibility)>) {
     alley::clear(&mut fixed, Some(Fixture::Pins));
     let lanes = LANES.map(|x| {
         let mut world = World::new(throw::classic());
@@ -43,7 +44,10 @@ pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>, mu
     alley::overview(&mut rig);
     kit.commands.insert_resource(stage);
     let n = session.len();
-    kit.commands.insert_resource(Ten { sheets: vec![Sheet::default(); n], row: vec![0; n], planner: default(), since: 99, again: false, frame: 0, end: None });
+    let of = frames(game.option, n);
+    // Con menos entradas no se compite por la marca de la partida entera.
+    game.part = (of < WHOLE).then_some(of as f32 / WHOLE as f32);
+    kit.commands.insert_resource(Ten { sheets: vec![Sheet::new(of); n], row: vec![0; n], planner: default(), since: 99, again: false, frame: 0, end: None });
 }
 
 pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
@@ -173,8 +177,9 @@ fn show(h: &mut Hall, b: &Ten, me: usize) {
     let rows: Vec<Frames> = who.iter().map(|&i| {
         let s = &b.sheets[i];
         let totals = s.totals();
-        Frames { player: i, rolls: s.cells(), totals: (0..10).map(|k| totals.get(k).map(|v| *v as u32)).collect(), now: (i == me && !s.done()).then(|| s.next().0) }
+        Frames { player: i, rolls: s.cells(), totals: (0..s.of()).map(|k| totals.get(k).map(|v| *v as u32)).collect(), now: (i == me && !s.done()).then(|| s.next().0) }
     }).collect();
     let high = 8.0 + 64.0 * rows.len() as f32;
-    h.court.hud.put("hoja", 0, Rect::new(256.0, 10.0, 1136.0, 10.0 + high), Piece::Sheet(rows));
+    let wide = 295.0 + 65.0 * (b.sheets[me].of() as f32 - 1.0);
+    h.court.hud.put("hoja", 0, Rect::new(256.0, 10.0, 256.0 + wide, 10.0 + high), Piece::Sheet(rows));
 }

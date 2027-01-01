@@ -76,10 +76,8 @@ pub static SPORT: SportDef = SportDef {
     poster,
 };
 
-/// Cuánto se corrige la flecha de una persona hacia la perfecta.
-fn aid(level: crate::state::Difficulty) -> f32 {
-    level.pick(0.38, 0.16, 0.0)
-}
+/// Cuánto se corrige la flecha de una persona hacia la perfecta, en cada nivel.
+const AID: [f32; 3] = [0.38, 0.16, 0.0];
 
 fn plugin(app: &mut App) {
     crate::play::install(app, ActivityId::Archery, round::setup, round::play);

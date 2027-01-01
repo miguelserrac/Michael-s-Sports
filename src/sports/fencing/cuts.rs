@@ -16,6 +16,11 @@ pub const GOAL: u8 = 8;
 pub const WINS: u8 = 2;
 /// Lo que deja parado un fallo.
 pub const PENALTY: f32 = 1.3;
+/// Con ayuda: el fallo deja parado menos rato, vale casi cualquier dirección parecida y la hoja de
+/// enfrente, si va sin ayuda, llega más tarde.
+const SOFTER: f32 = 0.55;
+const WIDER: f32 = 1.25;
+pub const LAG: f32 = 0.20;
 /// Del gesto a la hoja en la pieza.
 pub const REACH: f32 = 0.13;
 /// Lo que aguanta algo en el tocón sin que nadie lo corte.
@@ -94,6 +99,8 @@ pub enum Stage {
 #[derive(Clone, Debug, Default)]
 pub struct Cutter {
     pub human: bool,
+    /// Juega con ayuda.
+    pub aid: bool,
     pub skill: f32,
     pub points: u8,
     pub wins: u8,
@@ -163,6 +170,7 @@ impl Table {
 
     fn go(&mut self, i: usize, dir: u8, line: Vec2, wait: f32) {
         let playing = matches!(self.stage, Stage::Empty(_) | Stage::Risen(_) | Stage::Shown(_));
+        let wait = wait + if self.men[1 - i].aid && !self.men[i].aid { LAG } else { 0.0 };
         let m = &mut self.men[i];
         if !playing || self.clock < m.stuck || self.clock < m.ready || m.flying.is_some() {
             return;
@@ -291,7 +299,7 @@ impl Table {
         let now = self.clock;
         let wrong = |t: &mut Self, why: Why| {
             let m = &mut t.men[i];
-            (m.stuck, m.errors, m.layers) = (now + PENALTY, m.errors + 1, 0);
+            (m.stuck, m.errors, m.layers) = (now + PENALTY * if m.aid { SOFTER } else { 1.0 }, m.errors + 1, 0);
             t.events.push(News::Wrong { who: i, dir, why });
             // La CPU lo vuelve a intentar al despertar.
             if !t.men[i].human && matches!(t.stage, Stage::Shown(_)) && t.thing != Thing::Bell {
@@ -309,7 +317,7 @@ impl Table {
             self.clear(0.9);
             return;
         }
-        let slack = if self.men[i].human { self.slack } else { FRAC_PI_4 * 0.6 };
+        let slack = if self.men[i].human { if self.men[i].aid { WIDER } else { self.slack } } else { FRAC_PI_4 * 0.6 };
         if between(line, way(self.dir)) > slack {
             wrong(self, Why::Side);
             return;
@@ -354,7 +362,12 @@ pub mod tests {
     }
 
     pub fn play(skill: f32, level: f32, hand: Hand, seed: u64) -> (Table, Vec<News>) {
+        match_of(skill, level, hand, false, seed)
+    }
+
+    fn match_of(skill: f32, level: f32, hand: Hand, aid: bool, seed: u64) -> (Table, Vec<News>) {
         let mut t = Table::new([true, false], [0.5, skill], level, seed);
+        t.men[0].aid = aid;
         let mut luck = Luck::new(seed + 5);
         let mut all = vec![];
         let mut go: Option<(f32, u8)> = None;
@@ -430,6 +443,16 @@ pub mod tests {
             seen.extend(play(0.62, 0.5, Hand { react: 0.7, sd: 0.15, slip: 0.05 }, s).1.iter().filter_map(|e| if let News::Rise(t) = e { Some(*t) } else { None }));
         }
         assert_eq!(seen.len(), Thing::ALL.len());
+    }
+
+    /// El niño que en medio casi no gana, con ayuda gana entre un tercio y algo más de la mitad.
+    #[test]
+    fn a_child_with_help_has_a_match_on_medium() {
+        let child = Hand { react: 0.88, sd: 0.22, slip: 0.12 };
+        let wins = |aid: bool| (0..200).filter(|s| match_of(SKILLS[1], 0.5, child, aid, s * 3 + 1).0.men[0].wins == WINS).count() as f32 / 200.0;
+        let (alone, helped) = (wins(false), wins(true));
+        println!("niño en medio: {alone:.2}, con ayuda {helped:.2}");
+        assert!(alone < 0.25 && (0.30..=0.60).contains(&helped), "{alone} {helped}");
     }
 
     #[test]

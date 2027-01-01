@@ -117,7 +117,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let human: [bool; 2] = std::array::from_fn(|i| session.person(&seats, i));
     let level = lobby.difficulty;
     let skill = std::array::from_fn(|i| if game.champion == Some(i) { super::bout::CHAMPION } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) });
-    let b = Bout::new(human, skill, level.pick(LEVELS[0], LEVELS[1], LEVELS[2]), rand::random());
+    let mut b = Bout::new(human, skill, level.pick(LEVELS[0], LEVELS[1], LEVELS[2]), rand::random());
+    (0..2).filter(|i| session.aided(*i)).for_each(|i| b.level[i] = super::rules::Tuning::level(-0.1));
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
     scene::people(&mut kit, &session, &mut kids);

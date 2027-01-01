@@ -6,7 +6,7 @@
 //! Los archivos se leen aquí con `std::fs`, en un hilo aparte: el `AssetServer` de Bevy solo sabe
 //! mirar en su propia carpeta.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -50,6 +50,8 @@ pub struct Settings {
     pub sound: Volume,
     /// Sensibilidad de los gestos de cada avatar: 1 es lo normal.
     pub sensitivity: BTreeMap<String, f32>,
+    /// Avatares que juegan con ayuda.
+    pub help: BTreeSet<String>,
     /// Calidad de los gráficos.
     pub quality: Choice,
     /// En «Automática», el escalón al que se llegó la última vez: a pantalla entera y dividida.
@@ -60,7 +62,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { music_folder: None, music_prompt_shown: false, music_volume: 0.65, sfx_volume: 0.85, sound: Volume::High, sensitivity: BTreeMap::new(), quality: default(), rungs: None, fullscreen: false }
+        Self { music_folder: None, music_prompt_shown: false, music_volume: 0.65, sfx_volume: 0.85, sound: Volume::High, sensitivity: BTreeMap::new(), help: BTreeSet::new(), quality: default(), rungs: None, fullscreen: false }
     }
 }
 
@@ -87,6 +89,18 @@ impl Settings {
     pub fn tune(&mut self, id: &str, by: i8) {
         let v = ((self.sensitivity(id) * 10.0).round() + by as f32) / 10.0;
         self.sensitivity.insert(id.into(), v.clamp(SENSITIVITY.0, SENSITIVITY.1));
+    }
+
+    /// ¿Juega con ayuda quien lleva este avatar?
+    pub fn helped(&self, id: &str) -> bool {
+        self.help.contains(id)
+    }
+
+    /// Pone o quita la ayuda.
+    pub fn help(&mut self, id: &str) {
+        if !self.help.remove(id) {
+            self.help.insert(id.into());
+        }
     }
 
     pub fn music_gain(&self) -> f32 {

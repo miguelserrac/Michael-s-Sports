@@ -124,11 +124,11 @@ impl Round {
         self.center(self.clock + 0.55 + self.stage.spot.length() / 17.0)
     }
 
-    fn read(&mut self, level: Difficulty) {
+    fn read(&mut self, line: f32) {
         let to = self.lead();
         let best = solve(&self.meadow, Vec3::ZERO, SOFT, to, 1.1, self.wind);
         let straight = to.xz().normalize_or(Vec2::NEG_Y);
-        self.base = straight.lerp(best.dir, level.pick(1.0, 0.6, 0.15)).normalize_or(straight);
+        self.base = straight.lerp(best.dir, line).normalize_or(straight);
         self.need = best.power;
         self.preview = toss(&self.meadow, Vec3::ZERO, &Toss { dir: self.dir(), ..best }, self.wind, false);
         self.seen = (self.t, self.angle);
@@ -219,7 +219,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         plan: None, shot: None, trace: default(), chase: Chase { when: 9.0, at: Vec3::ZERO, how: Grab::Floor }, pops: vec![], popped: 0, next: 0, from: HOME, award: default(),
         mouthful: None, wet: false, warned: false, hurry: false, side: 1.0,
     };
-    r.read(Difficulty::Easy);
+    r.read(1.0);
     for i in 0..n {
         let at = r.spot(i, n);
         let e = fx::player(kit, &session, i, at, Anim::Idle);
@@ -353,7 +353,7 @@ fn next(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, act
     r.hurry &= court.bot(r.who);
     (r.plan, r.shot, r.power, r.warned, r.angle, r.popped, r.next) = (None, None, 0.0, false, 0.0, 0, 0);
     r.wind = r.wind * 0.6 + breeze(court.level()) * 0.5;
-    r.read(court.level());
+    r.read(line(court, r.who));
     r.side = if dice(r.now * 31 + r.who * 7 + r.seed) > 0.5 { 1.0 } else { -1.0 };
     let (eye, look, fov) = r.framing();
     if r.step == Step::Arrive {
@@ -409,9 +409,13 @@ fn stroll(r: &Round, court: &Court, actors: &mut Actors, dt: f32) {
     }
 }
 
-/// Del gesto al lanzamiento.
-fn shoot(r: &Round, g: Swing, source: Source, level: Difficulty) -> Toss {
-    let aid = level.pick(0.85, 0.5, 0.15);
+/// Cuánto cuenta ya la línea de tiro con el viento: en difícil, eso es cosa de cada uno.
+fn line(court: &Court, i: usize) -> f32 {
+    court.ease(i, 1.0, 0.6, 0.15).min(1.0)
+}
+
+/// Del gesto al lanzamiento; `aid`, de 0 a 1, lo que se corrige.
+fn shoot(r: &Round, g: Swing, source: Source, aid: f32) -> Toss {
     let side = match source {
         Source::Keys => 0.0,
         Source::Touch => firm(g.side) * 0.50,
@@ -461,12 +465,12 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         for act in moves.iter().filter(|m| m.0 == i).map(|m| m.1) {
             match act {
                 Act::Grab => sfx_with(&mut kit.commands, Sfx::Bark, 0.5, 1.15),
-                Act::Throw(g) if fire.is_none() => fire = Some((shoot(r, g, c.source, court.level()), if c.source == Source::Sensors { 0.06 } else { 0.15 })),
+                Act::Throw(g) if fire.is_none() => fire = Some((shoot(r, g, c.source, court.ease(i, 0.85, 0.5, 0.15).min(1.0)), if c.source == Source::Sensors { 0.06 } else { 0.15 })),
                 _ => {}
             }
         }
         if fire.is_none() && (r.t > limit && !busy || r.t > limit + 5.0) {
-            fire = Some((shoot(r, Swing { power: r.need * 0.7, side: 0.0, lift: 0.0, spin: 0.0, ago: 0.0 }, Source::Keys, Difficulty::Hard), 0.17));
+            fire = Some((shoot(r, Swing { power: r.need * 0.7, side: 0.0, lift: 0.0, spin: 0.0, ago: 0.0 }, Source::Keys, 0.0), 0.17));
         }
         if r.t > warn && !r.warned && !busy {
             r.warned = true;
@@ -476,7 +480,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         let hint = if r.warned { "Se acaba el tiempo" } else { court.say(i, "Inclina para curvarlo", "Curva el trazo y girará") };
         court.pad(i, "¡Te toca!", court.say(i, "Gesto plano y suelta", "Desliza hacia arriba"), true, Pad::new(Gesture::Disc).grip("Coger el disco").hint(hint));
         if r.t - r.seen.0 > if r.stage.sway.0 > 0.0 { 0.12 } else { 0.5 } || (r.angle - r.seen.1).abs() > 0.01 && r.t - r.seen.0 > 0.08 {
-            r.read(court.level());
+            r.read(line(court, r.who));
         }
     }
     let (eye, look, fov) = r.framing();
@@ -841,7 +845,7 @@ fn show(r: &mut Round, court: &Court, rig: &CameraRig, props: &mut Props) {
         None => follow(rig),
     });
     let line = r.step == Step::Aim && !court.bot(r.who) && !r.preview.path.is_empty();
-    let reach = court.level().pick(1.0, 0.55, 0.28) * r.preview.air;
+    let reach = court.ease(r.who, 1.0, 0.55, 0.28).min(1.0) * r.preview.air;
     let march = (court.t() * 0.9).fract();
     for (k, e) in r.dots.iter().enumerate() {
         let s = (k as f32 + march) / DOTS as f32;
@@ -869,7 +873,7 @@ fn board(court: &mut Court, r: &Round) {
     let (ahead, right) = (r.wind.xz().dot(d), d.perp_dot(r.wind.xz()));
     court.hud.put("viento", 0, Rect::new(930.0, 12.0, 1098.0, 84.0), Piece::Wind { angle: (right.atan2(ahead) * 12.0).round() / 12.0, speed: (r.wind.length() * 10.0).round() / 10.0 });
     if matches!(r.step, Step::Aim | Step::Throw(_)) || r.step == Step::Fly && r.t < 0.6 {
-        let wide = court.level().pick(0.09, 0.06, 0.04);
+        let wide = court.ease(r.who, 0.09, 0.06, 0.04);
         let need = r.need.clamp(0.05, 1.0);
         let color = if r.power > 1.0 { hex(0xe5484d) } else if (r.power - r.need).abs() < wide { hex(0x2fbf62) } else { hex(0xff9d2e) };
         let sweet = Some(((need - wide).max(0.0), (need + wide).min(1.0)));

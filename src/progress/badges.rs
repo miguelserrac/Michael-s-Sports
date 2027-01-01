@@ -3,11 +3,11 @@
 use crate::catalog::{Spec, Test};
 use crate::play::Report;
 
-/// ¿La ha ganado con esta partida? `beat`: ha ganado al campeón. `total`: suma de un dato entre
+/// ¿La ha ganado con esta partida? `mark`: la suya, si cuenta. `beat`: ha ganado al campeón. `total`: suma de un dato entre
 /// todas sus partidas, esta incluida.
-pub fn earned(test: &Test, spec: &Spec, r: &Report, beat: bool, total: impl Fn(&str) -> f32) -> bool {
+pub fn earned(test: &Test, spec: &Spec, mark: Option<f32>, r: &Report, beat: bool, total: impl Fn(&str) -> f32) -> bool {
     match *test {
-        Test::Mark(v) => r.mark.is_some_and(|m| if spec.mark.lower { m <= v } else { m >= v }),
+        Test::Mark(v) => mark.is_some_and(|m| if spec.mark.lower { m <= v } else { m >= v }),
         Test::Stat(name, v) | Test::Secret(name, v) => r.stats.get(name).is_some_and(|s| *s >= v),
         Test::Total(name, v) => total(name) >= v,
         Test::Champion => beat,
@@ -25,11 +25,11 @@ mod tests {
         let spec = ActivityId::TenFrames.spec();
         let mut r = Report { mark: Some(200.0), ..Default::default() };
         r.stats.insert("strikes", 4.0);
-        let check = |t: Test| earned(&t, spec, &r, false, |_| 50.0);
+        let check = |t: Test| earned(&t, spec, r.mark, &r, false, |_| 50.0);
         assert!(check(Test::Mark(200.0)) && !check(Test::Mark(201.0)));
         assert!(check(Test::Stat("strikes", 4.0)) && !check(Test::Stat("strikes", 5.0)) && !check(Test::Secret("otra", 1.0)));
         assert!(check(Test::Total("strikes", 50.0)) && !check(Test::Total("strikes", 51.0)));
-        assert!(!check(Test::Champion) && earned(&Test::Champion, spec, &r, true, |_| 0.0));
+        assert!(!check(Test::Champion) && earned(&Test::Champion, spec, r.mark, &r, true, |_| 0.0));
     }
 
     /// `TableTennis` vive en `table_tennis`.
@@ -103,7 +103,7 @@ mod tests {
                     Test::Total(_, v) => sum = (v, v - 1.0),
                     Test::Champion => {}
                 }
-                assert!(earned(&b.test, spec, &yes, true, |_| sum.0) && !earned(&b.test, spec, &no, false, |_| sum.1), "{}", b.title);
+                assert!(earned(&b.test, spec, yes.mark, &yes, true, |_| sum.0) && !earned(&b.test, spec, no.mark, &no, false, |_| sum.1), "{}", b.title);
             }
         }
         assert_eq!(n, 120);
