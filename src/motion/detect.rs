@@ -42,6 +42,16 @@ const REST: f32 = 0.25;
 const REBOUND: f32 = 1.1;
 /// Lo que tarda en olvidarse la velocidad de la mano, que se suma de la aceleración.
 const FADE: f32 = 0.35;
+/// Golf: segundos quieto lejos de la bola para dar por hecho que se empieza desde otro sitio. Con el
+/// palo claramente más bajo que antes, pronto: aquello no era la bola. Si no, hay que dejar dudar a
+/// quien se ha parado con el palo arriba.
+const MOVED: f32 = 1.6;
+const DOUBT: f32 = 6.0;
+/// Deriva del giroscopio en las pausas: hasta dónde se corrige y cuánto por segundo, en radianes.
+/// Más allá no es deriva: es que la persona mira a otro lado.
+const DRIFT: (f32, f32) = (0.35, 0.1);
+/// Fuerza de la bola más floja que aún sale de la mano.
+const LIMP: f32 = 0.12;
 /// Si se suelta el botón con el brazo aún acelerando, se espera esto a ver hasta dónde llega.
 const LATE: f32 = 0.1;
 
@@ -184,6 +194,8 @@ pub struct Tracker {
     /// Cuándo se ha cogido y cuándo se ha soltado el botón, si aún no se sabe con qué fuerza.
     grabbed: f32,
     loose: Option<(Gesture, f32)>,
+    /// Segundos quieto en una pausa de la partida.
+    calm: f32,
     /// Segundos que manda el dedo sobre lo que diga la inclinación.
     finger: f32,
 
@@ -340,6 +352,7 @@ impl Tracker {
             self.gesture = gesture;
             self.halt();
         }
+        self.recentre(blade, s.spin.length(), dt);
         let tilt = self.axes.map_or(Vec2::ZERO, |a| a.tilt(blade));
         self.vel = self.vel * (-dt / FADE).exp() + blade * s.accel * dt;
         let aim = self.aim(blade, s.spin.length(), dt, sensitivity);
@@ -387,6 +400,19 @@ impl Tracker {
                 s.ago += self.signal.delay;
             }
         }
+    }
+
+    /// En las pausas, sin gesto que buscar y con el móvil quieto apuntando casi a la tele como al
+    /// centrarlo, lo que falta es deriva del giroscopio: el cero la sigue poco a poco.
+    fn recentre(&mut self, blade: Quat, speed: f32, dt: f32) {
+        self.calm = if self.gesture.is_none() && speed < 0.8 { self.calm + dt } else { 0.0 };
+        let (Some(zero), Some((edge, level))) = (self.zero, self.pointer) else { return };
+        let way = blade * edge;
+        let off = f32::atan2(way.x, -way.z);
+        if self.calm < 0.4 || !self.signal.centered || off.abs() > DRIFT.0 || (height(way) - level).abs() > 0.45 {
+            return;
+        }
+        self.zero = Some((Quat::from_rotation_y(off.clamp(-DRIFT.1 * dt, DRIFT.1 * dt)) * zero).normalize());
     }
 
     /// Punto que se señala, con un filtro que quita temblor sin que se note el retraso.
@@ -529,7 +555,10 @@ impl Tracker {
         };
         let angle = g.address.map_or(0.0, |a| turned(a).length());
         // Quieto junto a la bola, o quieto un buen rato donde sea: se empieza desde aquí.
-        if g.still > 0.2 && (g.address.is_none() || angle < 0.2) || g.still > 1.6 {
+        let far = g.address.map_or(0.0, |a| if (f.blade * Vec3::NEG_Z).y < (a * Vec3::NEG_Z).y - 0.1 { MOVED } else { DOUBT });
+        // Un putt corto va tan despacio que parece quieto: junto a la bola se mira lo que se ha movido.
+        let settled = self.frames.iter().rfind(|o| f.t - o.t >= 0.2).is_some_and(|o| f.blade.angle_between(o.blade) < 0.05);
+        if g.still > 0.2 && (g.address.is_none() || angle < 0.2 && settled) || g.still > far {
             *g = Golf { address: Some(f.blade), still: g.still, ..default() };
             control.draw = 0.0;
             return;
@@ -546,19 +575,18 @@ impl Tracker {
                 g.rise = (speed, f.t);
             }
         }
-        let down = f.turn.dot(g.axis) < 0.0;
-        if down && speed > 1.0 && g.back > 0.12 && g.fall.is_none_or(|(top, _)| speed > top) {
-            g.fall = Some((speed, f.t));
+        let (down, left) = (f.turn.dot(g.axis) < 0.0, r.dot(g.axis));
+        if down && speed > 0.45 && g.back > 0.12 && g.fall.is_none_or(|(top, _)| speed > top) {
+            (g.fall, g.still) = (Some((speed, f.t)), 0.0);
+        } else if !down && speed > 0.7 && left > 0.12 * g.back {
+            // Lo estaba bajando con calma y lo vuelve a subir.
+            g.fall = None;
         }
         let peak = match g.fall {
             // De vuelta en la bola, o pasada ya la velocidad máxima: impacto.
-            Some((top, at)) if r.dot(g.axis) < 0.12 * g.back || speed < top * 0.6 => {
-                // Bajar el palo con calma es dejarlo, no golpear.
-                (top > 1.9 * g.back.min(2.0) && top > 1.1).then_some((top, at)).or_else(|| {
-                    *g = default();
-                    None
-                })
-            }
+            Some((top, at)) if (left < 0.12 * g.back || speed < top * 0.6) && top > 1.9 * g.back.min(2.0) && top > 1.1 => Some((top, at)),
+            // Un putt suave baja tan despacio como quien se arrepiente, pero pasa de la bola.
+            Some((top, at)) if left < -(0.35 * g.back).max(0.06) => Some((top, at)),
             // Un golpe sin haber echado el palo atrás.
             None if g.rise.0 / full(Gesture::Golf) > FIRM && f.t - g.rise.1 > 0.35 && angle > g.back * 0.8 => Some(g.rise),
             _ => None,
@@ -678,12 +706,16 @@ impl Tracker {
             Gesture::Bowl => f.turn.x > 0.35 * f.turn.xz().length(),
             _ => true,
         };
-        let best = self.frames.iter().filter(|f| now - f.t <= window && f.t >= self.grabbed - 0.05).filter(ahead).max_by(|a, b| self.vigor(g, a).total_cmp(&self.vigor(g, b)));
-        let Some(f) = best else { return Act::Drop };
-        let power = self.vigor(g, f) * sensitivity;
-        if power < START * 0.8 {
-            return Act::Drop;
-        }
+        let recent = || self.frames.iter().filter(|f| now - f.t <= window && f.t >= self.grabbed - 0.05);
+        let best = recent().filter(ahead).max_by(|a, b| self.vigor(g, a).total_cmp(&self.vigor(g, b)));
+        let best = best.map(|f| (f, self.vigor(g, f) * sensitivity)).filter(|b| b.1 >= START * 0.8);
+        let limp = if g == Gesture::Bowl { self.limp(now, recent(), sensitivity) } else { Act::Drop };
+        let (f, power) = match (best, limp) {
+            (None, _) => return limp,
+            // Con el centro del revés, lo que parecía ir hacia delante era el impulso.
+            (Some(b), Act::Throw(s)) if s.power > b.1 * 1.5 => return limp,
+            (Some(b), _) => b,
+        };
         let turn = self.turn_at(f.t);
         let nose = f.blade * Vec3::NEG_Z;
         let wrist = self.wrist(f.t - 0.2, now, sensitivity);
@@ -699,6 +731,21 @@ impl Tracker {
         };
         let clamp = |v: f32| v.clamp(-1.0, 1.0);
         Act::Throw(Swing { power: power.min(1.3), side: clamp(side), lift: clamp(lift), spin: clamp(spin), ago: now - f.t })
+    }
+
+    /// Una bola floja, o con el mando mirando a otro lado. «Hacia delante» se sabe entonces porque
+    /// antes el brazo ha ido hacia atrás. Sin eso no hay lanzamiento: sigue en la mano.
+    fn limp<'a>(&self, now: f32, recent: impl Iterator<Item = &'a Frame>, sensitivity: f32) -> Act {
+        let flat = |f: &Frame| Vec3::new(f.turn.x, 0.0, f.turn.z);
+        let Some(f) = recent.max_by(|a, b| flat(a).length().total_cmp(&flat(b).length())) else { return Act::Drop };
+        let (way, power) = (flat(f).normalize_or_zero(), self.vigor(Gesture::Bowl, f) * sensitivity);
+        let back: f32 = self.frames.iter().zip(self.frames.iter().skip(1)).filter(|(a, b)| a.t >= self.grabbed - 0.3 && b.t <= f.t).map(|(a, b)| (-a.turn.dot(way)).max(0.0) * (b.t - a.t)).sum();
+        if power < LIMP || back < 0.15 {
+            return Act::Drop;
+        }
+        // De lado a la tele no se sabe hacia dónde iba: recta.
+        let side = if way.x > 0.35 { heading(self.turn_at(f.t)) } else { 0.0 };
+        Act::Throw(Swing { power: power.min(1.3), side: side.clamp(-1.0, 1.0), lift: 0.0, spin: self.wrist(f.t - 0.2, now, sensitivity), ago: now - f.t })
     }
 
     /// Soltar la cuerda del arco: cuenta cuánto se ha tensado. El dedo, al levantarse, mueve el

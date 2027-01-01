@@ -130,6 +130,19 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
   await p.locator(".teclas button").nth(1).tap(); await pausa(60);
   exige(JSON.stringify(de("key")) === '[{"t":"key","id":1}]', "teclas del mando");
 
+  // Dos dedos inclinan el disco; lo lanza el primero.
+  await mando("disc", { grip: "Coger el disco" });
+  for (const lado of [1, -1]) {
+    const [x, y] = await caja(".zona"), cdp = await p.context().newCDPSession(p);
+    const dos = (type, ...ps) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: ps.map(([x, y], id) => ({ x, y, id })) });
+    dicho = [];
+    await dos("touchStart", [x - 50, y + 60]); await dos("touchStart", [x - 50, y + 60], [x + 50, y + 60 + lado * 45]); await pausa(60);
+    for (let i = 1; i <= 8; i++) { await dos("touchMove", [x - 50, y + 60 - i * 18], [x + 50, y + 60 + lado * 45 - i * 18]); await pausa(12); if (i === 4) await foto("disc-inclinado" + lado) }
+    await dos("touchEnd"); await pausa(80);
+    const s = de("swipe");
+    exige(s.length === 1 && Math.sign(s[0].c) === lado && Math.abs(s[0].c) > .4 && s[0].y > .2 && de("grip").length === 2, `disco: dos dedos lo inclinan ${lado > 0 ? "a la derecha" : "a la izquierda"}: ${JSON.stringify(s)}`);
+  }
+
   // ---------------------------------------------------------------- sensores
   const mide = async (o, r, a, g, veces = 40) => {
     dicho = [];
