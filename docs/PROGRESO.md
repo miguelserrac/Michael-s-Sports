@@ -11,7 +11,7 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 | **Tenis con el móvil** (prioridad) | La raqueta de la tele copia el móvil y la bola va hacia donde se lleva el golpe. Ver «El movimiento del tenis» | Hecha; a la espera de que el autor la pruebe. Hasta entonces no se lleva a otros deportes |
 | 2. Jugar mejor | Pelota visible (20 px como mínimo a 1080p), «¡Te toca!», ganador y desempates, tutorial que no se repite, bolos a 3, 5 o 10 entradas, ayuda por persona, pistas de 28 px con contorno por delante de los personajes, y repeticiones de jonrón, última canasta, salto de wakeboard, atrapada de Kiko, aterrizaje y llegadas | Hecha |
 | 3. Gestos | Trazas con fuerza, dirección y momento; golf y bolos que no se tragan un gesto; deriva; disco con dos dedos | Hecha con trazas sintéticas |
-| 4. Novedades | Hecho: «Tarde en la isla», icono y versión del `.exe`, capturas de Actions repartidas y tamaño del `.exe`. Falta: carreras con todos a la vista | En marcha |
+| 4. Novedades | «Tarde en la isla», carreras con todos a la vista (hasta ocho vistas), icono y versión del `.exe`, capturas de Actions repartidas y tamaño del `.exe` | Hecha |
 
 ## El movimiento del tenis
 
@@ -54,7 +54,7 @@ Los aciertos dicen que el cálculo hace lo que se pretendía, no que acierte con
 - Habilidad, insignias y récords, con sus fórmulas en módulos puros con tests.
 - Menús nuevos en la tele y en el móvil 1.
 - Red y sensores: certificado persistente, WebSocket y POST + SSE con paso automático, 17 mandos táctiles a medida, grabadora de gestos y prueba con navegador en CI por cada transporte.
-- Pantalla dividida hasta cuatro personas (`play/views.rs`).
+- Pantalla dividida (`play/views.rs`) hasta cuatro personas, y hasta ocho en Ciclismo, Moto de agua y Piragüismo. Con más vistas no se dibujan más puntos; a cambio, menos plantas, sombras más cortas y mallas ligeras antes. Aquí, con ocho vistas, el procesador gasta entre un 2 y un 17 % más que con cuatro.
 - Interfaz: menús con cabecera de olas sobre la isla, iconos por código, prueba de mando, perfiles, récords, resultados con gráfica, presentación y repeticiones, piezas del marcador y sonidos de los quince deportes.
 - Material deportivo (`gear`): 39 piezas con acabado normal, PRO y Leyenda.
 - Isla Brisa entera, con 80 lugares por descubrir, los menús sobre ella y la entrega de premios al aire libre.
@@ -73,6 +73,7 @@ Los aciertos dicen que el cálculo hace lo que se pretendía, no que acierte con
 
 - **Umbrales que esperan trazas de verdad** (no se han tocado a ciegas): los *putts* de menos de 0,28 rad, el golf que se arma de golpe y se para, y el meneo del palo, que se parece a un *putt* suave. En el tenis, qué es un golpe «recto».
 - En el tenis no hay opción para zurdos: la raqueta va siempre en la mano derecha del avatar. La dirección vale igual con las dos manos.
+- **Carreras de 5 a 8**: cuando van muy pegados se tapan a ratos, y en los eslálones las piraguas llegan a atravesarse. Falta medir los FPS con ocho vistas en una gráfica de verdad.
 - Bolos a ocho acabó empatado en 1 de 6 partidas simuladas: a 3 entradas solo desempatan los plenos.
 - En difícil, un adulto normal gana poco en el primer recorrido de moto de agua y en el descenso de piragua.
 - Un tiro de baloncesto muy exagerado puede contar dos veces; un tirón de tabla muy brusco, no saltar; y un pedaleo muy corto, no contar. Se afina con trazas de verdad.
@@ -109,7 +110,7 @@ Primero, la conexión:
 1. **iPhone, entrar**: escanear el QR, pasar el aviso del certificado y tocar «Activar sensores». En «Prueba de mando», mirar que llegan datos y qué pone en «Vía».
 2. **iPhone y Android a la vez**: bloquear un móvil 30 segundos a mitad de partida y volver; girarlo durante un golpe.
 3. **Windows**: cerrar y abrir el juego (el móvil no debe volver a avisar) y cambiar de Wi-Fi con el juego abierto (hay que escanear el QR nuevo).
-4. **Rendimiento**: `F3` enseña los fotogramas por segundo. Mirarlo en Ciclismo y en un deporte a cuatro vistas.
+4. **Rendimiento**: `F3` enseña los fotogramas por segundo. Mirarlo en Ciclismo con cuatro y con ocho personas (o todas las que haya): ¿va fluido?, ¿se encuentra cada una en su ventana?
 5. **Sonido**: volumen de los golpes, el público y la música.
 
 Luego, jugar:

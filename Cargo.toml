@@ -1,6 +1,6 @@
 [package]
 name = "michaels-plus"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 description = "Juego deportivo 3D de código abierto para 1 a 8 jugadores que usan el móvil como mando de movimiento"
