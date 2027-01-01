@@ -19,7 +19,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Map, Piece, over_card};
 use crate::play::race::{Pass, clock};
 use crate::play::replay::Recorded;
-use crate::play::views::{Cameras, slot};
+use crate::play::views::{Cameras, lettering, slot, spare};
 use crate::play::wake::{self, Shape, Spray, Wake};
 use crate::play::{Actor, Court, Match, crowd, fx};
 use crate::progress::Progress;
@@ -91,7 +91,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         kids.push(boat);
         crafts.push(Craft { boat, avatar, wake, heading: at.dir(), hop: 0.0, roll: Vec2::ZERO, dip: None, drip: 0.0, quacks: 0 });
     }
-    wake::pool(&mut kit, if views > 0 { 280 } else { 200 });
+    wake::pool(&mut kit, match views { 0 => 200, 1..=4 => 280, _ => 400 });
     kit.adopt(root, &kids);
     let map = run.race.track.map();
     // La salida, río arriba: en el descenso, con la cascada detrás.
@@ -221,7 +221,7 @@ fn float(st: &Stage, court: &Court, props: &mut Props, dt: f32) {
             at.scale = Vec3::splat(1e-3);
             continue;
         };
-        let to = c.gates[k].at + Vec3::Y * (3.1 + 1.4 * g.0 as f32 + 0.25 * (t * 4.5).sin().abs());
+        let to = c.gates[k].at + Vec3::Y * (3.1 + 1.4 * g.1 as f32 + 0.25 * (t * 4.5).sin().abs());
         let fresh = at.scale.x < 0.1;
         at.translation = if fresh { to } else { at.translation.lerp(to, 1.0 - (-7.0 * dt).exp()) };
         let d = st.run.riders[g.0].boat.pos - to;
@@ -251,7 +251,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 court.buzz(i, if s.perfect { Haptic::Good } else { Haptic::Hit });
                 sfx_with(&mut kit.commands, Sfx::Oar, 0.45 + 0.35 * s.push, 0.9 + 0.25 * flow);
                 if s.perfect && flow >= 1.0 && st.run.riders[i].perfect.is_multiple_of(10) {
-                    fx::pop_on(kit, boat, slot(&st.split, i), 1.9, "¡Qué ritmo!", 30.0, GOLD, 0.9);
+                    fx::pop_on(kit, boat, slot(&st.split, i), 1.9, "¡Qué ritmo!", lettering(&st.split, 30.0), GOLD, 0.9);
                 }
             }
         }
@@ -260,13 +260,13 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if human {
                 sfx_with(&mut kit.commands, Sfx::Gate, 0.8, 1.0 + 0.05 * streak.min(10) as f32);
                 court.buzz(i, Haptic::Good);
-                fx::pop_on(kit, boat, slot(&st.split, i), 1.9, &if streak > 1 { format!("{streak} seguidas") } else { "¡Bien!".into() }, 30.0, TEAL, 0.9);
+                fx::pop_on(kit, boat, slot(&st.split, i), 1.9, &if streak > 1 { format!("{streak} seguidas") } else { "¡Bien!".into() }, lettering(&st.split, 30.0), TEAL, 0.9);
                 w.crowd.cheer(0.15 + 0.03 * streak as f32);
             }
         }
         Event::Missed { .. } if human => {
             sfx(&mut kit.commands, Sfx::Bad);
-            fx::pop_on(kit, boat, slot(&st.split, i), 1.9, &format!("+{} s", FINE as u32), 34.0, hex(0xf0453f), 1.1);
+            fx::pop_on(kit, boat, slot(&st.split, i), 1.9, &format!("+{} s", FINE as u32), lettering(&st.split, 34.0), hex(0xf0453f), 1.1);
             court.buzz(i, Haptic::Hit);
         }
         Event::Rock { at, hit } => {
@@ -277,7 +277,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if human {
                 cams.rig(i).shake += 0.14 + 0.2 * k;
                 court.buzz(i, Haptic::Hit);
-                fx::pop_on(kit, boat, slot(&st.split, i), 1.9, "¡Roca!", 28.0, hex(0xe0662f), 0.8);
+                fx::pop_on(kit, boat, slot(&st.split, i), 1.9, "¡Roca!", lettering(&st.split, 28.0), hex(0xe0662f), 0.8);
             }
         }
         Event::Bank { hit } if human => {
@@ -418,11 +418,13 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
         let (eye, look, fov) = behind(pos + lead(b.vel, SPEED), c.heading, b.speed());
         let rig = cams.rig(i);
         rig.speed = SPEED;
-        // Desde más arriba se mira más cerca, o la propia se iría detrás de su tarjeta.
-        rig.aim(eye + Vec3::Y * 1.9 * hop, look - c.heading * 3.4 * hop, fov);
+        // Desde más arriba se mira más cerca, o la propia se iría detrás de su tarjeta. Con más de cuatro
+        // vistas la imagen ya va subida, y casi siempre hay alguien a la popa: que se vea el río.
+        let (up, down) = if people.len() > 4 { (2.8, 0.4) } else { (1.9, 3.4) };
+        rig.aim(eye + Vec3::Y * up * hop, look - c.heading * down * hop, fov);
     }
     // La tele: persigue la cabeza de la carrera y cambia de plano cada pocos segundos.
-    if people.is_empty() || people.len() == 3 {
+    if spare(people.len()) {
         st.chase.1 -= dt;
         let cut = st.chase.1 <= 0.0;
         if cut {
@@ -498,7 +500,7 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         let flow = run.riders[i].boat.flow;
         // Redondeado: solo se vuelve a dibujar cuando se nota.
         let bar = Piece::Bar(Gauge { label: if flow > 0.8 { "¡Buen ritmo!" } else { "Ritmo" }.into(), value: (flow * 24.0).round() / 24.0, color: if flow > 0.8 { GOLD } else { TEAL }, sweet: None });
-        // En un cuarto de pantalla, encima de su tarjeta: en medio va quien corre.
+        // Con más de dos vistas, apartada: en medio va quien corre.
         if views.len() > 2 { court.hud.put("ritmo", i, over_card(views.len(), k, Vec2::new(232.0, 48.0)), bar) } else { court.hud.pin("ritmo", i, own, Corner::TopLeft, bar) }
     }
     court.hud.hint = match people {
@@ -552,11 +554,16 @@ fn finish(court: &mut Court, st: &Stage) {
         court.stat(i, "perfect", r.perfect as f32);
         court.stat(i, "ducks", f32::from(st.crafts[i].quacks >= 2));
     }
+    // Con más de seis, las filas de la tabla son estrechas.
+    let slim = court.n() > 6;
     let reports = run.race.reports(|i| {
         if run.race.runners[i].end.is_none() {
-            return format!("Le faltaban {} m", run.race.left(i).round());
+            return format!("{} {} m", if slim { "Faltan" } else { "Le faltaban" }, run.race.left(i).round());
         }
         let time = clock(run.race.time(i));
+        if slim {
+            return time;
+        }
         match (run.course.race, run.riders[i].missed) {
             (true, _) => format!("{time}, {} paladas perfectas", run.riders[i].perfect),
             (_, 0) => format!("{time}, todas las puertas"),
@@ -576,12 +583,12 @@ mod tests {
     #[test]
     #[ignore = "fotos de pantalla dividida"]
     fn canoes_in_split() {
-        let (mut pilots, mut rand) = ([Pilot::default(); 4], Rand(5));
+        let (mut pilots, mut rand) = ([Pilot::default(); MAX_PLAYERS], Rand(5));
         crate::play::trial::film(crate::catalog::ActivityId::Canoe, |world, people| {
             let Some(st) = world.get_resource::<Stage>() else { return vec![] };
             let run = &st.run;
             (0..people)
-                .filter_map(|i| pilots[i].stroke(&run.course, &run.riders[i].boat, run.race.runners[i].done, 0.9 - 0.12 * i as f32, 0.05, &mut rand).map(|side| Move { seat: i, act: Act::Stroke(side, 0.8) }))
+                .filter_map(|i| pilots[i].stroke(&run.course, &run.riders[i].boat, run.race.runners[i].done, 0.9 - 0.06 * i as f32, 0.05, &mut rand).map(|side| Move { seat: i, act: Act::Stroke(side, 0.8) }))
                 .collect()
         });
     }

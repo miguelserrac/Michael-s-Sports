@@ -268,7 +268,8 @@ impl Race {
                 // En un cuarto de pantalla, solo el mapa, pequeño: el puesto ya va en la tarjeta.
                 hud.put("mapa", i, small_map(views.len(), k), map);
                 hud.drop_one("puesto", i);
-                if self.track.laps == 1 {
+                // Con más de cuatro, la vuelta también va en la tarjeta.
+                if self.track.laps == 1 || views.len() > 4 {
                     hud.drop_one("vuelta", i);
                     continue;
                 }

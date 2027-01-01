@@ -20,7 +20,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Map, Piece, over_card};
 use crate::play::race::{Pass, clock};
 use crate::play::replay::Recorded;
-use crate::play::views::{Cameras, slot};
+use crate::play::views::{Cameras, lettering, slot, spare};
 use crate::play::wake::{self, Shape, Spray, Wake};
 use crate::play::{Actor, Court, Match, crowd, decimal, fx};
 use crate::progress::Progress;
@@ -91,7 +91,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         kids.push(ski);
         crafts.push(Craft { ski, avatar, wake, heading: at.dir(), hop: 0.0, swim: None, roll: 0.0, pitch: 0.0, tilted: false, drip: 0.0 });
     }
-    wake::pool(&mut kit, if views > 0 { 320 } else { 240 });
+    wake::pool(&mut kit, match views { 0 => 240, 1..=4 => 320, _ => 480 });
     kit.adopt(root, &kids);
     let map = run.race.track.map();
     // La parrilla, desde delante y a ras de agua; al empezar, cada cámara se pone detrás.
@@ -242,7 +242,7 @@ fn float(st: &Stage, court: &Court, ground: &Ground, props: &mut Props, dt: f32,
             at.scale = Vec3::splat(1e-3);
             continue;
         };
-        let to = scene::over(c, &c.buoys[k]) + Vec3::Y * (2.6 + 1.9 * g.0 as f32 + 0.35 * (now * 4.5).sin().abs());
+        let to = scene::over(c, &c.buoys[k]) + Vec3::Y * (2.6 + 1.9 * g.1 as f32 + 0.35 * (now * 4.5).sin().abs());
         let fresh = to.distance(at.translation) > 90.0 || at.scale.x < 0.1;
         at.translation = if fresh { to } else { at.translation.lerp(to, 1.0 - (-9.0 * dt).exp()) };
         // De cara a quien la sigue, y más grande de lejos.
@@ -267,7 +267,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if human {
                 sfx_with(&mut kit.commands, Sfx::Good, 0.7, 1.0 + 0.05 * combo.min(FULL) as f32);
                 let text = if close { "¡Rozando!".into() } else if combo > 1 { format!("Racha {combo}") } else { "¡Bien!".to_string() };
-                fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &text, 30.0, if close { GOLD } else { TEAL }, 0.8);
+                fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &text, lettering(&st.split, 30.0), if close { GOLD } else { TEAL }, 0.8);
                 court.buzz(i, Haptic::Good);
                 if combo.is_multiple_of(5) {
                     w.crowd.cheer(0.4);
@@ -279,7 +279,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             sfx(&mut kit.commands, Sfx::Bad);
             court.buzz(i, Haptic::Hit);
             let text = if st.run.course.race { "¡Boya fallada!".to_string() } else { format!("+{} s", FINE as u32) };
-            fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &text, 34.0, hex(0xf0453f), 1.1);
+            fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &text, lettering(&st.split, 34.0), hex(0xf0453f), 1.1);
         }
         Event::Bubble { k } => {
             let at = st.run.course.bubbles[k];
@@ -314,7 +314,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
                 cams.rig(i).shake += 0.22 * k;
                 court.buzz(i, Haptic::Hit);
                 if clean && air > 0.75 {
-                    fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &format!("¡Vuelo de {} s!", decimal(air, 1)), 28.0, GOLD, 1.0);
+                    fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &format!("¡Vuelo de {} s!", decimal(air, 1)), lettering(&st.split, 28.0), GOLD, 1.0);
                     w.crowd.cheer(0.3);
                 }
             }
@@ -327,7 +327,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             }
             if human {
                 sfx(&mut kit.commands, Sfx::Aww);
-                fx::pop_on(kit, ski, slot(&st.split, i), 2.4, "¡Al agua!", 36.0, hex(0x2f9ee0), 1.2);
+                fx::pop_on(kit, ski, slot(&st.split, i), 2.4, "¡Al agua!", lettering(&st.split, 36.0), hex(0x2f9ee0), 1.2);
                 court.buzz(i, Haptic::Hit);
                 w.crowd.sigh();
             }
@@ -357,7 +357,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
         Event::Pass(Pass::Lap(lap)) if human => {
             sfx(&mut kit.commands, Sfx::Gate);
             let text = if lap == st.run.race.track.laps { "¡Última vuelta!".to_string() } else { format!("Vuelta {lap}") };
-            fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &text, 38.0, GOLD, 1.4);
+            fx::pop_on(kit, ski, slot(&st.split, i), 2.4, &text, lettering(&st.split, 38.0), GOLD, 1.4);
             w.crowd.cheer(0.5);
         }
         Event::Pass(Pass::Finish(_)) if human => {
@@ -472,10 +472,11 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
         let rig = cams.rig(i);
         rig.speed = SPEED;
         // Desde más arriba se mira más cerca, o la moto propia se iría detrás de su tarjeta.
-        rig.aim(eye + Vec3::Y * 2.1 * hop, look - c.heading * 4.8 * hop, fov);
+        let down = if people.len() > 4 { 1.0 } else { 4.8 };
+        rig.aim(eye + Vec3::Y * 2.1 * hop, look - c.heading * down * hop, fov);
     }
     // La tele: persigue la cabeza de la carrera y cambia de plano cada pocos segundos.
-    if people.is_empty() || people.len() == 3 {
+    if spare(people.len()) {
         st.chase.1 -= dt;
         let cut = st.chase.1 <= 0.0;
         if cut {
@@ -504,7 +505,9 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     for i in 0..court.n() {
         let (r, q) = (&run.riders[i], &run.race.runners[i]);
         court.hud.scores[i] = if q.end.is_some() { clock(run.race.time(i)) } else if court.n() > 1 { format!("{}.º", run.race.place(i)) } else { format!("{} m", (run.race.left(i) / 10.0).round() as u32 * 10) };
-        court.hud.notes[i] = if q.penalty > 0.0 { format!("+{} s", q.penalty as u32) } else if r.combo > 1 { format!("Racha {}", r.combo) } else { String::new() };
+        // Con más de cuatro vistas no cabe la ficha de las vueltas.
+        let lap = people.len() > 4 && run.race.track.laps > 1 && q.end.is_none();
+        court.hud.notes[i] = if q.penalty > 0.0 { format!("+{} s", q.penalty as u32) } else if lap { format!("Vuelta {}", run.race.lap(i)) } else if r.combo > 1 { format!("Racha {}", r.combo) } else { String::new() };
     }
     if st.end.is_some() {
         court.hud.hint.clear();
@@ -524,11 +527,11 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         let own = (views.len() > 1).then_some(i);
         let ski = &run.riders[i].ski;
         let full = ski.tank >= 1.0;
-        let label = if ski.boost > 0.0 { "¡Turbo en marcha!".into() } else if full { format!("Turbos listos: {}", ski.tank as u32) } else { "Turbo".to_string() };
+        let label = if views.len() > 4 && (full || ski.boost > 0.0) { if ski.boost > 0.0 { "¡Turbo!".into() } else { format!("Turbos: {}", ski.tank as u32) } } else if ski.boost > 0.0 { "¡Turbo en marcha!".into() } else if full { format!("Turbos listos: {}", ski.tank as u32) } else { "Turbo".to_string() };
         // Redondeado: solo se vuelve a dibujar cuando se nota.
         let value = (ski.tank / TANK * 30.0).round() / 30.0;
         let bar = Piece::Bar(Gauge { label, value, color: if full { GOLD } else { TEAL }, sweet: None });
-        // En un cuarto de pantalla, encima de su tarjeta: en medio va quien corre.
+        // Con más de dos vistas, apartada: en medio va quien corre.
         if views.len() > 2 { court.hud.put("turbo", i, over_card(views.len(), k, Vec2::new(232.0, 48.0)), bar) } else { court.hud.pin("turbo", i, own, Corner::TopLeft, bar) }
     }
     match views {
@@ -597,11 +600,16 @@ fn finish(court: &mut Court, st: &Stage) {
         court.stat(i, "jumps", r.jumps as f32);
         court.stat(i, "metres", r.metres);
     }
+    // Con más de seis, las filas de la tabla son estrechas.
+    let slim = court.n() > 6;
     let reports = run.race.reports(|i| {
         if run.race.runners[i].end.is_none() {
-            return format!("Le faltaban {} m", run.race.left(i).round());
+            return format!("{} {} m", if slim { "Faltan" } else { "Le faltaban" }, run.race.left(i).round());
         }
         let time = clock(run.race.time(i));
+        if slim {
+            return time;
+        }
         match run.riders[i].missed {
             0 => format!("{time}, ni una boya fallada"),
             1 => format!("{time}, 1 boya fallada"),
@@ -620,11 +628,11 @@ mod tests {
     #[test]
     #[ignore = "fotos de pantalla dividida"]
     fn skis_in_split() {
-        let mut pilots: [Pilot; 4] = default();
+        let mut pilots: [Pilot; MAX_PLAYERS] = default();
         crate::play::trial::film(crate::catalog::ActivityId::WaterScooter, |world, people| {
             let Some(st) = world.get_resource::<Stage>() else { return vec![] };
             let run = &st.run;
-            let drives: Vec<Drive> = (0..people).map(|i| pilots[i].drive(&run.course, &run.riders[i].ski, run.race.runners[i].done, run.riders[i].next, &[], 0.9 - 0.12 * i as f32)).collect();
+            let drives: Vec<Drive> = (0..people).map(|i| pilots[i].drive(&run.course, &run.riders[i].ski, run.race.runners[i].done, run.riders[i].next, &[], 0.9 - 0.06 * i as f32)).collect();
             let mut moves = vec![];
             for (i, d) in drives.into_iter().enumerate() {
                 let c = &mut world.resource_mut::<Controls>().0[i];

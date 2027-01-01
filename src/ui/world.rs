@@ -7,7 +7,7 @@ use bevy::{ecs::entity::EntityHashMap, prelude::*};
 use super::scenery::MainCamera;
 use super::widgets::*;
 use crate::geo::{darken, lighten};
-use crate::play::views::{ViewCamera, Views};
+use crate::play::views::{ViewCamera, Views, panes};
 
 /// Coloca el nodo centrado sobre un punto del mundo (o sobre una entidad).
 #[derive(Component, Clone, PartialEq)]
@@ -37,6 +37,17 @@ const NAME_HEIGHT: f32 = 46.0;
 const CORNER: Vec2 = Vec2::new(1160.0, 74.0);
 /// Lo más que se levanta un nombre: más arriba ya no se sabría de quién es.
 const MAX_LIFT: f32 = 84.0;
+
+/// Con más de cuatro vistas, nombres que salen en cada una: ocho seguidos taparían la carrera.
+const NEAREST: usize = 2;
+/// Y hasta qué parte del alto de la vista: más abajo está quien juega.
+const AHEAD: f32 = 0.46;
+
+/// De los nombres de varias vistas, con la distancia a su cámara, los que sobran: los de más lejos y
+/// los que no deben salir (distancia infinita). Los de distancia cero salen siempre.
+fn crowd_out(names: &[(usize, f32)]) -> Vec<bool> {
+    names.iter().enumerate().map(|(i, (view, far))| *far > 0.0 && (far.is_infinite() || names.iter().enumerate().filter(|(j, (v, d))| v == view && (*d, *j) < (*far, i)).count() >= NEAREST)).collect()
+}
 
 /// Cuánto hay que levantar cada nombre para que no pise a los demás. Los de más abajo se
 /// quedan en su sitio; quien ya estaba levantado (`lifted`) lo sigue estando, para que dos
@@ -79,9 +90,11 @@ pub fn place_labels(
     game: Res<crate::play::Match>,
     taken: Res<crate::play::hud::Taken>,
     mut lifts: Local<EntityHashMap<f32>>,
-    mut labels: Query<(Entity, &WorldLabel, &mut Node, &ComputedNode, &mut Visibility, Has<ChildOf>)>,
+    mut labels: Query<(Entity, &WorldLabel, &mut Node, &ComputedNode, &mut Visibility, Has<ChildOf>, Has<BackgroundColor>)>,
 ) {
-    let (mut who, mut names) = (vec![], vec![]);
+    let (mut who, mut names, mut gaps) = (vec![], vec![], vec![]);
+    let narrow = split.on() && split.count() > 4;
+    let rects = panes(split.count());
     // Con la pantalla entera, una sola cámara; dividida, la de cada vista.
     let mut cams: Vec<(Option<usize>, &Camera, GlobalTransform)> = views.iter().map(|(c, t, v)| (Some(v.0), c, GlobalTransform::from(*t))).collect();
     if cams.is_empty() {
@@ -92,7 +105,7 @@ pub fn place_labels(
     let past = replay.is_some_and(|r| r.active()) || game.phase == crate::play::Phase::Tutorial;
     // Los rótulos hijos de un lienzo se miden desde su esquina, no desde la ventana.
     let margin = (window.size() / scale.0 - CANVAS) / 2.0;
-    for (e, l, mut node, size, mut vis, nested) in &mut labels {
+    for (e, l, mut node, size, mut vis, nested, pill) in &mut labels {
         let base = match l.follow.map(|f| targets.get(f)) {
             Some(Ok(t)) => t.translation,
             Some(Err(_)) => {
@@ -115,11 +128,11 @@ pub fn place_labels(
                 // Cada vista cuenta desde su propia esquina.
                 let corner = k.map_or(Vec2::ZERO, |k| split.corner(k) * window.size());
                 let sides = c.logical_viewport_rect().filter(|_| cams.len() > 1).map(|r| Vec2::splat(corner.x) + Vec2::new(0.0, r.width()));
-                Some((p + corner, sides))
+                Some((p + corner, sides, t.translation().distance(point)))
             });
         let shown = match seen {
             // En el primer fotograma aún no hay tamaño con que centrar.
-            Some((p, sides)) if size.size().x > 0.0 => {
+            Some((p, sides, far)) if size.size().x > 0.0 => {
                 let half = size.size() * size.inverse_scale_factor() / 2.0;
                 let inset = if nested { margin } else { Vec2::ZERO };
                 let mut p = p / scale.0 - half - inset;
@@ -137,6 +150,12 @@ pub fn place_labels(
                     who.push((e, p.y, if p.x + half.x * 2.0 - off.x > CORNER.x { off.y + CORNER.y - half.y } else { f32::MIN }, off));
                     let r = Rect::from_corners(p, p + half * 2.0);
                     names.push((r, lifts.get(&e).is_some_and(|l| *l > 4.0)));
+                    // Quien ya tenía nombre lo conserva mientras no haya otro claramente más cerca.
+                    // El de quien viene detrás, más abajo, caería encima de quien juega.
+                    let k = l.view.unwrap_or(0);
+                    let behind = narrow && rects.get(k).is_some_and(|r| p.y - off.y + half.y > r.min.y + r.height() * AHEAD);
+                    // Un rótulo pequeño de quien juega no es un nombre: ese sale siempre.
+                    gaps.push((k, if !pill { 0.0 } else if behind { f32::INFINITY } else { far * if lifts.contains_key(&e) { 0.8 } else { 1.0 } }));
                 }
                 true
             }
@@ -145,19 +164,31 @@ pub fn place_labels(
         let v = if shown { Visibility::Inherited } else { Visibility::Hidden };
         vis.set_if_neq(v);
     }
+    if narrow {
+        let out = crowd_out(&gaps);
+        for (w, _) in who.iter().zip(&out).filter(|(_, o)| **o) {
+            if let Ok((.., mut vis, _, _)) = labels.get_mut(w.0) {
+                vis.set_if_neq(Visibility::Hidden);
+            }
+        }
+        let mut keep = out.iter().map(|o| !o);
+        who.retain(|_| keep.next().unwrap_or(true));
+        let mut keep = out.iter().map(|o| !o);
+        names.retain(|_| keep.next().unwrap_or(true));
+    }
     let ease = 1.0 - (-12.0 * time.delta_secs()).exp();
     let before = std::mem::take(&mut *lifts);
     for ((&(e, top, roof, off), goal), (r, _)) in who.iter().zip(stack(&names)).zip(&names) {
         // Uno nuevo sale ya colocado; los demás se deslizan.
         let lift = before.get(&e).map_or(goal, |&l| l + (goal - l) * ease);
         lifts.insert(e, lift);
-        if let Ok((_, _, mut node, _, mut vis, _)) = labels.get_mut(e) {
+        if let Ok((_, _, mut node, _, mut vis, _, _)) = labels.get_mut(e) {
             node.top = px(top - lift);
             // Levantado hasta los botones de la esquina ya no cabe: mejor sin él.
             // Ni asomando a medias por detrás del minimapa o de una tarjeta, ni encima de otro nombre
             // cuando ya no queda sitio más arriba.
             let r = Rect { min: r.min - Vec2::Y * lift - off, max: r.max - Vec2::Y * lift - off };
-            if top - lift < roof - 1.0 || goal >= MAX_LIFT || taken.0.iter().any(|t| t.contains(r.center()) || t.intersect(r).size().element_product() > r.size().element_product() * 0.3) {
+            if top - lift < roof - 1.0 || goal >= MAX_LIFT || taken.0.iter().any(|t| t.contains(r.center()) || t.intersect(r).size().element_product() > r.size().element_product() * if narrow { 0.08 } else { 0.3 }) {
                 vis.set_if_neq(Visibility::Hidden);
             }
         }
@@ -198,6 +229,14 @@ pub fn tag(commands: &mut Commands, label: WorldLabel, text: &str, size: f32, fi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_views_name_only_who_is_near() {
+        let names = [(0, 9.0), (1, 5.0), (0, 3.0), (0, 7.0), (1, 5.0), (1, 5.0)];
+        assert_eq!(crowd_out(&names), [true, false, false, false, false, true]);
+        assert_eq!(crowd_out(&[(0, f32::INFINITY), (0, 9.0)]), [true, false], "quien viene detrás no lleva nombre");
+        assert_eq!(crowd_out(&[(0, 0.0), (0, 0.0), (0, 0.0), (0, 9.0)]), [false, false, false, true], "los rótulos salen todos");
+    }
 
     #[test]
     fn names_never_cover_each_other() {

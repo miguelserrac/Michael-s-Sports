@@ -269,7 +269,8 @@ impl Run {
 /// Sitio en la salida de cada uno: en línea, de orilla a orilla.
 pub fn grid(course: &Course, i: usize, n: usize) -> (Vec3, Vec3) {
     let s = course.track.at(-4.0);
-    let side = (i as f32 - (n as f32 - 1.0) / 2.0) * 3.0;
+    let gap = (13.0 / (n as f32 - 1.0).max(1.0)).min(3.0);
+    let side = (i as f32 - (n as f32 - 1.0) / 2.0) * gap;
     (s.beside(side), s.dir)
 }
 
@@ -327,6 +328,22 @@ mod tests {
             assert!(run.race.runners.iter().all(|r| r.end.is_some()), "{times:?}");
             assert!(times.iter().all(|t| (45.0..140.0).contains(t)) && times[3] < times[0], "{times:?}");
             assert!(!all.iter().any(|e| e.1 == Event::Back), "ninguna se atasca");
+        }
+    }
+
+    /// Ocho caben en la salida sin tocarse ni varar, y llegan todas.
+    #[test]
+    fn eight_fit_in_the_river() {
+        for option in 0..2 {
+            let c = course(option);
+            let spots: Vec<Vec3> = (0..8).map(|i| grid(&c, i, 8).0).collect();
+            let s = c.track.at(-4.0);
+            assert!(spots.iter().all(|p| p.distance(s.pos) < s.half - 1.0), "{option}: río de {}", s.half);
+            assert!((1..8).all(|i| spots[i].distance(spots[i - 1]) > 1.7), "{option}");
+            let (run, all) = game(option, None, &[0.35, 0.5, 0.62, 0.7, 0.8, 0.86, 0.95, 1.0], 3);
+            assert!(run.race.runners.iter().all(|r| r.end.is_some()), "{option}");
+            let stuck = all.iter().filter(|e| e.1 == Event::Back).count();
+            assert!(stuck <= 1, "{option}: {stuck} atascos");
         }
     }
 

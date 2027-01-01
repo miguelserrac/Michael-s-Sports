@@ -87,7 +87,7 @@ pub fn peloton(seats: usize) -> usize {
         1 => 13,
         2 => 9,
         3 => 7,
-        _ => 6,
+        n => 10 - n.min(8),
     }
 }
 
@@ -120,7 +120,9 @@ impl Run {
         const ROW: f32 = 2.6;
         let rows = extra.div_ceil(4);
         if i < seats {
-            (-2.0 - rows as f32 * ROW, (i as f32 - (seats as f32 - 1.0) / 2.0) * 1.7)
+            // Todos en la misma fila, aunque sean ocho: en el puente quedan 3,65 m a cada lado.
+            let gap = (7.2 / (seats as f32 - 1.0).max(1.0)).min(1.7);
+            (-2.0 - rows as f32 * ROW, (i as f32 - (seats as f32 - 1.0) / 2.0) * gap)
         } else {
             let k = extra - 1 - (i - seats);
             let (row, col) = (k / 4, k % 4);
@@ -387,6 +389,21 @@ pub mod tests {
         assert!(run.riders.iter().all(|r| r.side.abs() < 4.7 && r.done > 900.0));
         assert!(log.iter().any(|e| matches!(e, (0, Event::Finish(_)))));
         assert!(run.riders.iter().all(|r| r.legs.speed.is_finite()));
+    }
+
+    /// Ocho personas salen juntas, sin pisarse y dentro de la calzada, también en el puente; y llegan.
+    #[test]
+    fn eight_start_side_by_side_and_get_home() {
+        for option in 0..3 {
+            let run = Run::new(plain(option), &[0.6; 8], 0.62, 4);
+            for i in 0..8 {
+                let (a, r) = (&run.riders[i], run.course.room(run.riders[i].done));
+                assert!(a.side.abs() <= r && a.done == run.riders[0].done, "{option}: {} de {r}", a.side);
+                assert!((0..i).all(|j| (run.riders[j].side - a.side).abs() > WIDE * 1.3));
+            }
+        }
+        let (run, _) = stage(0, &[FAMILY, CLEVER, FAMILY, CLEVER, FAMILY, CLEVER, FAMILY, CLEVER], &[], 0.62, 0.8, 0.02, 8);
+        assert!((0..8).all(|i| run.race.runners[i].end.is_some()), "llegan las ocho");
     }
 
     #[test]

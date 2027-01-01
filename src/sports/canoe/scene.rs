@@ -15,6 +15,7 @@ use crate::geo::*;
 use crate::island::{Ground, Spot};
 use crate::kit::Kit;
 use crate::motion::Side;
+use crate::play::views::Only;
 use crate::play::{crowd, wake};
 use crate::props;
 use crate::state::PLAYER_COLORS;
@@ -42,9 +43,9 @@ pub struct Duck {
     pub fly: f32,
 }
 
-/// Flecha que señala la próxima puerta de una persona.
+/// Flecha que señala la próxima puerta de una persona, y su lugar en la pila.
 #[derive(Component)]
-pub struct Guide(pub usize);
+pub struct Guide(pub usize, pub usize);
 
 /// Con el +Z hacia `dir`.
 pub fn facing(dir: Vec3) -> Quat {
@@ -199,8 +200,12 @@ pub fn build(kit: &mut Kit, c: &Course, people: &[usize]) -> Vec<Entity> {
     }
     if !c.gates.is_empty() {
         for i in people {
+            // Apiladas, se ven todas; con más de cuatro no cabrían, y cada quien ve solo la suya.
+            let alone = people.len() > 4;
             let mesh = kit.cached_kind("flecha de puerta", *i, || pointer(PLAYER_COLORS[*i]));
-            kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Guide(*i), NotShadowCaster)).id());
+            let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Guide(*i, if alone { 0 } else { *i }), NotShadowCaster)).id();
+            if alone { kit.commands.entity(e).insert(Only(*i)); }
+            kids.push(e);
         }
     }
     kids

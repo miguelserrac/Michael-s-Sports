@@ -15,6 +15,7 @@ use crate::geo::*;
 use crate::island::Ground;
 use crate::kit::Kit;
 use crate::play::crowd;
+use crate::play::views::Only;
 use crate::props;
 use crate::state::PLAYER_COLORS;
 use crate::textures::Tex;
@@ -48,9 +49,9 @@ pub struct Bob {
     pub kick: f32,
 }
 
-/// Flecha que señala por dónde pasa la próxima boya de una persona.
+/// Flecha que señala por dónde pasa la próxima boya de una persona, y su lugar en la pila.
 #[derive(Component)]
-pub struct Guide(pub usize);
+pub struct Guide(pub usize, pub usize);
 
 pub fn sway(time: Res<Time>, ground: Res<Ground>, mut q: Query<(&Buoyed, &mut Transform)>) {
     let t = time.elapsed_secs_wrapped();
@@ -239,8 +240,12 @@ pub fn build(kit: &mut Kit, c: &Course, people: &[usize]) -> Vec<Entity> {
         kids.push(e);
     }
     for i in people {
+        // Apiladas, se ven todas; con más de cuatro no cabrían, y cada quien ve solo la suya.
+        let alone = people.len() > 4;
         let mesh = kit.cached_kind("flecha de boya", *i, || pointer(PLAYER_COLORS[*i]));
-        kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Guide(*i), NotShadowCaster)).id());
+        let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), Transform::from_scale(Vec3::splat(1e-3)), Guide(*i, if alone { 0 } else { *i }), NotShadowCaster)).id();
+        if alone { kit.commands.entity(e).insert(Only(*i)); }
+        kids.push(e);
     }
     kids
 }

@@ -105,7 +105,7 @@ impl Studio {
         for _ in 0..n {
             self.app.world_mut().run_system_once(move |mut q: Query<(&mut Camera, Has<MainCamera>), Without<Off>>, views: Res<crate::play::views::Views>| {
                 // Con la pantalla dividida, la principal solo trabaja si le toca un hueco.
-                let rests = views.on() && views.count() != 3;
+                let rests = views.on() && !crate::play::views::spare(views.count());
                 q.iter_mut().filter(|(c, _)| c.order >= 0).for_each(|(mut c, main)| c.is_active = on && !(main && rests))
             }).unwrap();
             self.app.update();
@@ -475,7 +475,8 @@ static TRIANGLES: std::sync::Mutex<Vec<(AssetId<Mesh>, u32)>> = std::sync::Mutex
 /// sombreados, triángulos y lotes (malla y material distintos: las copias van juntas).
 ///
 /// `VISTAS=sur,rio`, `CALIDAD=0|1|2`, `TAMANO=640x360` y `SIN=nada/sombras/agua,cielo`: una medida
-/// por cada grupo separado por barras, quitando lo que se diga. `VISTAS=play-golf@6` mide una
+/// por cada grupo separado por barras, quitando lo que se diga (`mosaico`, lo que se ahorra por vista
+/// cuando hay más de cuatro). `VISTAS=play-golf@6` mide una
 /// partida en ese segundo de juego, con `PLAYERS` participantes y `PEOPLE` personas, y `vistas-4`, la pantalla dividida (lo de
 /// cada pase es entonces de una sola vista; lo del procesador, de todas).
 fn cost(s: &mut Studio) {
@@ -520,7 +521,7 @@ fn cost(s: &mut Studio) {
             s.frames(5, true);
             let base = cpu(s, 6, true);
             println!("coste {name} sin {group}: {:.0} ms de procesador | {}", base, passes(s));
-            if group == "nada" {
+            if matches!(group, "nada" | "mosaico") {
                 println!("  {}", census(s, place));
             }
             undo(s);
@@ -578,7 +579,7 @@ fn strip(s: &mut Studio, group: &str) -> Box<dyn FnOnce(&mut Studio)> {
     }
     let shade = !has("sombras");
     world.query::<&mut DirectionalLight>().iter_mut(world).for_each(|mut l| l.shadows_enabled = shade);
-    crate::island::quality::PROBE.store(u8::from(has("msaa")) + 2 * u8::from(has("suavizado")) + 4 * u8::from(has("orden")), std::sync::atomic::Ordering::Relaxed);
+    crate::island::quality::PROBE.store(u8::from(has("msaa")) + 2 * u8::from(has("suavizado")) + 4 * u8::from(has("orden")) + 8 * u8::from(has("mosaico")), std::sync::atomic::Ordering::Relaxed);
     if has("tapado") {
         let cams: Vec<Entity> = world.query_filtered::<Entity, (With<Camera3d>, With<Camera>)>().iter(world).collect();
         cams.into_iter().for_each(|c| { world.entity_mut(c).insert(DepthPrepass); });

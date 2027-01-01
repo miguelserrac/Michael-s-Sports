@@ -90,7 +90,7 @@ pub fn name_for_others(kit: &mut Kit, e: Entity, i: usize, session: &Session, he
     let views: Vec<Option<usize>> = match people {
         [] => vec![None],
         [me] => if *me == i { vec![] } else { vec![None] },
-        _ => people.iter().take(4).enumerate().filter(|(_, p)| **p != i).map(|(k, _)| Some(k)).collect(),
+        _ => people.iter().enumerate().filter(|(_, p)| **p != i).map(|(k, _)| Some(k)).collect(),
     };
     if session.len() < 2 { return vec![] }
     views.into_iter().map(|view| name_tag(kit, WorldLabel { view, reach, ..WorldLabel::over(e, height) }, i, session)).collect()

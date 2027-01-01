@@ -20,7 +20,7 @@ use crate::play::hud::{Corner, Map, Piece, over_card, small_map};
 use crate::play::race::clock;
 use crate::play::replay::{Recorded, Replay};
 use crate::play::rush::{self, Rush};
-use crate::play::views::{Cameras, Only, slot};
+use crate::play::views::{Cameras, Only, lettering, slot, spare};
 use crate::play::{Court, Match, Report, crowd, decimal, fx};
 use crate::progress::Progress;
 use crate::state::*;
@@ -253,7 +253,7 @@ fn milestones(kit: &mut Kit, st: &mut Stage, people: &[usize]) {
         if stage > st.told[i] && !st.run.ended(i) {
             st.told[i] = stage;
             sfx_with(&mut kit.commands, if stage == 2 { Sfx::Whistle } else { Sfx::BikeBell }, 0.6, 1.0);
-            fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.7, if stage == 2 { "¡Últimos 200 metros!" } else { "Quedan 500 metros" }, 34.0, GOLD, 1.6);
+            fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.7, if stage == 2 { "¡Últimos 200 metros!" } else { "Quedan 500 metros" }, lettering(&st.split, 34.0), GOLD, 1.6);
         }
     }
 }
@@ -264,13 +264,13 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
     match e {
         Event::Drink(_) if human => {
             sfx_with(&mut kit.commands, Sfx::Good, 0.8, 1.15);
-            fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.5, "¡Aguante!", 32.0, hex(0x35c4ee), 1.0);
+            fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.5, "¡Aguante!", lettering(&st.split, 32.0), hex(0x35c4ee), 1.0);
             fx::drops(kit, at + Vec3::Y * 1.2, Vec3::Y, 0.3);
             court.buzz(i, Haptic::Good);
         }
         Event::Blown if human => {
             sfx_with(&mut kit.commands, Sfx::Aww, 0.7, 1.0);
-            fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.5, "¡Sin fuerzas!", 34.0, CORAL, 1.4);
+            fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.5, "¡Sin fuerzas!", lettering(&st.split, 34.0), CORAL, 1.4);
             court.buzz(i, Haptic::Hit);
         }
         Event::Rub(j) => {
@@ -291,14 +291,14 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             if j < court.n() || st.run.race.place(i) <= 3 {
                 sfx_with(&mut kit.commands, Sfx::Whoosh, 0.35, 1.3);
                 let text = if j < court.n() { format!("¡Adelantas a {}!", court.session.name(j)) } else { format!("¡Vas {}.º!", st.run.race.place(i)) };
-                fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.5, &text, 28.0, TEAL, 1.0);
+                fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.5, &text, lettering(&st.split, 28.0), TEAL, 1.0);
             }
         }
         Event::Finish(place) => {
             if human {
                 sfx(&mut kit.commands, if place <= 3 { Sfx::Fanfare } else { Sfx::Cheer });
                 fx::hooray(kit, at + Vec3::Y * 1.8);
-                fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.5, &format!("¡{place}.º!"), 54.0, GOLD, 1.8);
+                fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.5, &format!("¡{place}.º!"), lettering(&st.split, 54.0), GOLD, 1.8);
                 court.buzz(i, Haptic::Good);
                 w.crowd.cheer(1.0);
             } else {
@@ -312,7 +312,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
 /// Coloca a cada uno con su bici.
 fn draw(st: &mut Stage, court: &Court, cams: &Cameras, w: &mut Around, q: &mut Riders, dt: f32) {
     let split = cams.owners();
-    let watch: Vec<Vec3> = if cams.on() { split.iter().map(|i| pos(&st.run, *i)).chain((split.len() == 3).then_some(cams.main.eye)).collect() } else { vec![cams.main.eye] };
+    let watch: Vec<Vec3> = if cams.on() { split.iter().map(|i| pos(&st.run, *i)).chain(spare(split.len()).then_some(cams.main.eye)).collect() } else { vec![cams.main.eye] };
     let win = star(st);
     for (i, r) in st.racers.iter_mut().enumerate() {
         let (done, side) = st.run.at(i);
@@ -408,14 +408,16 @@ fn cameras(st: &mut Stage, cams: &mut Cameras, people: &[usize], dt: f32) {
         *hop += (f32::from(tail) - *hop) * (1.0 - (-3.0 * dt).exp());
         // Por encima y algo de lado: a quien va muy pegado no lo salva solo la altura.
         let out = (look - eye).with_y(0.0).normalize_or(Vec3::Z).cross(Vec3::Y);
-        let eye = eye + (Vec3::Y * 2.6 + out * 1.3) * *hop;
-        let look = look - Vec3::Y * 1.7 * *hop;
+        // Con más de cuatro vistas la imagen ya va subida, y detrás suele haber más de uno.
+        let (up, down) = if people.len() > 4 { (3.6, 0.3) } else { (2.6, 1.7) };
+        let eye = eye + (Vec3::Y * up + out * 1.3) * *hop;
+        let look = look - Vec3::Y * down * *hop;
         let rig = cams.rig(i);
         rig.speed = CHASE;
         rig.aim(eye, look, fov);
     }
     // La tele: la cabeza de la carrera, con un plano nuevo cada pocos segundos.
-    if people.is_empty() || people.len() == 3 {
+    if spare(people.len()) {
         st.shot.1 -= dt;
         let cut = st.shot.1 <= 0.0;
         if cut {
@@ -474,7 +476,7 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
         let r = &run.riders[i];
         let stamina = Piece::Stamina((r.legs.stamina * 40.0).round() / 40.0);
         if many > 2 {
-            // Con tres o cuatro vistas, lo justo y hacia fuera: el puesto y lo que queda van en la tarjeta.
+            // Con más de dos vistas, lo justo y hacia fuera: el puesto y lo que queda van en la tarjeta.
             court.hud.put("mapa", i, small_map(many, k), map);
             court.hud.put("aguante", i, over_card(many, k, Vec2::new(174.0, 30.0)), stamina);
             continue;
@@ -559,7 +561,10 @@ fn finish(court: &mut Court, st: &Stage, people: &[usize]) {
         .map(|i| Report {
             place: 1 + (0..n).filter(|j| key(*j) < key(i)).count(),
             mark: times[i].map(|t| run.mean(t)),
+            // Con más de seis, las filas de la tabla son estrechas.
             detail: match times[i] {
+                Some(t) if n > 6 => clock(t),
+                None if n > 6 => format!("Faltan {} m", run.race.left(i).round()),
                 Some(t) => format!("{}.º de {} en {}", run.race.place(i), run.riders.len(), clock(t)),
                 None => format!("Le faltaban {} m", run.race.left(i).round()),
             },

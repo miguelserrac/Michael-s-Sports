@@ -22,7 +22,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use super::replay::Replay;
-use super::views::{Views, panes};
+use super::views::{Views, grid, panes, spare};
 use super::{Match, Phase, decimal};
 use crate::booth::Photos;
 use crate::geo::*;
@@ -308,6 +308,7 @@ fn layout(hud: &Hud, t: &Table) -> Vec<(Key, Rect, Piece)> {
     let mut out: Vec<(Key, Rect, Piece)> = vec![];
     let full = Rect::from_corners(Vec2::ZERO, CANVAS);
     let split = t.split > 1;
+    let narrow = grid(t.split).x > 2;
     for i in &hud.items {
         if let Spot::At(r) = i.spot {
             out.push((i.key, r, i.piece.clone()));
@@ -317,18 +318,26 @@ fn layout(hud: &Hud, t: &Table) -> Vec<(Key, Rect, Piece)> {
     if split {
         for i in 0..t.n {
             let Some(r) = (t.views)(i) else { continue };
-            // Hacia fuera: el centro de abajo es de las CPU.
-            let x = if r.min.x < 1.0 { r.min.x + EDGE } else { r.max.x - EDGE - 232.0 };
+            // Hacia fuera: el centro de abajo es de las CPU. Con más de cuatro, siempre a la izquierda.
+            let x = if r.min.x < 1.0 || narrow { r.min.x + EDGE } else { r.max.x - EDGE - 232.0 };
             let card = Piece::Card { player: i, score: if hud.own_cards { default() } else { score(i) }, note: hud.notes[i].clone(), lit: hud.turn == Some(i) };
-            out.push((("tarjeta", i), Rect::new(x, r.max.y - 84.0, x + 232.0, r.max.y - 12.0), card));
+            let y = r.max.y - if narrow { 78.0 } else { 84.0 };
+            out.push((("tarjeta", i), Rect::new(x, y, x + 232.0, y + 72.0), card));
         }
         let rest: Vec<usize> = (0..t.n).filter(|i| (t.views)(*i).is_none()).collect();
         if !hud.own_cards && !rest.is_empty() {
-            // Con tres vistas, en el cuarto que sobra; si no, en el centro.
-            let free = if t.split == 3 { panes(3)[3] } else { full };
+            // Si sobra un hueco, en él; si no, en el centro o, con más de cuatro vistas, en lo que deja
+            // libre la tarjeta de la última.
+            let gap = spare(t.split);
+            let free = match panes(t.split).last() {
+                Some(r) if gap => *r,
+                Some(r) if narrow => Rect { min: vec2(r.min.x + EDGE + 232.0, r.min.y), max: r.max },
+                _ => full,
+            };
             // Sin puntos va el nombre, que necesita sitio para leerse entero.
             let wide = rest.iter().any(|i| hud.own_cards || score(*i).is_empty());
-            let (cols, w) = match (t.split == 3, wide) { (true, true) => (3, 200.0), (true, false) => (4, 122.0), (_, true) => (4, 194.0), _ => (6, 122.0) };
+            let (cols, w) = match (gap, wide) { (true, true) => (3, 200.0), (true, false) => (4, 122.0), (_, true) => (4, 194.0), _ => (6, 122.0) };
+            let (cols, w) = if narrow { (((free.width() / w) as usize).max(1), w.min(free.width() - 8.0)) } else { (cols, w) };
             for (k, i) in rest.iter().enumerate() {
                 let row = &rest[k / cols * cols..(k / cols * cols + cols).min(rest.len())];
                 let x = free.center().x - row.len() as f32 * w / 2.0 + (k % cols) as f32 * w;
@@ -387,18 +396,27 @@ fn layout(hud: &Hud, t: &Table) -> Vec<(Key, Rect, Piece)> {
 }
 
 /// Con `n` vistas, hueco de la número `k` justo encima de su tarjeta: hacia fuera, lejos de quien
-/// corre por el centro.
+/// corre por el centro. Con más de cuatro eso ya es el centro: va arriba, al lado del mapa.
 pub fn over_card(n: usize, k: usize, size: Vec2) -> Rect {
     let r = panes(n)[k];
+    if grid(n).x > 2 {
+        let (x, y) = (r.min.x + 12.0, r.min.y + 10.0);
+        return Rect::new(x, y, x + size.x.min(172.0), y + size.y);
+    }
     let x = if r.min.x < 1.0 { r.min.x + EDGE } else { r.max.x - EDGE - size.x };
     let y = r.max.y - 84.0 - 8.0 - size.y;
     Rect::new(x, y, x + size.x, y + size.y)
 }
 
-/// Mapa pequeño arriba a la derecha de la vista `k`, para cuando hay tres o cuatro.
+/// Mapa pequeño arriba a la derecha de la vista `k`, para cuando hay más de dos.
 pub fn small_map(n: usize, k: usize) -> Rect {
     const SIDE: f32 = 112.0;
     let r = panes(n)[k];
+    if grid(n).x > 2 {
+        // A la izquierda va la barra: el de la esquina, debajo de los botones.
+        let (x, y) = (r.max.x - 10.0, if r.max.x > BUTTONS.min.x && r.min.y < 1.0 { BUTTONS.max.y + 4.0 } else { r.min.y + 10.0 });
+        return Rect::new(x - SIDE, y, x, y + SIDE);
+    }
     let x = if r.max.x > BUTTONS.min.x && r.min.y < 1.0 { BUTTONS.min.x - 6.0 } else { r.max.x - 12.0 };
     Rect::new(x - SIDE, r.min.y + 10.0, x, r.min.y + 10.0 + SIDE)
 }
@@ -1126,12 +1144,12 @@ mod tests {
     fn nothing_overlaps_or_leaves_the_screen() {
         let full = Rect::from_corners(Vec2::ZERO, CANVAS);
         for n in 1..=MAX_PLAYERS {
-            for split in [0, 2, 3, 4].into_iter().filter(|s| *s <= n) {
+            for split in [0, 2, 3, 4, 5, 6, 7, 8].into_iter().filter(|s| *s <= n) {
                 for set in 0..4 {
                     let mut hud = Hud { scores: std::array::from_fn(|i| format!("{}", 100 * i)), ..default() };
                     samples(&mut hud, set, &(0..split.max(1)).collect::<Vec<_>>());
                     // Con media pantalla no caben las piezas grandes de todos: se prueban las suyas.
-                    if split > 0 && set < 3 {
+                    if split > 4 || split > 0 && set < 3 {
                         continue;
                     }
                     let all = boxes(&hud, n, split);
@@ -1148,7 +1166,7 @@ mod tests {
 
     #[test]
     fn split_cards_stay_in_their_pane() {
-        for split in 2..=4 {
+        for split in 2..=MAX_PLAYERS {
             let hud = Hud { scores: std::array::from_fn(|i| i.to_string()), ..default() };
             let all = boxes(&hud, 8, split);
             for i in 0..split {
@@ -1156,6 +1174,31 @@ mod tests {
                 assert_eq!(panes(split)[i].intersect(card.1), card.1);
             }
             assert_eq!(all.iter().filter(|b| matches!(b.2, Piece::Tag { .. })).count(), 8 - split);
+        }
+    }
+
+    /// Lo de las carreras con más de dos vistas: la barra, el mapa, las tarjetas y las CPU.
+    #[test]
+    fn small_views_have_room_for_everything() {
+        for n in 3..=MAX_PLAYERS {
+            for split in 3..=n {
+                let mut hud = Hud { scores: std::array::from_fn(|i| format!("{}.º", i + 1)), ..default() };
+                for k in 0..split {
+                    hud.put("mapa", k, small_map(split, k), Piece::Stamina(0.5));
+                    hud.put("turbo", k, over_card(split, k, vec2(232.0, 48.0)), Piece::Stamina(0.5));
+                }
+                let all = boxes(&hud, n, split);
+                for (i, a) in all.iter().enumerate() {
+                    if !matches!(a.2, Piece::Tag { .. }) {
+                        let pane = panes(split)[a.0.1];
+                        assert_eq!(pane.intersect(a.1), a.1, "{split}: {:?} se sale de su vista", a.0);
+                    }
+                    assert!(a.1.intersect(BUTTONS).is_empty() || split < 5, "{split}: {:?} bajo los botones", a.0);
+                    for b in &all[i + 1..] {
+                        assert!(a.1.intersect(b.1).is_empty(), "{n} jugadores, {split} vistas: {:?} pisa {:?}", a.0, b.0);
+                    }
+                }
+            }
         }
     }
 

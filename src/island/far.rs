@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::Isle;
+use super::quality::crowded;
 use crate::kit::Mats;
 use crate::play::views::Views;
 use crate::surface::Surface;
@@ -27,8 +28,12 @@ const BLOCK: f32 = 10.0;
 const STEPS: [(f32, f32); 4] = [(14.0, 0.05), (38.0, 0.11), (95.0, 0.24), (300.0, 0.75)];
 /// Las de los jugadores y lo que llevan encima, que a ellos se los mira más.
 const PLAYER: [(f32, f32); 3] = [(10.0, 0.03), (24.0, 0.07), (50.0, 0.14)];
-/// Con tres o cuatro vistas cada una es la mitad de alta: todo entra antes.
+/// Con tres o cuatro vistas cada una es la mitad de alta: todo entra antes. Con más, son además
+/// estrechas y el ángulo se abre: todo se ve un tercio más pequeño.
 const SPLIT: f32 = 0.6;
+const MOSAIC: f32 = 0.35;
+/// Y quien juega, entero solo a un par de metros: ocho personas en ocho vistas son sesenta y cuatro.
+const CROWD: f32 = 0.2;
 /// Grosor de la malla que da la sombra de cerca: menos que lo que mide un punto de sombra.
 const GLOOM: f32 = 0.04;
 /// Radios de distancia a los que algo suelto ya no pasa de unos pocos puntos.
@@ -363,16 +368,21 @@ pub(super) struct Lightened {
 /// Lo que se acaba de poner en escena o ha cambiado de malla (un marcador, alguien que se levanta).
 type Fresh<'w, 's> = Query<'w, 's, (Entity, &'static Mesh3d, &'static MeshMaterial3d<Surface>, &'static GlobalTransform, Has<NotShadowCaster>, Option<&'static Lightened>, Option<(&'static SkinnedMesh, &'static Aabb)>), (Changed<Mesh3d>, Or<(Without<VisibilityRange>, With<Lightened>)>)>;
 
-/// Al partir la pantalla en tres o cuatro, o al dejar de estarlo, todo se vuelve a colgar.
-pub(super) fn regroup(views: Res<Views>, mut last: Local<bool>, mut q: Query<&mut Mesh3d, With<Lightened>>) {
-    if *last != small(&views) {
-        *last = !*last;
+/// Al partir la pantalla en tres o más, o al dejar de estarlo, todo se vuelve a colgar.
+pub(super) fn regroup(views: Res<Views>, mut last: Local<Option<f32>>, mut q: Query<&mut Mesh3d, With<Lightened>>) {
+    let near = nearness(&views);
+    if last.replace(near).unwrap_or(1.0) != near {
         q.iter_mut().for_each(|mut m| m.set_changed());
     }
 }
 
-fn small(v: &Views) -> bool {
-    v.on() && v.count() > 2
+/// Cuánto se acercan las versiones de lejos según las vistas que haya.
+fn nearness(v: &Views) -> f32 {
+    match v.count() {
+        n if !v.on() || n < 3 => 1.0,
+        n if crowded(n) => MOSAIC,
+        _ => SPLIT,
+    }
 }
 
 /// Lo mismo con las escenas de cada partida (público, jugadores, jardineras, gradas…) según aparecen.
@@ -407,7 +417,7 @@ pub(super) fn lighten(mut commands: Commands, mats: Res<Mats>, views: Res<Views>
             if !bare { commands.entity(e).remove::<NotShadowCaster>(); }
         }
         let Some(light) = done.0.get(&key).filter(|l| !l.far.is_empty() || l.gloom.is_some() && !bare) else { continue };
-        let near = if small(&views) { SPLIT } else { 1.0 };
+        let near = if key.1 && views.on() && crowded(views.count()) { CROWD } else { nearness(&views) };
         let kids = dress(&mut commands, &mats, &Wearer { e, at: *at, bare, end: FOREVER, near, skin }, light);
         commands.entity(e).insert(Lightened { kids, bare });
     }

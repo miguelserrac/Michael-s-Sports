@@ -302,6 +302,6 @@ impl Run {
 /// Sitio en la salida de cada uno: todos en línea, con sitio de sobra.
 pub fn grid(course: &Course, i: usize, n: usize) -> (Vec3, Vec3) {
     let s = course.track.at(-6.0);
-    let side = (i as f32 - (n as f32 - 1.0) / 2.0) * 4.0;
+    let side = (i as f32 - (n as f32 - 1.0) / 2.0) * if n > 4 { 3.0 } else { 4.0 };
     (s.beside(side).with_y(0.0), s.dir)
 }

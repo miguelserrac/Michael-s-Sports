@@ -54,16 +54,23 @@ impl Quality {
     /// Lado del mapa de sombras. Cada vista de la pantalla dividida tiene los suyos y ocupa menos
     /// puntos: con la mitad de lado se ven igual.
     fn shadow_map(self, views: usize) -> usize {
+        if crowded(views) {
+            return [512, 1024, 1024][self as usize];
+        }
         [1024, 2048, 4096][self as usize] / if views > 1 && self != Quality::Low { 2 } else { 1 }
     }
 
+    /// Tramos de sombra de cada vista: en cada uno se vuelve a dibujar todo lo que la da.
     pub fn cascades(self, views: usize) -> usize {
+        if crowded(views) {
+            return [1, 1, 2][self as usize];
+        }
         [2, 3, 4][self as usize] - usize::from(views > 1)
     }
 
     /// Hasta dónde llegan las sombras.
     pub fn shade(self, views: usize) -> f32 {
-        [0.55, 1.0, 1.5][self as usize] * if views > 1 { 0.7 } else { 1.0 }
+        [0.55, 1.0, 1.5][self as usize] * if crowded(views) { 0.45 } else if views > 1 { 0.7 } else { 1.0 }
     }
 
     /// Hasta dónde se ve antes de que la bruma lo tape.
@@ -100,8 +107,16 @@ impl Quality {
     }
 }
 
-/// Para medir lo que pesa cada cosa: 1 quita el suavizado de bordes, 2, el de las sombras, y 4 deja
-/// el orden de pintado de Bevy.
+/// ¿Son tantas las vistas que hay que dibujar cada una con menos? Con más de cuatro, todo lo que se
+/// repite por vista (sombras, mallas, hierba) se dobla, y cada una mide muy poco.
+pub fn crowded(views: usize) -> bool {
+    #[cfg(test)]
+    if PROBE.load(std::sync::atomic::Ordering::Relaxed) & 8 != 0 { return false }
+    views > 4
+}
+
+/// Para medir lo que pesa cada cosa: 1 quita el suavizado de bordes, 2, el de las sombras, 4 deja
+/// el orden de pintado de Bevy y 8 dibuja cada vista como si fueran cuatro.
 #[cfg(test)]
 pub static PROBE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -114,7 +129,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// También alcanza a las cámaras y plantas que aparezcan después.
-fn apply(picture: Res<Picture>, mut last: Local<Option<Quality>>, mut map: ResMut<DirectionalLightShadowMap>, mut commands: Commands, mut cameras: Query<(Entity, &Camera, &mut Msaa, Option<&ShadowFilteringMethod>), With<Camera3d>>, mut extras: Query<(&Extra, &mut Visibility)>, fresh: Query<(), Added<Extra>>) {
+fn apply(picture: Res<Picture>, mut last: Local<Option<(Quality, bool)>>, mut map: ResMut<DirectionalLightShadowMap>, mut commands: Commands, mut cameras: Query<(Entity, &Camera, &mut Msaa, Option<&ShadowFilteringMethod>), With<Camera3d>>, mut extras: Query<(&Extra, &mut Visibility)>, fresh: Query<(), Added<Extra>>) {
     let q = picture.quality;
     for (e, _, mut m, soft) in cameras.iter_mut().filter(|c| c.1.order >= 0) {
         m.set_if_neq(q.msaa());
@@ -126,12 +141,14 @@ fn apply(picture: Res<Picture>, mut last: Local<Option<Quality>>, mut map: ResMu
     if map.size != side {
         map.size = side;
     }
-    if *last == Some(q) && fresh.is_empty() {
+    let few = crowded(picture.views);
+    if *last == Some((q, few)) && fresh.is_empty() {
         return;
     }
-    *last = Some(q);
+    *last = Some((q, few));
+    let plants = q.plants() * if few { 0.4 } else { 1.0 };
     for (e, mut v) in &mut extras {
-        v.set_if_neq(if e.0 <= q.plants() { Visibility::Inherited } else { Visibility::Hidden });
+        v.set_if_neq(if e.0 <= plants { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
@@ -157,6 +174,7 @@ mod tests {
         for q in Quality::ALL {
             let texels = |n: usize| n * q.cascades(n) * q.shadow_map(n).pow(2);
             assert!(texels(4) <= texels(1) * 2 && q.cascades(4) > 0, "{q:?}: {} y {}", texels(1), texels(4));
+            assert!(texels(8) <= texels(4) && q.cascades(8) > 0, "{q:?}: {} y {}", texels(4), texels(8));
         }
     }
 }

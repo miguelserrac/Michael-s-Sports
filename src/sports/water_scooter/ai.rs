@@ -131,6 +131,16 @@ mod tests {
         }
     }
 
+    /// Con ocho en la salida hay más roces, pero nadie se queda por el camino.
+    #[test]
+    fn eight_race_without_getting_lost() {
+        for option in 0..3 {
+            let (run, seen) = play(option, None, &[0.35, 0.5, 0.62, 0.7, 0.8, 0.86, 0.95, 1.0], 3);
+            assert!(run.race.runners.iter().all(|r| r.end.is_some()), "{option}");
+            assert!(seen.iter().filter(|e| e.1 == Event::Back).count() <= 1, "{option}: se pierden");
+        }
+    }
+
     #[test]
     fn fast_and_slow_frames_play_the_same() {
         let run = |fps: f32| {

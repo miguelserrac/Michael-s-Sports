@@ -1,4 +1,4 @@
-//! Pantalla dividida: hasta cuatro vistas, cada una con su cámara y su dueño.
+//! Pantalla dividida: hasta ocho vistas, cada una con su cámara y su dueño.
 //!
 //! Un deporte pide `Cameras` y no tiene que saber cuántas hay: con una sola, `rig(i)` es la cámara
 //! de siempre; al dividir, cada persona tiene la suya.
@@ -12,8 +12,10 @@
 //! }
 //! ```
 //!
-//! Con tres personas, el cuarto hueco es la cámara de siempre: la de la tele (`cams.main`), que
-//! conviene mover siguiendo la carrera desde fuera. Con más de cuatro, solo se ven las primeras.
+//! Con tres, cinco o siete personas sobra un hueco (`spare`) y es para la cámara de siempre: la de
+//! la tele (`cams.main`), que conviene mover siguiendo la carrera desde fuera.
+//!
+//! El total de puntos del 3D es el mismo con una vista que con ocho: se reparte.
 //!
 //! Cada vista se dibuja en su propia imagen, con los puntos que diga `pulse::Picture`, y una cámara
 //! que solo pinta la interfaz las coloca detrás de ella, ya a la resolución de la ventana. A
@@ -58,7 +60,7 @@ impl Views {
 
     /// ¿Tiene este jugador su propia vista?
     pub fn owns(&self, player: usize) -> bool {
-        self.rigs.iter().take(4).any(|r| r.0 == player)
+        self.rigs.iter().any(|r| r.0 == player)
     }
 
     /// Esquina de la vista `k`, en partes de la ventana.
@@ -90,15 +92,33 @@ impl Outlet {
     }
 }
 
-/// Reparto del lienzo entre `n` vistas. Con tres sale un cuarto hueco: el de la cámara de la tele.
-pub fn panes(n: usize) -> Vec<Rect> {
-    let half = CANVAS / 2.0;
-    let quad = |k: usize| Rect::from_corners(half * vec2((k % 2) as f32, (k / 2) as f32), half * vec2((k % 2) as f32 + 1.0, (k / 2) as f32 + 1.0));
+/// Columnas y filas en que se parte la pantalla para `n` vistas.
+pub fn grid(n: usize) -> UVec2 {
     match n {
-        0 | 1 => vec![Rect::from_corners(Vec2::ZERO, CANVAS)],
-        2 => vec![Rect::new(0.0, 0.0, half.x, CANVAS.y), Rect::new(half.x, 0.0, CANVAS.x, CANVAS.y)],
-        _ => (0..4).map(quad).collect(),
+        0 | 1 => uvec2(1, 1),
+        2 => uvec2(2, 1),
+        3 | 4 => uvec2(2, 2),
+        5 | 6 => uvec2(3, 2),
+        _ => uvec2(4, 2),
     }
+}
+
+/// Reparto del lienzo entre `n` vistas. Con tres, cinco o siete sale un hueco más, el último: el de
+/// la cámara de la tele.
+pub fn panes(n: usize) -> Vec<Rect> {
+    let g = grid(n);
+    let size = CANVAS / g.as_vec2();
+    (0..g.element_product()).map(|k| uvec2(k % g.x, k / g.x).as_vec2()).map(|at| Rect::from_corners(size * at, size * (at + 1.0))).collect()
+}
+
+/// ¿Se ve la cámara de la tele con `n` personas? Cuando no hay ninguna y cuando sobra un hueco.
+pub fn spare(n: usize) -> bool {
+    panes(n).len() > n
+}
+
+/// Letra de un rótulo en la vista de alguien: con más de cuatro, el hueco es estrecho.
+pub fn lettering(people: &[usize], size: f32) -> f32 {
+    if people.len() > 4 { (size * 0.7).max(22.0) } else { size }
 }
 
 /// Las cámaras de una actividad.
@@ -111,7 +131,7 @@ pub struct Cameras<'w> {
 impl Cameras<'_> {
     /// Una vista para cada jugador de la lista. Con uno o ninguno, no se parte nada.
     pub fn split(&mut self, players: &[usize]) {
-        self.views.rigs = players.iter().take(4).map(|i| (*i, CameraRig::default())).collect();
+        self.views.rigs = players.iter().take(MAX_PLAYERS).map(|i| (*i, CameraRig::default())).collect();
     }
 
     /// Vuelve a una sola vista.
@@ -205,6 +225,11 @@ pub fn plugin(app: &mut App) {
 /// tamaño de la imagen de cada vista (ninguno, si se pinta directamente).
 type Layout = (Vec<usize>, UVec2, f32, Vec<UVec2>);
 
+/// Puntos de la imagen de cada hueco, si la pantalla entera se dibuja con `whole`.
+fn pixels(whole: UVec2, rects: &[Rect]) -> Vec<UVec2> {
+    rects.iter().map(|r| (whole.as_vec2() * r.size() / CANVAS).round().as_uvec2().max(UVec2::ONE)).collect()
+}
+
 /// Pone y quita cámaras cuando cambia el reparto o los puntos con que se dibuja.
 fn arrange(
     mut commands: Commands,
@@ -217,7 +242,7 @@ fn arrange(
     old: Query<Entity, Or<(With<ViewCamera>, With<Glass>, With<Frames>, With<Panes>)>>,
     mut shown: Local<Option<Layout>>,
 ) {
-    let owners: Vec<usize> = if views.on() { views.rigs.iter().map(|r| r.0).take(4).collect() } else { vec![] };
+    let owners: Vec<usize> = if views.on() { views.rigs.iter().map(|r| r.0).collect() } else { vec![] };
     let (size, factor) = outlet.size(&window, &images);
     // Minimizada no hay nada que dibujar.
     if size.min_element() == 0 {
@@ -225,7 +250,7 @@ fn arrange(
     }
     let rects = panes(owners.len());
     let whole = picture.inner(size);
-    let sizes: Vec<UVec2> = if owners.is_empty() && whole == size { vec![] } else { rects.iter().map(|r| (whole.as_vec2() * r.size() / CANVAS).round().as_uvec2().max(UVec2::ONE)).collect() };
+    let sizes: Vec<UVec2> = if owners.is_empty() && whole == size { vec![] } else { pixels(whole, &rects) };
     let want = Some((owners.clone(), size, factor, sizes.clone()));
     if *shown == want && !outlet.is_changed() {
         return;
@@ -245,8 +270,8 @@ fn arrange(
     // Con otra escala, cada vista mide lo mismo que su hueco: los rótulos anclados al mundo caen en
     // su sitio sin saber nada de esto.
     let target = |k: usize| RenderTarget::Image(ImageRenderTarget { handle: shots[k].clone(), scale_factor: sizes[k].x as f32 * factor / (size.x as f32 * rects[k].width() / CANVAS.x) });
-    // Con tres, la de siempre ocupa el hueco que sobra; con dos o cuatro, descansa.
-    camera.is_active = owners.is_empty() || owners.len() == 3;
+    // La de siempre ocupa el hueco que sobra, si lo hay.
+    camera.is_active = spare(owners.len());
     commands.entity(main).insert(if camera.is_active { target(owners.len()) } else { outlet.0.clone() });
     for k in 0..owners.len() {
         let mut e = commands.entity(main);
@@ -278,13 +303,15 @@ fn arrange(
         let bar = |p: &mut Ui, x: f32, y: f32, w: f32, h: f32| {
             p.spawn((Node { border_radius: BorderRadius::MAX, ..at(x, y, w, h) }, BackgroundColor(Color::WHITE), BoxShadow::new(alpha(NIGHT, 0.35), px(0.0), px(0.0), px(1.0), px(8.0))));
         };
-        bar(p, CANVAS.x / 2.0 - 3.0, -20.0, 6.0, CANVAS.y + 40.0);
-        if owners.len() > 2 {
-            bar(p, -20.0, CANVAS.y / 2.0 - 3.0, CANVAS.x + 40.0, 6.0);
-        }
+        let g = grid(owners.len());
+        (1..g.x).for_each(|k| bar(p, CANVAS.x * k as f32 / g.x as f32 - 3.0, -20.0, 6.0, CANVAS.y + 40.0));
+        (1..g.y).for_each(|k| bar(p, -20.0, CANVAS.y * k as f32 / g.y as f32 - 3.0, CANVAS.x + 40.0, 6.0));
     });
     commands.entity(frames).insert(Frames);
 }
+
+/// Lo que sube la imagen con más de cuatro vistas, en mitades del alto.
+const LIFT: f32 = 0.25;
 
 /// Mueve la cámara de cada vista y la ajusta a la forma de su hueco.
 pub(super) fn film(
@@ -309,6 +336,10 @@ pub(super) fn film(
         *t = at;
         let r = split[v.0].size() / CANVAS * size;
         lens(&mut lensed, fov, r.x / r.y.max(1.0));
+        // La tarjeta tapa casi todo lo ancho por abajo: quien juega sube otro tanto.
+        if grid(split.len()).x > 2 && let Projection::Perspective(p) = &*lensed {
+            t.rotate_local_x(-(LIFT * (p.fov / 2.0).tan()).atan());
+        }
     }
     // La luz del día es la misma en todas.
     if let Ok((tone, fog)) = looks.single() {
@@ -327,12 +358,26 @@ mod tests {
 
     #[test]
     fn panes_cover_the_screen_without_overlap() {
-        for n in 1..=4 {
+        for n in 1..=MAX_PLAYERS {
             let p = panes(n);
             let area: f32 = p.iter().map(|r| r.width() * r.height()).sum();
             assert!((area - CANVAS.x * CANVAS.y).abs() < 1.0 && p.len() >= n);
             for (i, a) in p.iter().enumerate() {
                 assert!(p[i + 1..].iter().all(|b| a.intersect(*b).is_empty()));
+            }
+            assert_eq!(p.len(), if spare(n) { n + 1 } else { n });
+        }
+        assert!(spare(0), "sin personas, la tele es la única cámara");
+    }
+
+    /// Con más vistas no se dibujan más puntos: cada una mide menos.
+    #[test]
+    fn eight_views_draw_as_many_dots_as_one() {
+        for q in [crate::island::quality::Quality::Low, crate::island::quality::Quality::Medium] {
+            let whole = Picture { quality: q, scale: 0.75, views: 1 }.inner(uvec2(1920, 1080));
+            for n in 1..=MAX_PLAYERS {
+                let dots: u32 = pixels(whole, &panes(n)).iter().map(|s| s.element_product()).sum();
+                assert!(dots as f32 <= whole.element_product() as f32 * 1.01, "{n}: {dots} de {whole}");
             }
         }
     }
