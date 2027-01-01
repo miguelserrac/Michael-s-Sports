@@ -290,7 +290,7 @@ impl Hud {
 // ---------------------------------------------------------------- Colocación
 
 /// Botones de sonido y pausa.
-const BUTTONS: Rect = Rect { min: Vec2::new(1156.0, 0.0), max: Vec2::new(1280.0, 78.0) };
+pub const BUTTONS: Rect = Rect { min: Vec2::new(1156.0, 0.0), max: Vec2::new(1280.0, 78.0) };
 const GAP: f32 = 10.0;
 const EDGE: f32 = 16.0;
 
