@@ -127,9 +127,10 @@ fn seat(p: &mut Ui, x: f32, y: f32, w: f32, i: usize, d: &mut Data) {
     let lost = s.phone.as_ref().is_some_and(|q| q.conn.is_none());
     let (state, icon, ink) = match () {
         _ if s.online() && lost => ("Se ha cortado…".to_string(), Icon::Wifi, CORAL),
-        _ if s.online() && s.ready => ("¡Listo!".into(), Icon::Check, MINT),
+        _ if s.online() && s.ready => (if d.touch.0[i] { "¡Listo! Sin sensores" } else { "¡Listo!" }.into(), Icon::Check, MINT),
         _ if s.online() && d.trackers.live(i) => ("Con sensores".into(), Icon::Waves, TEAL),
-        _ if s.online() => ("Táctil, sin sensores".into(), Icon::Hand, SKY),
+        _ if d.touch.0[i] => ("Táctil, sin sensores".into(), Icon::Hand, SKY),
+        _ if s.online() => ("Conectado".into(), Icon::Phone, TEAL),
         _ if human => (format!("En el PC, tecla {}", KEYS[i].1), Icon::Person, AMBER),
         _ => ("Libre: escanea el QR".into(), Icon::Phone, GREY),
     };
@@ -457,9 +458,10 @@ fn studio(p: &mut Ui, d: &mut Data) {
 }
 
 /// Quién juega, de un vistazo: tantos móviles y tantas CPU.
-fn summary(p: &mut Ui, d: &Data, x: f32, y: f32, w: f32) {
+fn summary(p: &mut Ui, d: &mut Data, x: f32, y: f32, w: f32) {
     let total = d.lobby.players;
     let people = d.lobby.people(&d.seats);
+    let hand = d.photos.icon(Icon::Hand);
     p.spawn((
         Node { border: UiRect::all(px(RIM)), border_radius: BorderRadius::MAX, column_gap: px(9.0), ..centered(at(x, y, w, 54.0)) },
         BackgroundColor(alpha(Color::WHITE, 0.92)),
@@ -468,7 +470,17 @@ fn summary(p: &mut Ui, d: &Data, x: f32, y: f32, w: f32) {
     ))
     .with_children(|p| {
         for i in 0..total {
-            if d.seats.human(i) && i < people { phone(p, 17.0, i, true) } else { robot(p, 25.0, hex(0x8f93a8)) }
+            if !d.seats.human(i) || i >= people {
+                robot(p, 25.0, hex(0x8f93a8));
+            } else if d.touch.0[i] {
+                // Con la mano encima: juega con el dedo.
+                p.spawn(Node { width: px(29.0), height: px(44.0), flex_shrink: 0.0, ..default() }).with_children(|p| {
+                    p.spawn(at(2.0, 4.0, 17.0, 32.0)).with_children(|p| phone(p, 17.0, i, true));
+                    touch_badge(p, 5.0, 20.0, 24.0, hand.clone());
+                });
+            } else {
+                phone(p, 17.0, i, true);
+            }
         }
         label(p, d.seats.summary(total), if people > 4 { 20.0 } else { 22.0 }, INK);
     });
@@ -478,6 +490,7 @@ fn summary(p: &mut Ui, d: &Data, x: f32, y: f32, w: f32) {
 fn placards(p: &mut Ui, d: &mut Data) {
     let total = d.seats.span();
     let w = if total > 5 { 138.0 } else { 190.0 };
+    let hand = d.photos.icon(Icon::Hand);
     for (i, spot) in pedestal_spots(total).into_iter().enumerate() {
         let seat = &d.seats.0[i];
         let human = d.seats.human(i);
@@ -515,6 +528,9 @@ fn placards(p: &mut Ui, d: &mut Data) {
                 if human { phone(p, 12.0, i, seat.online()) } else { robot(p, 19.0, color) }
                 label(p, info, 20.0, INK);
             });
+            if d.touch.0[i] {
+                touch_badge(p, w - 40.0, 39.0, 30.0, hand.clone());
+            }
             if ready {
                 check(p, w - 22.0, -16.0, 36.0);
             }
