@@ -157,8 +157,8 @@ impl Cameras<'_> {
 #[derive(Component)]
 pub struct Only(pub usize);
 
-/// Capa de la vista `k`. La 0 es la de todo lo demás.
-fn layer(k: usize) -> usize {
+/// Capa de la vista `k`. La 0 es la de todo lo demás. A pantalla entera se ve la de la primera.
+pub(super) fn layer(k: usize) -> usize {
     8 + k
 }
 
@@ -287,7 +287,7 @@ fn arrange(
 }
 
 /// Mueve la cámara de cada vista y la ajusta a la forma de su hueco.
-fn film(
+pub(super) fn film(
     time: Res<Time>,
     mut views: ResMut<Views>,
     outlet: Res<Outlet>,

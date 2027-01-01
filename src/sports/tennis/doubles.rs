@@ -88,9 +88,9 @@ pub fn behind(end: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     // Con la bola encima, se abre un poco.
     let lift = (focus.y - 3.0).clamp(0.0, 3.0);
     if narrow {
-        (Vec3::new(x * 0.55, 7.2 + lift * 0.3, end * 21.6), Vec3::new(x * 0.62, lift * 0.25, end * 4.4), 0.72)
+        (Vec3::new(x * 0.55, 6.9 + lift * 0.3, end * 20.9), Vec3::new(x * 0.62, lift * 0.3, end * 4.8), 0.68)
     } else {
-        (Vec3::new(x * 0.24, 6.3 + lift * 0.35, end * 22.4), Vec3::new(x * 0.34, 0.35 + lift * 0.3, end * 2.6), 0.62)
+        (Vec3::new(x * 0.12, 6.2 + lift * 0.35, end * 21.6), Vec3::new(x * 0.17, lift * 0.55, end * 3.6), 0.60)
     }
 }
 
@@ -125,7 +125,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
     scene::people(&mut kit, &mut kids);
-    scene::ball(&mut kit, &mut kids);
+    scene::pieces(&mut kit, &mut kids);
     scene::lights(&mut kit, lobby.daytime, &mut kids);
     let pair = |t: usize| { let mut p = (0..4).filter(|i| teams[*i] == t); [0; 2].map(|_: i32| PLAYER_COLORS[p.next().unwrap_or(0)]) };
     scene::boards(&mut kit, [pair(0), pair(1)], &mut kids);
@@ -211,7 +211,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut duel: ResMut<Duel>, mut cams: Ca
     }
     pads(duel, &mut court);
     actors(duel, &mut stuff, dt);
-    props(duel, &mut stuff, &cams, court.level() != Difficulty::Hard, court.t());
+    props(duel, &mut stuff, court.level() != Difficulty::Hard, court.t());
     scoreboard(duel, &mut court);
     film(duel, &mut cams, dt);
     if let Some((_, seconds, shot)) = duel.replay.filter(|r| duel.r.clock > r.0) {
@@ -515,11 +515,10 @@ pub fn hoop(p: Prop, spot: Vec3, end: f32, left: f32, early: f32, t: f32) -> Tra
     Transform::from_translation(spot.lerp(eye, NEARER)).with_scale(Vec3::splat((1.0 - NEARER) * size))
 }
 
-fn props(duel: &Duel, stuff: &mut Stuff, cams: &Cameras, guide: bool, t: f32) {
+fn props(duel: &Duel, stuff: &mut Stuff, guide: bool, t: f32) {
     let r = &duel.r;
     let hidden = duel.picked || matches!(r.stage, Stage::Ready(_) | Stage::Change) || matches!(r.stage, Stage::Toss(t) if r.clock - t < RELEASE) || r.unplayed() && r.stage == Stage::Walk;
     let at = r.ball.at;
-    let one = !cams.on();
     // A quién le toca golpear, si es una persona: el aro se cierra sobre su punto de impacto.
     let cue = (0..4).filter(|i| r.bodies[*i].human && guide).find_map(|i| r.countdown(i).map(|(left, early)| (i, left, early)));
     let spot = cue.map(|(i, ..)| match (r.stage, r.due) {
@@ -529,15 +528,8 @@ fn props(duel: &Duel, stuff: &mut Stuff, cams: &Cameras, guide: bool, t: f32) {
     for (p, mut tr) in &mut stuff.props {
         match *p {
             Prop::Ball => {
-                // Lejos se dibuja algo mayor: desde el sofá hay que verla venir.
-                let far = if one { ((duel.view * 12.0 - at.z) * duel.view / 24.0).clamp(0.0, 1.0) } else { 0.5 };
-                tr.translation = if hidden { Vec3::NEG_Y * 50.0 } else { at + Vec3::Y * RADIUS * far * 0.7 };
-                tr.scale = Vec3::splat(1.0 + 0.7 * far);
+                tr.translation = if hidden { Vec3::NEG_Y * 50.0 } else { at };
                 tr.rotate(Quat::from_scaled_axis(r.ball.spin * 0.004));
-            }
-            Prop::Shadow => {
-                tr.translation = Vec3::new(at.x, if hidden { -50.0 } else { 0.016 }, at.z);
-                tr.scale = Vec3::splat(0.13 + 0.035 * at.y.clamp(0.0, 8.0));
             }
             Prop::Mark(k) => {
                 let (p, when) = duel.marks[k];
@@ -700,8 +692,23 @@ pub const STATS: [&str; 4] = ["hits", "aces", "love_games", "clean_sheet"];
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::play::ball;
     use crate::motion::Source;
     use crate::catalog::{ActivityId, Test};
+
+    /// La bola se ve desde el sofá cuando importa, a pantalla entera y en media.
+    #[test]
+    fn the_ball_can_be_seen() {
+        for end in [1.0, -1.0] {
+            for (pane, narrow) in [(Vec2::ONE, false), (Vec2::new(0.5, 1.0), true)] {
+                let moments = [("golpeo", Vec3::new(0.8, 1.0, 11.2)), ("bote propio", Vec3::new(-2.5, RADIUS, 8.5)), ("sobre la red", Vec3::new(0.0, 1.3, 0.0)), ("golpe del rival", Vec3::new(1.5, 1.0, -11.8)), ("bote lejano", Vec3::new(-3.0, RADIUS, -9.5)), ("globo", Vec3::new(0.0, 6.5, -4.0))];
+                for (name, p) in moments {
+                    let at = Vec3::new(p.x * end, p.y, p.z * end);
+                    ball::check(behind(end, at, narrow), pane, RADIUS, &[(name, at)]);
+                }
+            }
+        }
+    }
 
     /// Cada insignia mira un dato que el partido apunta de verdad.
     #[test]

@@ -79,7 +79,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
             kit.commands.entity(t).insert(Transform::from_xyz(x, 0.0, 0.0));
             kids.push(t);
         }
-        scene::ball(&mut kit, i, &mut kids);
+        scene::pieces(&mut kit, i, x, &mut kids);
         scene::prizes(&mut kit, i, &mut kids);
         scene::machine(&mut kit, x, i, &mut kids);
         let skill = if game.champion == Some(i) { CHAMPION } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) };
@@ -103,7 +103,7 @@ fn frame(n: usize, sides: &[Side], who: usize) -> (Vec3, Vec3, f32) {
         return behind(1.0, 0.0, sides[0].focus, false);
     }
     let x = sides[who].x;
-    (Vec3::new(x * 0.35, 4.6, 6.1), Vec3::new(x * 0.22, 0.75, -0.1), 0.68)
+    (Vec3::new(x * 0.35, 4.2, 5.5), Vec3::new(x * 0.22, 0.75, -0.1), 0.68)
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]

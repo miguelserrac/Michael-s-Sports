@@ -144,7 +144,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
 
 /// Detrás del plato, o detrás de quien lanza.
 fn seat(throwing: bool) -> (Vec3, Vec3, f32) {
-    if throwing { (Vec3::new(1.55, 2.75, -17.6), Vec3::new(-0.05, 1.05, 0.0), 0.33) } else { (Vec3::new(-0.42, 2.75, 6.1), Vec3::new(0.05, 0.75, -6.0), 0.60) }
+    if throwing { (Vec3::new(1.55, 2.75, -17.6), Vec3::new(-0.05, 1.05, 0.0), 0.33) } else { super::game::at_bat(false) }
 }
 
 /// Franja del campo de media anchura `half`, apuntando al centro.
@@ -513,14 +513,9 @@ fn dress(p: &mut Batting, kit: &mut Kit, bits: &mut Bits, props: &mut Query<(&Pr
     for (prop, mut tr) in props {
         match prop {
             Prop::Ball => {
-                let far = if p.path.is_some() { (p.ball.xz().length() / 45.0).clamp(0.0, 1.0) } else { 0.12 };
                 tr.translation = p.ball;
-                tr.scale = Vec3::splat((2.5 + 4.2 * far) * if golden { 1.45 } else { 1.0 });
+                tr.scale = Vec3::splat(if p.path.is_some() { super::game::swell(p.ball) } else { 1.0 } * if golden { 1.45 } else { 1.0 });
                 tr.rotate_x(-0.35);
-            }
-            Prop::Shadow => {
-                tr.translation = Vec3::new(p.ball.x, if p.ball.y < -5.0 { -50.0 } else { 0.045 }, p.ball.z);
-                tr.scale = Vec3::splat(0.10 + 0.030 * p.ball.y.clamp(0.0, 14.0));
             }
             Prop::Zone => tr.scale = Vec3::splat(if !p.throwing() && matches!(p.step, Step::Ready | Step::Windup(_) | Step::Flight) { 1.0 } else { 1e-3 }),
             Prop::Print => tr.scale = Vec3::splat(1e-3),
@@ -574,9 +569,9 @@ fn film(p: &mut Batting, rig: &mut CameraRig, dt: f32) {
         rig.speed = 2.0;
         rig.aim(at + side, at + Vec3::Y * 1.1, 0.66);
     } else if flying {
-        let far = p.focus.xz().length();
         rig.speed = 4.5;
-        rig.aim(Vec3::new(p.focus.x * 0.32, 8.2 + p.focus.y * 0.12, 9.0 - far * 0.42), Vec3::new(p.focus.x, p.focus.y * 0.7 + 0.4, p.focus.z.min(-3.0)), 0.60);
+        let (eye, look, fov) = super::game::chase(p.focus);
+        rig.aim(eye, look, fov);
     } else {
         let (eye, to, fov) = seat(p.throwing());
         if p.step == Step::Ready && p.t < 2.0 * dt && p.c.ball > 0 && !p.throwing() { rig.cut_to(eye, to, fov) }

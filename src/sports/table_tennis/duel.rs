@@ -91,9 +91,9 @@ impl Stuff<'_, '_> {
 pub fn behind(end: f32, x: f32, focus: Vec3, narrow: bool) -> (Vec3, Vec3, f32) {
     let near = (focus.x - x).clamp(-1.6, 1.6);
     if narrow {
-        (Vec3::new(x + near * 0.45, 5.30, end * 4.95), Vec3::new(x + near * 0.30, 0.72, end * 0.22), 0.64)
+        (Vec3::new(x + near * 0.45, 5.05, end * 4.10), Vec3::new(x + near * 0.30, 0.74, end * 0.16), 0.64)
     } else {
-        (Vec3::new(x + near * 0.50, 5.05, end * 4.65), Vec3::new(x + near * 0.32, 0.80, -end * 0.02), 0.69)
+        (Vec3::new(x + near * 0.50, 4.85, end * 3.85), Vec3::new(x + near * 0.32, 0.78, -end * 0.02), 0.69)
     }
 }
 
@@ -133,7 +133,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
     scene::people(&mut kit, &session, &mut kids);
-    scene::ball(&mut kit, 0, &mut kids);
+    scene::pieces(&mut kit, 0, 0.0, &mut kids);
     scene::board(&mut kit, &session, &mut kids);
     scene::lights(&mut kit, lobby.daytime, &[0.0], &mut kids);
     let owners = if human == [true; 2] { vec![0, 1] } else { vec![] };
@@ -514,4 +514,22 @@ fn finish(duel: &Duel, court: &mut Court) {
         format!("{}-{} · {extra}", p[i], p[1 - i])
     };
     court.finish(rank(&marks, false, detail));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::ball;
+    use crate::sports::table_tennis::physics::{RADIUS, TABLE};
+
+    /// La bola se ve desde el sofá cuando importa, a pantalla entera y en media.
+    #[test]
+    fn the_ball_can_be_seen() {
+        for (pane, narrow) in [(Vec2::ONE, false), (Vec2::new(0.5, 1.0), true)] {
+            let moments = [("golpeo", Vec3::new(0.3, 1.0, 1.65)), ("bote propio", Vec3::new(-0.4, TABLE + RADIUS, 0.9)), ("sobre la red", Vec3::new(0.0, 1.0, 0.0)), ("bote lejano", Vec3::new(0.5, TABLE + RADIUS, -1.1)), ("golpe del rival", Vec3::new(-0.3, 1.0, -1.7))];
+            for (name, at) in moments {
+                ball::check(behind(1.0, 0.0, at, narrow), pane, 1.15 * RADIUS, &[(name, at)]);
+            }
+        }
+    }
 }
