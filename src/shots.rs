@@ -252,6 +252,7 @@ fn shots() {
         views(&mut s);
         pieces(&mut s);
         finales(&mut s);
+        afternoon(&mut s);
         signs(&mut s);
         hails(&mut s);
         lessons(&mut s);
@@ -747,6 +748,38 @@ fn waving(s: &mut Studio) {
     s.run(0.3);
 }
 
+/// `tour-next`, la clasificación a media tarde, y `tour-hail` y `tour-gala`, la ceremonia.
+fn afternoon(s: &mut Studio) {
+    use crate::play::Report;
+    use crate::tour::Tour;
+    if !["tour-next", "tour-hail", "tour-gala"].iter().any(|n| s.wants(n)) {
+        return;
+    }
+    let n = var_number("PLAYERS").unwrap_or(5).clamp(2, MAX_PLAYERS);
+    (1..=3).for_each(|k| { s.app.world_mut().resource_mut::<Seats>().join(k, &format!("t{k}")); });
+    s.act(UiAction::Goto(Screen::Tour));
+    s.run(0.3);
+    s.act(UiAction::TourPlayers(n));
+    for k in 0..3 {
+        s.act(UiAction::TourGo);
+        let reports = (0..n).map(|i| Report { place: 1 + (i + k * 2) % n, mark: Some(10.0), detail: format!("{} puntos", 60 - 7 * ((i + k * 2) % n)), ..default() }).collect();
+        s.app.world_mut().resource_mut::<Match>().finish(reports);
+        s.run(5.0);
+        if k == 1 && s.wants("tour-next") {
+            s.app.world_mut().resource_mut::<crate::ui::UiPrefs>().page = 1;
+            s.run(3.0);
+            s.snap("tour-next");
+        }
+    }
+    s.act(UiAction::TourGo);
+    s.run(1.4);
+    s.snap("tour-hail");
+    s.run(4.5);
+    s.snap("tour-gala");
+    assert!(s.app.world().resource::<Tour>().on);
+    s.act(UiAction::ExitToMenu);
+}
+
 /// `menu-<pantalla>` y `win-<ventana>`.
 fn menus(s: &mut Studio) {
     let join = |s: &mut Studio, n: u64| {
@@ -754,7 +787,7 @@ fn menus(s: &mut Studio) {
         (1..=n).for_each(|k| { seats.join(k, &format!("t{k}")); });
     };
     let screens = [
-        ("title", Screen::Title), ("room", Screen::Room), ("avatars", Screen::Avatars), ("sports", Screen::Sports), ("activities", Screen::Activities), ("setup", Screen::Setup),
+        ("title", Screen::Title), ("room", Screen::Room), ("avatars", Screen::Avatars), ("sports", Screen::Sports), ("activities", Screen::Activities), ("setup", Screen::Setup), ("tour", Screen::Tour),
         ("training", Screen::Training), ("fitness", Screen::Fitness), ("profile", Screen::Profile), ("records", Screen::Records), ("options", Screen::Options), ("padtest", Screen::PadTest), ("studio", Screen::Studio),
     ];
     join(s, var_number("PHONES").unwrap_or(3) as u64);
