@@ -9,7 +9,7 @@ use super::rules::{self, BALLS, CARTS, Card, EACH, EXTRA_CART, EXTRA_SECONDS, Ma
 use super::scene::{self, Digit, Net};
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::anim::{joy, woe};
-use crate::avatar::{Action, Anim, AvatarAnim, Limb, Target};
+use crate::avatar::{Action, Anim, AvatarAnim, AvatarParts, Limb, Target};
 use crate::gear::{self, LEFT, Look, Piece, RIGHT};
 use crate::geo::*;
 use crate::kit::Kit;
@@ -18,6 +18,7 @@ use crate::network::{Haptic, Pad};
 use crate::play::crowd::{Gaze, Mood};
 use crate::play::hud::{Corner, Gauge, Piece as Plate};
 use crate::play::intro::Skip;
+use crate::play::replay::{APART, Recorded, Replay};
 use crate::play::{Actor, Court, Report, fx, gauss};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
@@ -171,6 +172,9 @@ pub struct Contest {
     /// Cuánto ha salido el segundo carro, de 0 a 1.
     second: f32,
     joys: Vec<Option<Anim>>,
+    /// Ya se ha repetido la última canasta de este turno.
+    repeated: bool,
+    last_replay: f32,
 }
 
 impl Contest {
@@ -295,6 +299,8 @@ pub struct Stuff<'w, 's> {
     digits: Query<'w, 's, (&'static Digit, &'static mut Mesh3d)>,
     who: Query<'w, 's, (Entity, &'static Actor)>,
     names: Query<'w, 's, (Entity, &'static WorldLabel)>,
+    parts: Query<'w, 's, (Entity, &'static Actor, &'static AvatarParts)>,
+    replay: ResMut<'w, Replay>,
 }
 
 pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, mut rig: ResMut<CameraRig>) {
@@ -310,7 +316,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, mut rig: Re
     let balls: Vec<Entity> = (0..BALLS).map(|k| {
         let look = if rules::is_money(k) { Look::of(scene::GOLD, crate::progress::skill::PRO) } else { Look::plain(scene::CORAL) };
         let e = gear::spawn(&mut kit, Piece::Basketball, look, Transform::from_translation(shelf(k)));
-        kit.commands.entity(e).insert(Loose(k));
+        kit.commands.entity(e).insert((Loose(k), Recorded));
         e
     }).collect();
     kids.extend(&balls);
@@ -356,6 +362,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, mut rig: Re
         shown: 0,
         second: 1.0,
         joys: vec![None; n],
+        repeated: false,
+        last_replay: -APART,
     });
 }
 
@@ -381,7 +389,9 @@ pub fn play(mut kit: Kit, mut court: Court, mut c: ResMut<Contest>, mut s: Stuff
         Step::Enter => enter(&mut kit, &mut court, c, &mut s),
         Step::Play => shoot_out(&mut kit, &mut court, c, &mut s, &moves, dt),
         Step::Buzzer => {
-            if !c.flying() || c.t > 3.0 {
+            if again(&court, c, &mut s) {
+                // La última, sobre la bocina: se ve otra vez y se sigue.
+            } else if !c.flying() || c.t > 3.0 {
                 summary(&mut kit, &mut court, c, &mut s);
             }
         }
@@ -455,6 +465,11 @@ fn next_shooter(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff
     (c.clock, c.started, c.next, c.walk, c.hand, c.pending, c.want) = (if c.extra.is_some() { EXTRA_SECONDS } else { SECONDS }, false, from * EACH, 1.0, Hand::Free(1.0), None, false);
     (c.idle, c.auto, c.wait, c.last, c.slip) = (0.0, false, 0.4, None, 0.0);
     c.joys.fill(None);
+    c.repeated = false;
+    for (e, _, parts) in s.parts.iter().filter(|p| p.1.0 == i) {
+        kit.commands.entity(e).insert(Recorded);
+        parts.joints.iter().for_each(|j| { kit.commands.entity(*j).insert(Recorded); });
+    }
     // Sale desde detrás del primer carro, sin cruzar media pista.
     for (a, mut t, mut anim) in &mut s.actors {
         anim.relax();
@@ -794,6 +809,27 @@ fn count(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, i: us
 }
 
 /// Acaba el turno: si ha habido buena racha, se vuelve a ver toda seguida.
+/// Si el último balón ha entrado, su repetición, de la mano a la red. Con racha larga no hace falta:
+/// ya sale en su resumen. Dice si hay que esperar todavía.
+fn again(court: &Court, c: &mut Contest, s: &mut Stuff) -> bool {
+    let Some(i) = court.game.turn else { return false };
+    let Some(k) = c.sheet(i).shots.len().checked_sub(1).filter(|k| c.sheet(i).shots[*k]) else { return false };
+    // En el desempate solo está el último carro.
+    let Place::Done(since) = c.shells[c.first() * EACH + k].place else { return false };
+    if c.repeated || court.t() < c.last_replay + APART || c.hurry || c.auto || !court.people().contains(&i) || c.extra.is_none() && c.cards[i].streak().1 >= 4 || c.flying() {
+        return false;
+    }
+    if since > 0.45 {
+        (c.repeated, c.last_replay) = (true, court.t());
+        let from = c.tape[k].0;
+        let f = (from - HOOP).with_y(0.0).normalize();
+        // Por encima del hombro de quien tira, con el aro al fondo.
+        let shot = ((from + f * 4.0 + f.cross(Vec3::Y) * 0.9).with_y(1.9), from.lerp(HOOP, 0.65).with_y(2.5), 0.64);
+        s.replay.start(since + super::physics::flight(from, c.tape[k].1) + 0.45, 0.8, shot, &mut s.rig);
+    }
+    true
+}
+
 fn summary(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff) {
     let Some(i) = court.game.turn else { return };
     let (first, best) = c.cards[i].streak();

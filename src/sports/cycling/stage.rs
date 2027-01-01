@@ -241,8 +241,9 @@ fn replay(st: &mut Stage, cams: &mut Cameras, w: &mut Around, people: &[usize]) 
     }
     st.replayed = true;
     let long = st.run.course.track.length;
-    let eye = st.run.course.track.at(long + 5.0).beside(-3.0) + Vec3::Y * 0.75;
-    w.replay.start(LINGER + 1.5, 0.55, (eye, st.run.course.track.at(long - 3.0).pos + Vec3::Y * 1.0, 0.85), &mut cams.main);
+    let eye = st.run.course.track.at(long + 9.0).beside(-3.4) + Vec3::Y * 0.75;
+    // Hasta poco después de la raya: más allá, la cámara se los come.
+    w.replay.clip(LINGER + 0.9, 1.4, 0.6, (eye, st.run.course.track.at(long - 3.0).pos + Vec3::Y * 1.0, 0.85), &mut cams.main);
 }
 
 /// Avisos de lo que queda.

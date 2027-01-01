@@ -12,6 +12,7 @@ pub mod call;
 pub mod cheers;
 pub mod court;
 pub mod crowd;
+pub mod cue;
 pub mod fx;
 pub mod hail;
 pub mod hud;
@@ -313,6 +314,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, listen.after(crate::network::SendViews));
     fx::plugin(app);
     ball::plugin(app);
+    cue::plugin(app);
     movers::plugin(app);
     hud::plugin(app);
     cheers::plugin(app);

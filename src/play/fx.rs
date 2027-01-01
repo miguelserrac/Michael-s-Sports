@@ -17,7 +17,7 @@
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::Actor;
+use super::{Actor, cue};
 use super::movers::Flicker;
 use crate::audio::{Sfx, sfx};
 use crate::avatar::Anim;
@@ -122,8 +122,14 @@ pub fn hooray(kit: &mut Kit, at: Vec3) {
 
 /// Rótulo que salta en un punto y se va solo.
 pub fn pop_text(kit: &mut Kit, at: Vec3, text: &str, size: f32, color: Color, seconds: f32) {
-    let t = tag(&mut kit.commands, WorldLabel::point(at), text, size, color, Color::WHITE);
-    kit.commands.entity(t).insert((Ttl(seconds), SceneRoot, DespawnOnExit(Screen::Match)));
+    pop(kit, WorldLabel::point(at), text, size, color, seconds);
+}
+
+/// Todas las pistas que saltan en el juego pasan por aquí: nunca más pequeñas que `cue::LEAST`, con
+/// su contorno, enteras dentro de su vista y por delante de los personajes y del marcador.
+fn pop(kit: &mut Kit, label: WorldLabel, text: &str, size: f32, color: Color, seconds: f32) {
+    let t = tag(&mut kit.commands, WorldLabel { hold: true, ..label }, text, size.max(cue::LEAST), color, cue::edge(color));
+    kit.commands.entity(t).insert((Ttl(seconds), GlobalZIndex(cue::FRONT), SceneRoot, DespawnOnExit(Screen::Match)));
 }
 
 /// Lo mismo pegado a algo que se mueve deprisa: le acompaña en vez de quedarse atrás. `e` tiene que
@@ -136,8 +142,7 @@ pub fn pop_on(kit: &mut Kit, e: Entity, view: Option<usize>, height: f32, text: 
 /// Con el sitio exacto, para cuando se mira desde arriba.
 #[allow(clippy::too_many_arguments)]
 pub fn pop_beside(kit: &mut Kit, e: Entity, view: Option<usize>, at: Vec3, text: &str, size: f32, color: Color, seconds: f32) {
-    let t = tag(&mut kit.commands, WorldLabel { at, view, ..WorldLabel::over(e, 0.0) }, text, size, color, Color::WHITE);
-    kit.commands.entity(t).insert((Ttl(seconds), SceneRoot, DespawnOnExit(Screen::Match)));
+    pop(kit, WorldLabel { at, view, ..WorldLabel::over(e, 0.0) }, text, size, color, seconds);
 }
 
 /// Texto enorme en el centro que rebota y desaparece.

@@ -964,6 +964,7 @@ fn finales(s: &mut Studio) {
 /// Cada actividad que ya se puede jugar: `play-<slug>-tutorial`, `play-<slug>-<segundo>` y
 /// `play-<slug>-final`, y lo mismo con `drill-<slug>` para los retos. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan, `PEOPLE` entre cuántas
 /// vistas se parte la pantalla y `OPTION`,
+/// `REPLAYS=2` juega hasta el final y saca las primeras repeticiones (`play-<slug>-repeticion-1-0.3`),
 /// `LESSON=5,9` añade instantes del tutorial y `TIME` (0 día, 1 atardecer, 2 noche) lo demás. Los juega todos la CPU, para que haya acción.
 fn activities(s: &mut Studio) {
     let var = |name: &str| std::env::var(name).ok();
@@ -1025,6 +1026,9 @@ fn activities(s: &mut Studio) {
                 s.snap(&format!("{name}-{t}"));
             }
         }
+        if let Some(most) = number("REPLAYS") {
+            replays(s, &name, most);
+        }
         if s.wants(&format!("{name}-final")) {
             for _ in 0..9000 {
                 if phase(s) == Phase::Results { break }
@@ -1037,4 +1041,27 @@ fn activities(s: &mut Studio) {
         s.act(UiAction::ExitToMenu);
         s.run(0.5);
     }
+}
+
+/// Juega hasta el final, fotografía las primeras repeticiones en tres momentos y dice cuánto duran.
+fn replays(s: &mut Studio, name: &str, most: usize) {
+    let (mut seen, mut all) = (vec![], 0);
+    let mut on = false;
+    while s.app.world().resource::<Match>().phase != Phase::Results && all < 40_000 {
+        s.frames(1, false);
+        all += 1;
+        let now = s.app.world().resource::<crate::play::replay::Replay>().active();
+        if now && !on { seen.push(0) }
+        on = now;
+        let n = seen.len();
+        let Some(k) = seen.last_mut().filter(|_| now) else { continue };
+        *k += 1;
+        // Fotogramas de 0,05 s: la foto se lleva unos cuantos, y por eso van separadas.
+        if n <= most && [4, 18, 32, 46].contains(k) {
+            let at = *k as f32 * 0.05;
+            s.snap(&format!("{name}-repeticion-{n}-{at:.1}"));
+        }
+    }
+    let long: Vec<f32> = seen.iter().map(|k| *k as f32 * 0.05).collect();
+    println!("{name}: {} s de partida; repeticiones de {long:.1?} s (sin contar las fotos)", all / 20);
 }

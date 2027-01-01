@@ -161,31 +161,20 @@ pub fn dress(kit: &mut Kit, e: Entity, look: gear::Look) {
 
 // ---------------------------------------------------------------- Señales
 
-/// Aviso de un golpe contra este jugador: hacia dónde quitarse, o que viene al cuerpo.
+/// Aro sobre el puño que viene contra este jugador. Hacia dónde quitarse lo dice su cartel (`play::cue`).
 #[derive(Component)]
-pub struct Warning(pub usize, pub Sign);
+pub struct Warning(pub usize);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Sign {
-    /// Flecha hacia el lado bueno.
-    Slip,
-    /// Aro sobre lo que van a golpear.
-    Mark,
-}
-
-pub fn warnings(kit: &mut Kit, who: usize, kids: &mut Vec<Entity>) {
+pub fn warning(kit: &mut Kit, who: usize, kids: &mut Vec<Entity>) {
     let hidden = Transform::from_scale(Vec3::splat(1e-3));
-    let bright = |c: u32| Color::LinearRgba(hex(c).to_linear() * 2.0);
-    let mut glow = |name: &'static str, c: Color| kit.material(name, c, |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, depth_bias: 80.0, cull_mode: None, ..default() });
-    let (green, amber) = (glow("flecha de esquiva", bright(0x3fe0c8)), glow("aro de golpe", bright(0xffb020)));
-    let mesh = kit.cached("flecha de esquiva", crate::sports::fencing::scene::arrow);
-    kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(green), hidden, Warning(who, Sign::Slip), NotShadowCaster)).id());
+    let bright = Color::LinearRgba(hex(0xffb020).to_linear() * 2.0);
+    let amber = kit.material("aro de golpe", bright, |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, depth_bias: 80.0, cull_mode: None, ..default() });
     let mesh = kit.cached("aro de golpe", || {
         let mut g = Geo::new();
         g.tex(Tex::Plain).torus_oriented(Vec3::ZERO, Quat::from_rotation_x(FRAC_PI_2), 1.0, 0.10, Color::WHITE);
         g
     });
-    kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(amber), hidden, Warning(who, Sign::Mark), NotShadowCaster)).id());
+    kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(amber), hidden, Warning(who), NotShadowCaster)).id());
 }
 
 /// El movimiento de cada golpe.

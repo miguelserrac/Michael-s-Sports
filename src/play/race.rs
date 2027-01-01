@@ -21,8 +21,14 @@
 use bevy::prelude::*;
 
 use super::hud::{Corner, Hud, Map, Piece, small_map};
+use super::replay::Shot;
 use super::{Report, decimal};
 use crate::island::{Curve, Spot};
+
+/// Lo que sigue la carrera tras la última llegada, para que su repetición no se corte en la raya.
+const BREATH: f32 = 0.6;
+/// La repetición de la llegada: segundos de cinta y a qué velocidad.
+pub const PHOTO: (f32, f32) = (1.8, 0.68);
 
 /// Recorrido: un circuito a tantas vueltas, o un tramo de ida.
 pub struct Track {
@@ -239,6 +245,28 @@ impl Race {
     /// ¿Ha llegado toda la gente de la lista? Las CPU que faltan no hacen esperar a nadie.
     pub fn home(&self, who: &[usize]) -> bool {
         who.iter().all(|i| self.runners[*i].end.is_some())
+    }
+
+    /// ¿Acaba de cruzar la meta alguien de la lista? Se le deja pasar del todo antes de cortar.
+    pub fn crossing(&self, who: &[usize]) -> bool {
+        self.last_home(who).is_some_and(|(_, ago)| ago < BREATH)
+    }
+
+    /// La persona que acaba de llegar, vista desde la raya y a ras de suelo, para repetirlo. `None`
+    /// si no ha llegado nadie ahora mismo. `size`: 1 para una piragua; más para lo que sea mayor.
+    /// `ahead`: metros más allá de la raya, los que recorra en lo que se graba tras cruzarla.
+    pub fn photo(&self, who: &[usize], size: f32, ahead: f32) -> Option<Shot> {
+        let (i, _) = self.last_home(who).filter(|l| l.1 < BREATH + 0.3)?;
+        let (side, end) = (self.runners[i].side, self.track.length);
+        // Desde el lado con más sitio.
+        let way = if side > 0.0 { -1.0 } else { 1.0 };
+        let eye = self.track.at(end + ahead).beside(side + way * 3.0 * size) + Vec3::Y * 0.9 * size;
+        Some((eye, self.track.at(end - 3.0 * size).beside(side) + Vec3::Y * 1.0, 0.85))
+    }
+
+    /// La última de la lista en llegar, y cuántos segundos hace.
+    fn last_home(&self, who: &[usize]) -> Option<(usize, f32)> {
+        who.iter().filter_map(|i| Some((*i, self.clock - self.runners[*i].end?))).min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// Goma elástica para una CPU: por cuánto multiplicar su punta. Se nota poco: como mucho un 7 %
@@ -466,6 +494,26 @@ mod tests {
         assert!((race.runners[1].laps.iter().sum::<f32>() - race.time(1)).abs() < 1e-3);
         let r = race.reports(|i| clock(race.time(i)));
         assert_eq!((r[1].place, r[0].place), (1, 2));
+    }
+
+    /// La llegada se repite solo cuando acaba de pasar, con la persona y la raya en el plano.
+    #[test]
+    fn the_finish_is_seen_again_from_the_line() {
+        let mut race = Race::new(Track::new(ring(50.0), 1), 2);
+        assert!(!race.crossing(&[0, 1]) && race.photo(&[0, 1], 1.0, 5.0).is_none());
+        drive(&mut race, &[10.0, 12.0], 200.0);
+        // La persona es la 0, que llega la última: acaba de cruzar.
+        assert!(race.crossing(&[0]) && !race.crossing(&[1]));
+        race.clock += BREATH;
+        assert!(!race.crossing(&[0]));
+        let (eye, look, fov) = race.photo(&[0], 1.0, 5.0).unwrap();
+        let line = race.track.at(race.track.length).pos;
+        let sight = (look - eye).normalize();
+        assert!(eye.distance(line) < 8.0 && eye.y > 0.5);
+        assert!(((line - eye).normalize().dot(sight)).acos() < fov, "la raya se queda fuera");
+        race.clock += 1.0;
+        assert!(race.photo(&[0], 1.0, 5.0).is_none());
+        assert!(PHOTO.0 / PHOTO.1 < 3.0 && PHOTO.0 < 6.0);
     }
 
     #[test]

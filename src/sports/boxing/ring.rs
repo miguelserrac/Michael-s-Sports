@@ -6,9 +6,10 @@ use std::f32::consts::PI;
 use bevy::prelude::*;
 
 use super::bout::*;
-use super::scene::{self, FLOOR, Sign, Warning};
+use super::scene::{self, FLOOR, Warning};
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::{Action, Anim, AvatarAnim, AvatarParts, Target, anim};
+use crate::booth::Photos;
 use crate::catalog::Sport;
 use crate::gear;
 use crate::geo::*;
@@ -16,8 +17,10 @@ use crate::kit::Kit;
 use crate::motion::{Act, Gesture, Side};
 use crate::network::{Haptic, Pad};
 use crate::play::crowd::{Gaze, Mood};
+use crate::play::cue::{self, Cue};
 use crate::play::hud::{self, Corner, Piece};
 use crate::play::replay::{Recorded, Replay};
+use crate::play::views::slot;
 use crate::play::{Actor, Cameras, Court, fx, rank};
 use crate::progress::Progress;
 use crate::state::*;
@@ -91,7 +94,7 @@ fn behind(f: &Fight, i: usize, narrow: bool) -> (Vec3, Vec3, f32) {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, game: Res<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
+pub fn setup(mut kit: Kit, mut photos: Photos, session: Res<Session>, seats: Res<Seats>, lobby: Res<Lobby>, progress: Res<Progress>, game: Res<crate::play::Match>, mut cams: Cameras, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>) {
     let human: [bool; 2] = std::array::from_fn(|i| session.person(&seats, i));
     let level = lobby.difficulty;
     let skill = std::array::from_fn(|i| if game.champion == Some(i) { super::bout::CHAMPION } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) });
@@ -110,7 +113,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         let look = gear::Look::of(PLAYER_COLORS[i], if human[i] { progress.skill(&session.players[i].spec.id, Sport::Boxing) } else { 0.0 });
         scene::dress(&mut kit, e, look);
         crate::sports::tennis::scene::halo(&mut kit, e, i);
-        scene::warnings(&mut kit, i, &mut kids);
+        scene::warning(&mut kit, i, &mut kids);
+        cue::sign(&mut kit, &mut photos, i, "Esquiva", hex(0x14a396), slot(&f.owners, i));
         kids.push(e);
     }
     let judge = kit.avatar_playing(&scene::judge(), Transform::from_xyz(-1.9, FLOOR, 0.0), Anim::Watch, 0.0);
@@ -131,7 +135,7 @@ type Signs<'w, 's> = Query<'w, 's, (&'static Warning, &'static mut Transform), (
 type Referee<'w, 's> = Query<'w, 's, (&'static mut Transform, &'static mut AvatarAnim), (With<Judge>, Without<Actor>, Without<Warning>)>;
 
 #[allow(clippy::too_many_arguments)]
-pub fn play(mut kit: Kit, mut court: Court, mut fight: ResMut<Fight>, mut cams: Cameras, mut replay: ResMut<Replay>, mut people: People, parts: Query<&AvatarParts, With<Actor>>, mut signs: Signs, mut judge: Referee, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut loops: ResMut<Loops>) {
+pub fn play(mut kit: Kit, mut court: Court, mut fight: ResMut<Fight>, mut cams: Cameras, mut replay: ResMut<Replay>, mut people: People, parts: Query<&AvatarParts, With<Actor>>, mut signs: Signs, mut cues: Query<&mut Cue>, mut judge: Referee, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut loops: ResMut<Loops>) {
     let f = &mut *fight;
     if !f.prepared {
         f.prepared = true;
@@ -169,7 +173,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut fight: ResMut<Fight>, mut cams: 
         let hand = if let Move::Wind { blow: Blow { hand: Side::Right, .. }, .. } = f.b.men[i].doing { gear::RIGHT } else { gear::LEFT };
         people.iter().find(|p| p.1.0 == i).map_or(Vec3::ZERO, |(_, _, t, a)| t.transform_point(a.fist(hand).translation))
     });
-    warn(f, &mut signs, court.level(), fists);
+    warn(f, &mut signs, &mut cues, court.level(), fists);
     pads(f, &mut court);
     board(f, &mut court);
     film(f, &mut cams);
@@ -247,7 +251,7 @@ fn tell(e: News, f: &mut Fight, kit: &mut Kit, court: &mut Court, cams: &mut Cam
         News::Dodged { who, blow } => {
             let foe = 1 - who;
             sfx_with(&mut kit.commands, Sfx::Whoosh, 0.6, 1.5);
-            fx::pop_text(kit, f.head(foe), "¡Esquiva!", 28.0, hex(0x15938c), 0.8);
+            fx::pop_text(kit, f.head(foe), "¡Esquivado!", 28.0, hex(0x15938c), 0.8);
             act(people, foe, |p| { p.act(Action::Dodge(if blow.hand == Side::Right { Side::Right } else { Side::Left })); });
             if !court.bot(foe) { court.buzz(foe, Haptic::Good) }
             mood.cheer(0.2);
@@ -386,34 +390,28 @@ fn referee(f: &Fight, judge: &mut Referee, dt: f32) {
 }
 
 /// Por dónde viene el golpe y hacia dónde quitarse.
-fn warn(f: &Fight, signs: &mut Signs, level: Difficulty, fists: [Vec3; 2]) {
+fn warn(f: &Fight, signs: &mut Signs, cues: &mut Query<&mut Cue>, level: Difficulty, fists: [Vec3; 2]) {
     let now = f.b.clock;
+    let coming = |i: usize| match f.b.men[1 - i].doing {
+        Move::Wind { blow, at } if f.b.men[i].human && f.b.stage == Stage::Fight => Some((blow, at)),
+        _ => None,
+    };
     for (w, mut t) in signs {
-        let foe = &f.b.men[1 - w.0];
-        let coming = match foe.doing {
-            Move::Wind { blow, at } if f.b.men[w.0].human && f.b.stage == Stage::Fight => Some((blow, at)),
-            _ => None,
-        };
-        let Some((blow, at)) = coming else { t.scale = Vec3::splat(1e-3); continue };
+        let Some((_, at)) = coming(w.0) else { t.scale = Vec3::splat(1e-3); continue };
         let left = (at - now).max(0.0);
         let beat = 1.0 + 0.12 * (now * 22.0).sin() * (1.0 - left).clamp(0.0, 1.0);
-        let axis = f.axis(w.0);
-        let right = Vec3::new(axis.z, 0.0, -axis.x);
-        // Del puño izquierdo del otro, que viene por la derecha, se sale hacia la izquierda.
-        let away = if blow.hand == Side::Right { 1.0 } else { -1.0 };
-        match w.1 {
-            Sign::Slip if blow.kind != Kind::Body && level != Difficulty::Hard => {
-                t.translation = f.feet[1 - w.0] + axis * 0.45 + right * away * 0.80 + Vec3::Y * 1.35;
-                t.rotation = crate::sports::fencing::scene::aimed(Vec2::X * away, f.axis(w.0).x.atan2(f.axis(w.0).z));
-                t.scale = Vec3::splat(0.24 * beat);
-            }
-            Sign::Mark => {
-                t.translation = fists[1 - w.0];
-                t.rotation = Quat::from_rotation_arc(Vec3::Z, axis);
-                t.scale = Vec3::splat(0.20 * beat + 0.22 * left.min(0.6));
-            }
-            _ => t.scale = Vec3::splat(1e-3),
-        }
+        t.translation = fists[1 - w.0];
+        t.rotation = Quat::from_rotation_arc(Vec3::Z, f.axis(w.0));
+        t.scale = Vec3::splat(0.20 * beat + 0.22 * left.min(0.6));
+    }
+    for mut c in cues {
+        let i = c.who;
+        c.at = coming(i).filter(|(blow, _)| blow.kind != Kind::Body && level != Difficulty::Hard).map(|(blow, _)| {
+            let axis = f.axis(i);
+            // Del puño izquierdo del otro, que viene por la derecha, se sale hacia la izquierda.
+            let away = if blow.hand == Side::Right { 1.0 } else { -1.0 };
+            (f.feet[1 - i] + axis * 0.45 + Vec3::new(axis.z, 0.0, -axis.x) * away * 0.80 + Vec3::Y * 1.35, away > 0.0)
+        });
     }
 }
 
