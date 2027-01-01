@@ -2,9 +2,11 @@
 //! envía la vista que toca cuando cambia.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 
 use bevy::prelude::*;
 
+use super::limits::{Fitting, Held, cedes};
 use super::outbox::{End, Outbox};
 use super::protocol::*;
 use super::server::NetEvent;
@@ -40,6 +42,9 @@ struct Conn {
     os: Os,
     page: u32,
     born: f32,
+    from: Option<IpAddr>,
+    /// Cuándo mandó lo último que no fuera un latido.
+    used: f32,
     /// Lo último que se le ha mandado, para no repetir.
     view: Option<(PhoneView, Vec<Button>)>,
     view_at: f32,
@@ -118,6 +123,31 @@ fn own_avatar_id(token: &str) -> String {
     format!("m-{}", &token[..token.len().min(10)])
 }
 
+/// Hace lo que un móvil ha pedido con su avatar, si ya le toca.
+fn dress(token: &str, f: &mut Fitting, now: f32, seats: &mut ResMut<Seats>, library: &mut ResMut<AvatarLibrary>, changed: &mut MessageWriter<AvatarChanged>) {
+    let Some((made, pick)) = f.take(now) else { return };
+    let chosen = match pick {
+        Some(id) => made.iter().chain(&library.avatars).find(|a| a.id == id).cloned(),
+        None => made.clone(),
+    };
+    if let (Some(a), Some(i)) = (chosen, seats.0.iter().position(|s| s.phone.as_ref().is_some_and(|p| p.token == token))) {
+        changed.write_batch(seats.wear(i, a).into_iter().map(AvatarChanged));
+    }
+    if let Some(a) = made {
+        library.upsert(a);
+    }
+}
+
+/// Con la sala llena, el asiento que alguien que acapara le deja a quien llega desde `from`.
+fn spare_seat(seats: &Seats, conns: &Conns, from: Option<IpAddr>, now: f32) -> Option<usize> {
+    let boss = host(seats);
+    let held: [Option<Held>; MAX_PLAYERS] = std::array::from_fn(|i| {
+        let c = conns.0.get(&seats.0[i].phone.as_ref()?.conn?)?;
+        Some(Held { ip: c.from, idle: now - c.used, host: boss == Some(i) })
+    });
+    cedes(&held, from?)
+}
+
 fn receive(
     inbox: Res<Inbox>,
     mut conns: ResMut<Conns>,
@@ -128,7 +158,7 @@ fn receive(
     session: Res<Session>,
     modal: Res<Modal>,
     time: Res<Time<Real>>,
-    mut quiet: Local<[f32; MAX_PLAYERS]>,
+    (mut quiet, mut fitting): (Local<[f32; MAX_PLAYERS]>, Local<HashMap<String, Fitting>>),
     mut nav: MessageWriter<Nav>,
     (mut moves, mut centered): (MessageWriter<Move>, MessageWriter<Centered>),
     mut actions: MessageWriter<Activate>,
@@ -137,8 +167,8 @@ fn receive(
     let now = time.elapsed_secs();
     while let Ok(event) = inbox.0.try_recv() {
         let (conn, msg, at) = match event {
-            NetEvent::Open { conn, out, link } => {
-                conns.0.insert(conn, Conn { out, link, os: Os::Other, page: 0, born: now, view: None, view_at: 0.0, seat: None });
+            NetEvent::Open { conn, out, link, from } => {
+                conns.0.insert(conn, Conn { out, link, os: Os::Other, page: 0, born: now, from, used: now, view: None, view_at: 0.0, seat: None });
                 continue;
             }
             NetEvent::Echo { conn, rtt } => {
@@ -161,6 +191,9 @@ fn receive(
             }
             NetEvent::Msg { conn, msg, at } => (conn, msg, at),
         };
+        if let Some(c) = conns.bypass_change_detection().0.get_mut(&conn) {
+            c.used = now;
+        }
         if let ClientMsg::Hello { token, hidden, os, page } = msg {
             // Se saluda una vez por conexión, y las ya sustituidas no tienen nada que decir.
             if !conns.0.contains_key(&conn) || seats.by_conn(conn).is_some() {
@@ -180,7 +213,25 @@ fn receive(
                 continue;
             }
             let back = seats.0.iter().any(|s| s.phone.as_ref().is_some_and(|p| p.token == token));
-            let Some(i) = seats.join(conn, &token) else {
+            let mut place = seats.join(conn, &token);
+            // En partida no se levanta a nadie: quien llega tampoco podría jugar aún.
+            if place.is_none()
+                && !screen.get().in_game()
+                && let Some(i) = spare_seat(&seats, &conns, conns.0.get(&conn).and_then(|c| c.from), now)
+                && let Some(p) = seats.0[i].phone.take()
+            {
+                info!("Jugador {}: no usa el sitio y su IP tiene varios; se le da a conn_id={conn}", i + 1);
+                seats.0[i].ready = false;
+                controls.0[i] = Control::default();
+                if let Some(old) = p.conn {
+                    if let Some(c) = conns.0.get(&old) {
+                        c.send(ServerMsg::Full);
+                    }
+                    drop_conn(&mut conns, old, End::Full);
+                }
+                place = seats.join(conn, &token);
+            }
+            let Some(i) = place else {
                 if let Some(c) = conns.0.get(&conn) {
                     c.send(ServerMsg::Full);
                 }
@@ -208,12 +259,22 @@ fn receive(
                 let token = seats.0[i].phone.as_ref().map(|p| p.token.clone()).unwrap_or_default();
                 avatar.id = own_avatar_id(&token);
                 avatar.sanitize();
-                changed.write_batch(seats.wear(i, avatar.clone()).into_iter().map(AvatarChanged));
-                library.upsert(avatar);
+                // El que ya lleva no se guarda ni se reenvía a nadie otra vez.
+                if seats.0[i].spec == avatar && library.avatars.contains(&avatar) {
+                    fitting.entry(token).and_modify(Fitting::keep);
+                    continue;
+                }
+                let f = fitting.entry(token.clone()).or_default();
+                f.make(avatar);
+                dress(&token, f, now, &mut seats, &mut library, &mut changed);
             }
             ClientMsg::Choose { id } => {
-                if let Some(a) = library.avatars.iter().find(|a| a.id == id) {
-                    changed.write_batch(seats.wear(i, a.clone()).into_iter().map(AvatarChanged));
+                let token = seats.0[i].phone.as_ref().map(|p| p.token.clone()).unwrap_or_default();
+                let waiting = fitting.get(&token).is_some_and(Fitting::waiting);
+                if library.avatars.iter().any(|a| a.id == id && (waiting || *a != seats.0[i].spec)) {
+                    let f = fitting.entry(token.clone()).or_default();
+                    f.pick(id);
+                    dress(&token, f, now, &mut seats, &mut library, &mut changed);
                 }
             }
             ClientMsg::Nav { dir } => {
@@ -324,6 +385,11 @@ fn receive(
             }
         }
     }
+    // Los avatares que llegaron demasiado pronto.
+    fitting.retain(|token, f| {
+        dress(token, f, now, &mut seats, &mut library, &mut changed);
+        !f.done(now)
+    });
     let silent: Vec<u64> = conns.bypass_change_detection().0.iter().filter(|(id, c)| c.seat.is_none() && now - c.born > HELLO_WAIT && seats.by_conn(**id).is_none()).map(|(id, _)| *id).collect();
     for conn in silent {
         info!("conn_id={conn} no ha saludado en {HELLO_WAIT} s: fuera");
@@ -538,7 +604,7 @@ mod tests {
 
     fn connect(tx: &Sender<NetEvent>, conn: u64, token: &str) -> Mail {
         let (out, rx) = outbox();
-        tx.send(NetEvent::Open { conn, out, link: Link::default() }).unwrap();
+        tx.send(NetEvent::Open { conn, out, link: Link::default(), from: None }).unwrap();
         msg(tx, conn, ClientMsg::Hello { token: token.into(), hidden: false, os: Os::Android, page: 7 });
         rx
     }
@@ -550,7 +616,7 @@ mod tests {
         let token = "0123456789abcdef0123456789abcdef";
         let hello = |conn, page| {
             let (out, rx) = outbox();
-            tx.send(NetEvent::Open { conn, out, link: Link::default() }).unwrap();
+            tx.send(NetEvent::Open { conn, out, link: Link::default(), from: None }).unwrap();
             msg(&tx, conn, ClientMsg::Hello { token: token.into(), hidden: false, os: Os::Android, page });
             rx
         };
@@ -582,7 +648,7 @@ mod tests {
         let (mut app, tx) = app();
         let _a = connect(&tx, 1, "");
         let (out, _rx) = outbox();
-        tx.send(NetEvent::Open { conn: 2, out, link: Link::default() }).unwrap();
+        tx.send(NetEvent::Open { conn: 2, out, link: Link::default(), from: None }).unwrap();
         app.update();
         wait(&mut app, HELLO_WAIT + 1.0);
         let conns = &app.world().resource::<Conns>().0;
@@ -651,6 +717,89 @@ mod tests {
         let seats = app.world().resource::<Seats>();
         assert!(seats.0[0].online() && !seats.0[1].online());
         assert_eq!(seats.0[0].spec.name, "Begoña");
+    }
+
+    fn token(n: u64) -> String {
+        format!("{n:032x}")
+    }
+
+    fn connect_from(tx: &Sender<NetEvent>, conn: u64, ip: u8) -> Mail {
+        let (out, rx) = outbox();
+        tx.send(NetEvent::Open { conn, out, link: Link::default(), from: Some([192, 168, 1, ip].into()) }).unwrap();
+        msg(tx, conn, ClientMsg::Hello { token: token(conn), hidden: false, os: Os::Android, page: 7 });
+        rx
+    }
+
+    /// Un aparato que coge todos los sitios y no los usa no deja fuera a los demás; una familia que
+    /// juega tras un repetidor los conserva.
+    #[test]
+    fn one_device_cannot_keep_everybody_out() {
+        for using in [true, false] {
+            let (mut app, tx) = app();
+            let mut mails: Vec<_> = (1..=8).map(|n| connect_from(&tx, n, 66)).collect();
+            app.update();
+            assert_eq!(app.world().resource::<Seats>().online(), 8, "ocho móviles con la misma IP caben");
+            wait(&mut app, 70.0);
+            if using {
+                (1..=8).for_each(|n| msg(&tx, n, ClientMsg::Ready { ready: n % 2 == 0 }));
+                app.update();
+            }
+            let _new = connect_from(&tx, 20, 7);
+            app.update();
+            let seats = app.world().resource::<Seats>();
+            assert_eq!(seats.by_conn(20).is_some(), !using);
+            assert!(seats.by_conn(1).is_some(), "a quien lleva los menús no se le echa");
+            assert_eq!(seats.online(), 8);
+            let told = mails.iter_mut().map(|m| drain(m).iter().filter(|m| m["t"] == "full").count()).sum::<usize>();
+            assert_eq!(told, usize::from(!using), "a quien pierde el sitio se le dice");
+        }
+    }
+
+    /// Durante la partida no se le quita el sitio a nadie, por quieto que esté.
+    #[test]
+    fn nobody_loses_the_seat_in_a_match() {
+        let (mut app, tx) = app();
+        let _mails: Vec<_> = (1..=8).map(|n| connect_from(&tx, n, 66)).collect();
+        app.update();
+        enter(&mut app, Screen::Match, 8);
+        wait(&mut app, 70.0);
+        let _new = connect_from(&tx, 20, 7);
+        app.update();
+        assert!(app.world().resource::<Seats>().by_conn(20).is_none());
+    }
+
+    /// El mismo avatar otra vez no llega ni al disco ni a los demás; y de muchos seguidos, el primero y el último.
+    #[test]
+    fn repeated_and_hasty_avatars_cost_nothing() {
+        let (mut app, tx) = app();
+        let mut mails = [connect_from(&tx, 1, 2), connect_from(&tx, 2, 3)];
+        app.update();
+        app.update();
+        // Con su propio reloj: en una máquina cargada, cien fotogramas pueden ser más de un segundo.
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(1)));
+        let named = |n: &str| ClientMsg::Avatar { avatar: AvatarSpec { name: n.into(), ..default() } };
+        let sent = |mails: &mut [Mail; 2]| mails.iter_mut().map(|m| drain(m).iter().filter(|m| m["t"] == "avatars").count()).sum::<usize>();
+        sent(&mut mails);
+        msg(&tx, 1, named("Ana"));
+        app.update();
+        assert_eq!(sent(&mut mails), 2, "el nuevo lo ven los dos");
+        for _ in 0..50 {
+            msg(&tx, 1, named("Ana"));
+            app.update();
+        }
+        assert_eq!(sent(&mut mails), 0);
+        let name = |app: &App| app.world().resource::<Seats>().0[0].spec.name.clone();
+        for n in 0..50 {
+            msg(&tx, 1, named(&format!("Ana {n}")));
+            app.update();
+        }
+        assert_eq!(name(&app), "Ana", "demasiado pronto");
+        assert_eq!(sent(&mut mails), 0);
+        wait(&mut app, 1.1);
+        assert_eq!(name(&app), "Ana 49", "pero el último no se pierde");
+        assert_eq!(app.world().resource::<AvatarLibrary>().avatars.last().unwrap().name, "Ana 49");
+        app.update();
+        assert_eq!(sent(&mut mails), 2);
     }
 
     fn msg(tx: &Sender<NetEvent>, conn: u64, msg: ClientMsg) {
@@ -816,7 +965,7 @@ mod tests {
         let _in_hand = connect(&tx, 1, token);
         let hidden = |conn| {
             let (out, mail) = outbox();
-            tx.send(NetEvent::Open { conn, out, link: Link::default() }).unwrap();
+            tx.send(NetEvent::Open { conn, out, link: Link::default(), from: None }).unwrap();
             msg(&tx, conn, ClientMsg::Hello { token: token.into(), hidden: true, os: Os::Other, page: 0 });
             mail
         };

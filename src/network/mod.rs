@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 pub mod dummy;
+mod limits;
 mod menu;
 mod outbox;
 pub mod protocol;
