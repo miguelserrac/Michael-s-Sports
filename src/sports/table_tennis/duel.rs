@@ -126,7 +126,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let level = lobby.difficulty;
     let skill = std::array::from_fn(|i| if game.champion == Some(i) { CHAMPION } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) });
     let first = usize::from(rand::random::<bool>());
-    let r = Rally::new(TARGETS[game.option.min(TARGETS.len() - 1)], first, human, skill, level.pick(0.0, 0.6, 1.0), rand::random());
+    let mut r = Rally::new(TARGETS[game.option.min(TARGETS.len() - 1)], first, human, skill, level.pick(0.0, 0.6, 1.0), rand::random());
+    (0..2).filter(|i| session.aided(*i)).for_each(|i| r.help(i, session.ease(level, i, 0.0, 0.5, 1.0)));
 
     central.iter_mut().for_each(|mut v| *v = Visibility::Inherited);
     let root = fx::scene_root(&mut kit);

@@ -661,6 +661,22 @@ pub fn portrait(p: &mut Ui, s: f32, color: Color, image: Handle<Image>) {
     });
 }
 
+/// Señal de que alguien juega con ayuda: un «+» verde en la esquina de su cara, de lado `s`.
+pub fn help_mark(p: &mut Ui, s: f32) {
+    let d = (s * 0.42).max(20.0);
+    p.spawn((
+        Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::MAX, ..at(-d * 0.15, s - d * 0.85, d, d) },
+        BackgroundColor(hex(0x1f9d6b)),
+        BorderColor::all(Color::WHITE),
+    ))
+    .with_children(|p| {
+        for (w, h) in [(0.56, 0.18), (0.18, 0.56)] {
+            let inner = d - 4.0;
+            p.spawn((Node { border_radius: BorderRadius::all(px(1.0)), ..at(inner * (1.0 - w) / 2.0, inner * (1.0 - h) / 2.0, inner * w, inner * h) }, BackgroundColor(Color::WHITE)));
+        }
+    });
+}
+
 /// Color de las cabeceras: el agua de la bahía.
 pub const LAGOON: Color = hex(0x0fa3a0);
 

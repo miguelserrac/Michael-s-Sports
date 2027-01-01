@@ -251,7 +251,7 @@ fn ride(court: &mut Court, st: &mut Stage, dt: f32, out: &mut Vec<Event>) {
     let c = court.control(i);
     if c.lean.length() > 0.25 { st.idle = 0.0 } else { st.idle += dt }
     let bot = court.bot(i);
-    let help = if bot { 0.0 } else { court.level().pick(1.0, 0.45, 0.0) };
+    let help = if bot { 0.0 } else { court.ease(i, 1.0, 0.45, 0.0) };
     st.rest += dt;
     while st.rest >= STEP {
         st.rest -= STEP;

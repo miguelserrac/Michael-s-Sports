@@ -233,7 +233,7 @@ impl Menu<'_> {
                     let v = self.settings.sensitivity(&s.id);
                     let (lo, hi) = crate::music::SENSITIVITY;
                     let b = [(-1, "−"), (1, "+")].map(|(by, t)| Button::new(format!("sense:{i}:{by}"), t, UiAction::Sensitivity(i, by)).style("azul").off(if by < 0 { v <= lo } else { v >= hi }));
-                    groups.push(group(format!("Sensibilidad de {}: {} %", s.name, (v * 100.0).round()), b.into()));
+                    groups.push(group(format!("Sensibilidad de {}: {} %", s.name, (v * 100.0).round()), b.into_iter().chain([self.help(i, "Con ayuda".into())]).collect()));
                 }
                 groups.push(group("Calidad de la imagen", Choice::ALL.map(|q| Button::new(format!("quality:{q:?}"), q.label(), UiAction::SetQuality(q)).style("azul").on(self.settings.quality == q)).into()));
                 groups.push(group("Pantalla completa", [(true, "Sí"), (false, "No")].map(|(on, t)| Button::new(format!("full:{on}"), t, UiAction::SetFullscreen(on)).style("azul").on(self.settings.fullscreen == on)).into()));
@@ -277,6 +277,10 @@ impl Menu<'_> {
         (format!("Perfil de {}", who.name), "Mira la tele.".into(), groups)
     }
 
+    fn help(&self, i: usize, text: String) -> Button {
+        Button::new(format!("help:{i}"), text, UiAction::Help(i)).style("verde").on(self.settings.helped(&self.seats.0[i].spec.id))
+    }
+
     fn setup(&self) -> (String, String, Vec<Group>) {
         let l = self.lobby;
         let spec = l.activity.spec();
@@ -298,6 +302,8 @@ impl Menu<'_> {
             }
             groups.push(group("Nivel de la CPU", levels));
         }
+        // Más margen y mejor puntería para los pequeños: se pone y se quita antes de cada partida.
+        groups.push(group("Juegan con ayuda", (0..l.players).filter(|i| self.seats.human(*i)).map(|i| self.help(i, self.seats.0[i].spec.name.clone())).collect()));
         groups.push(group("Momento del día", Daytime::ALL.map(|t| Button::new(format!("time:{t:?}"), t.label(), UiAction::SetDaytime(t)).style("azul").on(t == l.daytime)).into()));
         groups.push(group("", vec![Button::avatar("Cambiar avatar"), self.qr(), back()]));
         let ready = self.seats.0.iter().filter(|s| s.online() && s.ready).count();

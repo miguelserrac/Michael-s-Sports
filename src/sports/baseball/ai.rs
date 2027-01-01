@@ -6,7 +6,6 @@ use bevy::prelude::*;
 use super::flight::{HALF, Kind, Pitch, ZONE, inside};
 use super::rules::Game;
 use crate::motion::Swing;
-use crate::state::Difficulty;
 
 /// Lo que hace una CPU con un lanzamiento: el gesto y su retraso respecto al momento justo.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,10 +59,8 @@ pub fn pitch(form: f32, g: &Game, last: Option<Kind>, haste: f32, noise: &mut dy
     Pitch::new(kind, target.clamp(Vec2::new(-0.95, 0.14), Vec2::new(0.95, 1.95)), 0.72 + 0.28 * form, haste)
 }
 
-/// Cuánto se le arrima a la zona lo que lanza una persona.
-pub fn aim_help(level: Difficulty) -> f32 {
-    level.pick(0.75, 0.45, 0.20)
-}
+/// Cuánto se le arrima a la zona lo que lanza una persona, en cada nivel.
+pub const AIM_HELP: [f32; 3] = [0.75, 0.45, 0.20];
 
 /// Lo buenas que son las piernas y los guantes de un equipo.
 pub fn legs(form: f32) -> f32 {
@@ -77,6 +74,11 @@ pub mod tests {
     use super::super::rules::{Call, Next, Verdict};
     use super::*;
     use crate::play::gauss;
+    use crate::state::Difficulty;
+
+    fn at([easy, medium, hard]: [f32; 3], l: Difficulty) -> f32 {
+        l.pick(easy, medium, hard)
+    }
 
     fn noise(sd: f32) -> f32 {
         gauss(0.0, sd)
@@ -125,7 +127,7 @@ pub mod tests {
                     let kind = Kind::ALL[rand::random::<u32>() as usize % 4];
                     let sd = 0.75 - 0.35 * h.eye;
                     let g = Swing { power: 0.8 + noise(0.12), side: noise(sd), lift: noise(sd), spin: 0.0, ago: 0.0 };
-                    deliver(&g, kind, haste, aim_help(l), &mut noise)
+                    deliver(&g, kind, haste, at(AIM_HELP, l), &mut noise)
                 }
             };
             tally.pitches += 1;
@@ -134,7 +136,7 @@ pub mod tests {
                 Side::Robot(f) => super::bat(f, &p, &g, last, &mut noise).map(|c| (c, MARGIN)),
                 Side::Human(h, l) => {
                     let swings = if p.strike() { chance(0.80 + 0.1 * h.eye) } else { chance(0.75 - 0.6 * h.eye) };
-                    swings.then(|| (Cut { swing: Swing { power: 0.85 + noise(0.18), side: 0.0, lift: 0.12 + noise(0.30), spin: 0.0, ago: 0.0 }, late: noise(h.jitter) }, super::super::flight::margin(l)))
+                    swings.then(|| (Cut { swing: Swing { power: 0.85 + noise(0.18), side: 0.0, lift: 0.12 + noise(0.30), spin: 0.0, ago: 0.0 }, late: noise(h.jitter) }, at(super::super::flight::MARGIN, l)))
                 }
             };
             last = Some(p.kind);
@@ -211,7 +213,7 @@ pub mod tests {
 
     #[test]
     fn a_first_timer_can_win_and_the_champion_is_hard() {
-        let level = |who: Person, l: Difficulty, form: f32| wins(Side::Human(who, l), Side::Robot(form), 160, super::super::flight::haste(l)).0;
+        let level = |who: Person, l: Difficulty, form: f32| wins(Side::Human(who, l), Side::Robot(form), 160, at(super::super::flight::HASTE, l)).0;
         let easy = level(FIRST_TIME, Difficulty::Easy, 0.35);
         assert!((0.45..0.92).contains(&easy), "la primera vez, en fácil: {easy}");
         let champion = level(REGULAR, Difficulty::Hard, 1.0);
@@ -222,7 +224,7 @@ pub mod tests {
 
     #[test]
     fn badges_can_be_won() {
-        let (.., t) = wins(Side::Human(EXPERT, Difficulty::Easy), Side::Robot(0.35), 400, super::super::flight::haste(Difficulty::Easy));
+        let (.., t) = wins(Side::Human(EXPERT, Difficulty::Easy), Side::Robot(0.35), 400, super::super::flight::HASTE[0]);
         assert!(t.feats.iter().all(|n| (3..240).contains(n)), "por seis, sin encajar y de tres carreras, de 400: {:?}", t.feats);
     }
 
@@ -240,7 +242,7 @@ pub mod tests {
         for (name, who) in [("novato", FIRST_TIME), ("normal", REGULAR), ("experto", EXPERT)] {
             for (l, form) in [(Difficulty::Easy, 0.35), (Difficulty::Medium, 0.62), (Difficulty::Hard, 0.86), (Difficulty::Hard, 1.0)] {
                 let n = 300;
-                let (w, d, t) = wins(Side::Human(who, l), Side::Robot(form), n, super::super::flight::haste(l));
+                let (w, d, t) = wins(Side::Human(who, l), Side::Robot(form), n, at(super::super::flight::HASTE, l));
                 let per = |v: u32| v as f32 / n as f32;
                 println!("{name} contra {form}: gana {w:.2}, diferencia {d:+.1}; {:.1} min, {:.0} lanzamientos, {:.0} bateadores, {:.1} buenos, {:.1} jonrones, {:.1} bases por bolas, {:.1} ponches, {:.1} faltas", t.seconds / 60.0 / n as f32, per(t.pitches), per(t.batters), per(t.hits), per(t.homers), per(t.walks), per(t.fans), per(t.fouls));
             }

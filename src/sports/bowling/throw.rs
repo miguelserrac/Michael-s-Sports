@@ -1,7 +1,7 @@
 //! Del gesto a la bola: qué tiro sale de un balanceo, cómo apunta la CPU y cuánto falla. Sin
 //! azar propio: quien llama pone los números.
 
-use bevy::math::Vec2;
+use bevy::math::{Vec2, Vec3};
 
 use super::lane::{self, LANE};
 use super::physics::{Kind, Launch, Solid, World};
@@ -23,6 +23,25 @@ fn eased(v: f32, k: f32) -> f32 {
 /// brazo, el rumbo (hasta `aim` radianes); y la muñeca, el efecto.
 pub fn launch(s: &Swing, x: f32, aim: f32) -> Launch {
     Launch { x, angle: aim * eased(s.side, 0.45), speed: 4.8 + 4.2 * s.power.clamp(0.1, 1.25), spin: eased(s.spin, 0.25) }
+}
+
+/// Con ayuda: menos efecto sin querer, y el rumbo, más de la mitad corregido hacia los bolos que quedan.
+pub fn steer(w: &World, l: Launch) -> Launch {
+    let up: Vec<Vec3> = w.pins.iter().filter(|p| p.standing(w.deck)).map(|p| p.pos).collect();
+    let spin = l.spin * 0.6;
+    // Lo que tuerce la bola por el camino, a ojo.
+    let drift = 0.57 * spin;
+    let Some(front) = up.iter().copied().max_by(|a, b| a.z.total_cmp(&b.z)) else { return l };
+    let to = |p: Vec3| l.x + l.angle.tan() * -p.z + drift;
+    let (x, far) = if up.len() >= 10 {
+        // Con todos en pie, al lado del primero: por ahí caen más.
+        (up.iter().map(|p| p.x).sum::<f32>() / up.len() as f32 + 0.05f32.copysign(to(front)), -front.z)
+    } else {
+        let p = up.iter().copied().min_by(|a, b| (to(*a) - a.x).abs().total_cmp(&(to(*b) - b.x).abs())).unwrap_or(front);
+        (p.x, -p.z)
+    };
+    let best = ((x - l.x - drift) / far.max(1.0)).atan();
+    Launch { angle: l.angle + (best - l.angle) * 0.6, spin, ..l }
 }
 
 pub fn kmh(speed: f32) -> f32 {
@@ -136,7 +155,7 @@ pub mod tests {
     }
 
     fn game(mut throw: impl FnMut(&World) -> Launch) -> u16 {
-        let mut sheet = Sheet::default();
+        let mut sheet = Sheet::new(crate::sports::bowling::rules::WHOLE);
         let mut w = World::new(classic());
         while !sheet.done() {
             let up = sheet.next().1 as usize;
@@ -181,6 +200,11 @@ pub mod tests {
         let mut d = Dice(4_101_842_887_655_102_017);
         let kid = mean(14, |_| launch(&Swing::new(0.6 + 0.15 * d.bell()).side(0.32 * d.bell()).spin((0.35 * d.bell()).clamp(-1.0, 1.0)), 0.0, AIM));
         assert!((70.0..130.0).contains(&kid), "{kid}");
+        // Con ayuda, ese mismo niño tira bastantes más, pero no todos.
+        let mut d = Dice(4_101_842_887_655_102_017);
+        let helped = mean(14, |w| steer(w, launch(&Swing::new(0.6 + 0.15 * d.bell()).side(0.32 * d.bell()).spin((0.35 * d.bell()).clamp(-1.0, 1.0)), 0.0, AIM)));
+        println!("niño: {kid}, con ayuda: {helped}");
+        assert!(helped > kid + 15.0 && helped < 190.0, "{kid} {helped}");
         let mut d = Dice(99_991);
         let steady = mean(14, |w| {
             // Se coloca y apunta al primer bolo que queda, con un pulso normalito.

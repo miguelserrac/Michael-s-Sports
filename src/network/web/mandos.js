@@ -61,7 +61,7 @@ const MANDOS={
 /* Qué hacer, con el móvil y con el dedo. */
 const AYUDAS={
   bowl:["Mantén pulsado, balancea el brazo y suelta el botón.","Desliza la bola hacia arriba. Con curva, gira."],
-  disc:["Mantén pulsado, gesto plano y suelta el botón.","Desliza el disco hacia arriba. Con curva, gira."],
+  disc:["Mantén pulsado, gesto plano y suelta el botón.","Desliza hacia arriba. Con otro dedo lo inclinas."],
   hoop:["Mantén pulsado, tira hacia arriba y suelta el botón.","Desliza el balón hacia la canasta."],
   pitch:["Mantén pulsado, lanza por encima del hombro y suelta el botón.","Desliza la bola hacia el guante."],
   racket:["Golpea con el brazo cuando llegue la bola.","Desliza el dedo cuando llegue la bola."],
@@ -151,13 +151,30 @@ function manda(d,o){
   if(n-(d.salio||0)>=25){d.salio=n;d.cola=null;send(o)}else if(!d.reloj)d.reloj=setTimeout(()=>{d.reloj=0;if(d.cola)manda(d,d.cola)},26);
 }
 const calla=d=>{clearTimeout(d.reloj);d.reloj=0;d.cola=null};
+/* Inclinación entre dos dedos, de -1 a 1: la línea que los une, con 40 grados a tope. */
+const ANCLA=40;
+function ladea(d){
+  const a=d.ayuda?d.par:d,[i,r]=d.x<d.par.x?[d,d.par]:[d.par,d];
+  a.ladeo=limita(Math.atan2(r.y-i.y,Math.max(1,r.x-i.x))/RAD/ANCLA);
+  const m=mueve(a),u=lado0();lleva(a,m.x*u,-m.y*u,a.ladeo*ANCLA);
+}
 const TIPOS={
   lanza:{
-    abajo(d){agarra(true,false);vibra(18)},
-    mueve(d){const m=mueve(d),u=lado0();lleva(d,m.x*u,-m.y*u);dibujaRastro(d)},
+    // Un segundo dedo en el disco no lanza: lo inclina, y se curva hacia el lado que baja.
+    abajo(d){
+      const otro=mandoDe==="disc"&&[...dedos.values()].find(x=>x!==d&&x.tipo==="lanza"&&!x.par);
+      if(otro){d.par=otro;otro.par=d;d.ayuda=true;ladea(d);return vibra(18)}
+      agarra(true,false);vibra(18);
+    },
+    mueve(d){if(d.par)ladea(d);if(d.ayuda)return;const m=mueve(d),u=lado0();lleva(d,m.x*u,-m.y*u,(d.ladeo||0)*ANCLA);dibujaRastro(d)},
     arriba(d,roto){
+      const par=d.par;if(par)par.par=d.par=null;
+      if(d.ayuda)return;
+      // Lo lanza el primer dedo; el otro ya no pinta nada.
+      if(par)par.ayuda=true;
       const k=impulso(d.p),o=d.p.length>1&&trazo(d.p,Math.max(0,k)),dedo=!roto&&o&&Math.hypot(o.x,o.y)>.07&&!conBrazo();
       agarra(false,dedo);
+      if(dedo&&d.ladeo!=null)o.c=fija(d.ladeo);
       if(dedo&&activo())send(o);
       if(dedo&&o.y>.05||conBrazo()){vuela(d,dedo?o:{x:0,y:.5});vibra([25,30,45])}else vuela(d);
       borraRastro(d.z);

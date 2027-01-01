@@ -285,14 +285,13 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
             st.pull[i] = true;
         }
     }
-    let help = court.level().pick(1.0, 0.6, 0.25);
     let rules: Vec<Rule> = (0..n)
         .map(|i| {
             let hand = (!court.bot(i)).then(|| {
                 let c = court.control(i);
                 Hand { lean: c.lean, pull: st.pull[i] }
             });
-            Rule { hand, skill: court.prowess(i), help }
+            Rule { hand, skill: court.prowess(i), help: court.ease(i, 1.0, 0.6, 0.25) }
         })
         .collect();
     st.pull.fill(false);

@@ -112,6 +112,9 @@ pub struct Match {
     pub hail: hail::Hail,
     /// Falta la presentación (`intro`).
     pub intro: bool,
+    /// Partida más corta que la entera (bolos a tres entradas): qué parte es, de 0 a 1. No cuenta para
+    /// récords ni para las insignias de marca, y la habilidad se mide a proporción.
+    pub part: Option<f32>,
     /// Es una revancha: no se repite la presentación.
     pub again: bool,
     /// Alguien ha pedido ver el tutorial, aunque ya lo conozca.
@@ -330,7 +333,7 @@ fn enter(
     mut views: ResMut<PhoneViews>,
     mut rig: ResMut<CameraRig>,
     mut mood: ResMut<Mood>,
-    (mut lobby, mut seats, mut session): (ResMut<Lobby>, ResMut<Seats>, ResMut<Session>),
+    (mut lobby, mut seats, mut session, settings): (ResMut<Lobby>, ResMut<Seats>, ResMut<Session>, Res<crate::music::Settings>),
     (mut split, progress): (ResMut<views::Views>, Res<Progress>),
     old: Query<Entity, With<SceneRoot>>,
 ) {
@@ -340,6 +343,7 @@ fn enter(
     if game.drill.is_none() {
         Lobby::fit(&mut lobby.reborrow(), &mut seats.reborrow());
         *session = session.again(&lobby, &seats);
+        session.help(&settings);
         game.champion = game.champion.and_then(|_| session.crown(game.id.sport()));
     }
     // Una revancha empieza de cero, sin repetir el tutorial.

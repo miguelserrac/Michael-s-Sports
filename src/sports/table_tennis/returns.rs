@@ -83,7 +83,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         scene::prizes(&mut kit, i, &mut kids);
         scene::machine(&mut kit, x, i, &mut kids);
         let skill = if game.champion == Some(i) { CHAMPION } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) };
-        let lane = Lane::new(human[i], skill, level.pick(0.0, 0.5, 1.0), seed, rand::random());
+        let lane = Lane::new(human[i], skill, session.ease(level, i, 0.0, 0.5, 1.0), seed, rand::random());
         let at = Transform::from_xyz(x + lane.body.at.x, 0.0, lane.body.at.y).with_rotation(facing(Vec2::NEG_Y));
         kids.push(seat(&mut kit, &session, &progress, i, human[i], at));
         sides.push(Side { lane, x, focus: Vec3::new(x, 1.0, 0.0), marks: [(Vec3::ZERO, -99.0); MARKS], next_mark: 0, kind: 0, shot_at: -9.0, aim: Vec3::Z, joy: None });

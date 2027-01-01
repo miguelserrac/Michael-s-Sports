@@ -85,7 +85,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let teams = sides(6, &people, game.champion, game.option == 1);
     game.teams = Some(teams.clone());
     let level = lobby.difficulty;
-    let s = Street::new(std::array::from_fn(|i| teams[i]), human, [level.pick(0.35, 0.62, 0.86); 6], feel::aid(level));
+    let mut s = Street::new(std::array::from_fn(|i| teams[i]), human, [level.pick(0.35, 0.62, 0.86); 6], feel::aid(level));
+    s.aid = std::array::from_fn(|i| feel::aid_of(&session, level, i));
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
     scene::people(&mut kit, &mut kids);

@@ -80,6 +80,8 @@ pub enum UiAction {
     Challenge,
     /// Sensibilidad de los gestos de un asiento, un punto más o menos.
     Sensitivity(usize, i8),
+    /// Ayuda de un asiento, sí o no.
+    Help(usize),
     StudioPick(String),
     StudioStep(Field, i32),
     StudioSet(Field, u8),
@@ -580,6 +582,10 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
                 let id = f.seats.0[i].spec.id.clone();
                 f.settings.tune(&id, by);
             }
+            UiAction::Help(i) => {
+                let id = f.seats.0[i].spec.id.clone();
+                f.settings.help(&id);
+            }
             UiAction::StudioPick(id) => {
                 if let Some(a) = f.library.avatars.iter().find(|a| a.id == id).cloned() {
                     f.studio.draft = a;
@@ -685,6 +691,8 @@ fn train(f: &mut Flow, d: Drill, who: Vec<usize>) {
 fn start(f: &mut Flow) {
     f.fit();
     *f.session = Session::start(&f.lobby, &f.seats);
+    // En los retos de entrenamiento se mide a todos igual.
+    if f.lobby.drill.is_none() { f.session.help(&f.settings) }
     let mut game = Match::new(f.lobby.activity, f.lobby.option);
     game.drill = f.lobby.drill;
     if champion_on(&f.lobby, &f.seats, &f.progress, &f.prefs) {

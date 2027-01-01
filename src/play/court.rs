@@ -5,12 +5,14 @@ use bevy::prelude::*;
 
 use super::hud::Hud;
 use super::{CENTER_LIMIT, Match, Phase, Report, must_center};
-use crate::motion::{Act, Control, Controls, Listening, Move, Source, Trackers};
+use crate::motion::{Act, Control, Controls, Gesture, Listening, Move, Source, Trackers};
 use crate::network::{Buzz, Emote, Haptic, Pad, PhoneView, PhoneViews};
 use crate::state::*;
 
 /// Turnos seguidos sin hacer nada a partir de los cuales se da a alguien por ido.
 const GONE: u8 = 2;
+/// Lo que dura en el mando el aviso de un lanzamiento que no ha salido.
+const MISSED: f32 = 2.0;
 /// Aviso y tope de los turnos de quien se ha ido, en segundos.
 const AWAY: (f32, f32) = (1.0, 5.0);
 
@@ -26,6 +28,8 @@ pub struct Turns {
     counted: bool,
     /// A quién hay que decirle en grande que le toca (`call`).
     pub call: Option<usize>,
+    /// Segundos que queda en el mando el aviso de que un lanzamiento no ha salido.
+    missed: [f32; MAX_PLAYERS],
     /// A quién se espera poco en este fotograma, porque se ha ido.
     rushed: Option<usize>,
 }
@@ -96,6 +100,11 @@ impl Court<'_, '_> {
         self.lobby.difficulty
     }
 
+    /// Lo que se le perdona a esta persona, según el nivel y su ayuda.
+    pub fn ease(&self, i: usize, easy: f32, medium: f32, hard: f32) -> f32 {
+        self.session.ease(self.lobby.difficulty, i, easy, medium, hard)
+    }
+
     /// Lo bien que juega una CPU, de 0 a 1.
     pub fn prowess(&self, i: usize) -> f32 {
         if self.game.champion == Some(i) { 1.0 } else { self.level().pick(0.35, 0.62, 0.86) }
@@ -109,8 +118,21 @@ impl Court<'_, '_> {
     /// Lo que han hecho las personas desde el fotograma anterior. Solo llega lo de quien tiene
     /// el mando encendido.
     pub fn moves(&mut self) -> Vec<(usize, Act)> {
-        let n = self.session.len();
-        self.events.read().filter(|m| m.seat < n && self.listening.0[m.seat].is_some()).map(|m| (m.seat, m.act)).collect()
+        let (n, dt) = (self.session.len(), self.time.delta_secs());
+        self.turns.missed.iter_mut().for_each(|t| *t = (*t - dt).max(0.0));
+        let acts: Vec<_> = self.events.read().filter(|m| m.seat < n && self.listening.0[m.seat].is_some()).map(|m| (m.seat, m.act)).collect();
+        // Nada desaparece en silencio: quien suelta sin gesto sabe que aún lo tiene en la mano.
+        for &(i, act) in &acts {
+            match act {
+                Act::Drop => {
+                    self.turns.missed[i] = MISSED;
+                    self.buzz.write(Buzz(i, Haptic::Bad));
+                }
+                Act::Throw(_) | Act::Grab => self.turns.missed[i] = 0.0,
+                _ => {}
+            }
+        }
+        acts
     }
 
     pub fn control(&self, i: usize) -> &Control {
@@ -192,7 +214,12 @@ impl Court<'_, '_> {
 
     /// Mando de un jugador. `enabled`: lo que haga cuenta ahora mismo.
     pub fn pad(&mut self, i: usize, title: impl Into<String>, text: impl Into<String>, enabled: bool, pad: Pad) {
-        self.views.0[i] = Some(PhoneView::Pad { title: title.into(), text: text.into(), enabled, pad });
+        let (mut title, mut text) = (title.into(), text.into());
+        if enabled && self.turns.missed[i] > 0.0 && pad.gesture.releases() {
+            let arm = if pad.gesture == Gesture::Bow { "Mantén un poco más antes de soltar." } else { "Mueve el brazo y suelta a la vez." };
+            (title, text) = ("¡No ha salido!".into(), self.say(i, arm, if pad.gesture == Gesture::Bow { "Tira más de la cuerda." } else { "Desliza más, hacia arriba." }).into());
+        }
+        self.views.0[i] = Some(PhoneView::Pad { title, text, enabled, pad });
     }
 
     /// Lo que hay que hacer, dicho para quien mueve el móvil o para quien solo toca la pantalla.

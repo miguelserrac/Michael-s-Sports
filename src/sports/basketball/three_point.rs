@@ -507,7 +507,7 @@ fn shoot_out(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, m
     let Some(i) = court.game.turn else { return };
     let bot = court.bot(i);
     let level = court.level();
-    let aid = feel::aid(level);
+    let aid = feel::aid_of(&court.session, level, i);
     let noise = &mut |sd: f32| gauss(0.0, sd);
     // Lo que hace la persona. Un gesto sin botón o demasiado pronto también vale: se guarda.
     let mut active = false;
@@ -1099,7 +1099,7 @@ fn board(kit: &mut Kit, court: &mut Court, c: &Contest, s: &mut Stuff) {
         // La fuerza que lleva, o la del último tiro, y cuál era la buena.
         let ctl = court.control(i);
         let power = if ctl.source == Source::Keys && ctl.grip { ctl.held.min(0.88) / 0.8 } else { c.last.map_or(0.0, |l| l.0) };
-        let a = feel::aid(court.level());
+        let a = feel::aid_of(&court.session, court.level(), i);
         let k = |v: f32| (v / 1.3).clamp(0.0, 1.0);
         let good = (power - c.usual[i]).abs() < a.slack;
         let g = Gauge { label: "Fuerza".into(), value: (k(power) * 50.0).round() / 50.0, color: if good { hex(0x35c98f) } else { hex(0xff8a5c) }, sweet: Some((k(c.usual[i] - a.slack), k(c.usual[i] + a.slack))) };

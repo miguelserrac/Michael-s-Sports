@@ -82,7 +82,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     cams.main.fly(vec![(Vec3::new(-6.0, 3.6, 5.4), Vec3::new(0.0, 1.2, 0.0), 0.72), (Vec3::new(-1.6, 2.6, -3.2), Vec3::new(0.0, 1.8, 0.4), 0.70), frame()], 7.0);
     gaze.0 = Some(Vec3::Y * 1.7);
     mood.0 = 0.0;
-    let t = Table::new(human, skill, level.pick(0.0, 0.5, 1.0), rand::random());
+    let mut t = Table::new(human, skill, level.pick(0.0, 0.5, 1.0), rand::random());
+    (0..2).for_each(|i| t.men[i].aid = session.aided(i));
     kit.commands.insert_resource(Stall { t, shown: None, leaving: None, ring: -9.0, prepared: false, joys: rand::random::<u32>() as usize % 8 });
 }
 

@@ -529,7 +529,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
             r.draw = if c.source == Source::Touch { r.draw + (pull - r.draw) * (1.0 - (-18.0 * dt).exp()) } else { pull };
         }
         r.full = if r.draw > 0.97 { r.full + dt } else { 0.0 };
-        let shake = sway(r.t, tremble(r.draw, r.full) * court.level().pick(0.6, 1.0, 1.25));
+        let shake = sway(r.t, tremble(r.draw, r.full) * court.ease(i, 0.6, 1.0, 1.25));
         let point = (r.aim + shake).clamp(Vec2::splat(-1.0), Vec2::ONE);
         r.trace.push_back((r.t, point));
         while r.trace.len() > 40 {
@@ -567,7 +567,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
         r.aim = if loose.is_some() { point } else { r.aim };
         let shown = s.point(point);
         w.sight.0.at = Some(s.frame().transform_point(shown));
-        if court.level() == Difficulty::Easy {
+        if court.level() == Difficulty::Easy || court.session.aided(i) {
             // Adónde la llevaría el viento.
             let v = s.sight(shown);
             let (mut a, mut b) = (0.0f32, 4.0f32);
@@ -614,7 +614,8 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
     let Some((v, start)) = loose else { return };
     let mut flight = Flight { from: HAND, v, wind };
     if !court.bot(i) {
-        flight = ai::help(s, flight, start, &gone, super::aid(court.level()));
+        let [a, b, c] = super::AID;
+        flight = ai::help(s, flight, start, &gone, court.ease(i, a, b, c));
     }
     let mut land = s.land(&flight, start, &gone);
     let past = s.far / v.length() * 1.05 + 0.3;

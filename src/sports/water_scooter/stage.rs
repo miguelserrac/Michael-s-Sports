@@ -199,7 +199,6 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
 
 /// Quién lleva cada moto y con qué ayuda.
 fn rules(court: &Court, st: &mut Stage) -> Vec<Rule> {
-    let help = court.level().pick(0.35, 0.18, 0.0);
     let rules = (0..court.n())
         .map(|i| {
             let c = court.control(i);
@@ -209,7 +208,7 @@ fn rules(court: &Court, st: &mut Stage) -> Vec<Rule> {
             let turbo = st.turbo[i] || push && !st.crafts[i].tilted;
             st.crafts[i].tilted = push || st.crafts[i].tilted && c.lean.y > 0.5;
             let drive = (!court.bot(i)).then_some(Drive { wheel: c.wheel, gas: c.grip || c.source == Source::Keys && c.wheel.abs() > 0.1, turbo });
-            Rule { drive, skill: court.prowess(i), help }
+            Rule { drive, skill: court.prowess(i), help: court.ease(i, 0.35, 0.18, 0.0) }
         })
         .collect();
     st.turbo.fill(false);

@@ -221,7 +221,6 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         }
     }
     let over = st.end.is_some();
-    let help = court.level().pick(1.0, 0.65, 0.35);
     let rules: Vec<Rule> = (0..n)
         .map(|i| {
             let hand = if over {
@@ -232,7 +231,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
                     Hand { stick: Stick { boost: false, ..s }, fire: fire[i] || s.boost, burst: st.burst[i] }
                 })
             };
-            Rule { hand, skill: court.prowess(i), help }
+            Rule { hand, skill: court.prowess(i), help: court.ease(i, 1.0, 0.65, 0.35) }
         })
         .collect();
     st.burst.fill(false);

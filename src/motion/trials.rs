@@ -1,7 +1,7 @@
 //! Pruebas de los detectores con movimientos completos: un brazo simulado (hombro, muñeca y
 //! mano, con temblor y ruido de sensor) y las trazas de `tests/traces`, grabadas o sintéticas.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::path::PathBuf;
 
 use super::super::touch;
@@ -27,10 +27,58 @@ struct Trace {
     #[serde(default)]
     device: String,
     hz: f64,
-    /// `[segundos, "center" | "grip", 0 | 1]`.
+    /// Con qué fuerza y hacia dónde se ha hecho, si se dijo al grabarla (desde la versión 2).
+    #[serde(default)]
+    power: Option<Effort>,
+    #[serde(default)]
+    way: Option<Way>,
+    /// `[segundos, "center" | "grip" | "cue", 0 | 1]`. `cue`: el «¡Ya!» que marca cuándo golpear.
     events: Vec<(f64, String, u8)>,
     /// Lo mismo que lleva el mensaje `motion`.
     samples: Vec<[f64; 11]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Effort {
+    Soft,
+    Normal,
+    Hard,
+}
+
+impl Effort {
+    /// Entre qué fuerzas tiene que salir. Se pisan a propósito: cada uno entiende a su manera «fuerte».
+    fn range(self) -> std::ops::RangeInclusive<f32> {
+        match self {
+            Effort::Soft => 0.05..=0.6,
+            Effort::Normal => 0.35..=1.2,
+            Effort::Hard => 0.75..=1.3,
+        }
+    }
+}
+
+/// Hacia dónde, visto por quien lo hace. En las paladas y los volantes, por qué lado se empieza.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Way {
+    Left,
+    Right,
+    Up,
+    Down,
+    Straight,
+}
+
+impl Way {
+    /// `least`: lo que tiene que desviarse para no ser «recto».
+    fn fits(self, side: f32, lift: f32, least: f32) -> bool {
+        match self {
+            Way::Left => side < -least,
+            Way::Right => side > least,
+            Way::Up => lift > least,
+            Way::Down => lift < -least,
+            Way::Straight => side.abs() < 0.35,
+        }
+    }
 }
 
 /// Lo que ha salido de una traza.
@@ -84,6 +132,7 @@ fn play(trace: &Trace, sensitivity: f32) -> Played {
                         out.extend(t.release(g, &c, sensitivity));
                     }
                 }
+                ("cue", _) => {}
                 _ => panic!("evento desconocido: {what}"),
             }
         }
@@ -216,7 +265,7 @@ impl Take {
         let mut events = vec![(clock + 0.4, "center".to_string(), 1)];
         events.extend(self.grip.iter().map(|(t, on)| (clock + *t as f64, "grip".to_string(), *on as u8)));
         let device = "brazo simulado".into();
-        Trace { formato: FORMAT.into(), version: 1, gesture: self.gesture, times: 1, none: false, synthetic: true, device, hz: hz as f64, events, samples }
+        Trace { formato: FORMAT.into(), version: 2, gesture: self.gesture, times: 1, none: false, synthetic: true, device, hz: hz as f64, power: None, way: None, events, samples }
     }
 
     fn play(&self, hz: f32) -> Played {
@@ -254,6 +303,74 @@ fn good(g: Gesture) -> Take {
     }
 }
 
+/// `good`, con lo que una persona diría de él: fuerza, dirección y, en lo que se hace de golpe, cuándo.
+fn labelled(g: Gesture, hz: f32) -> Trace {
+    let (way, cue) = match g {
+        Gesture::Bowl => (Some(Way::Straight), Some(1.425)),
+        Gesture::Racket => (Some(Way::Left), Some(1.25)),
+        Gesture::Paddle => (Some(Way::Left), Some(1.015)),
+        Gesture::Bow => (Some(Way::Right), Some(2.0)),
+        Gesture::Blade => (Some(Way::Left), Some(1.075)),
+        Gesture::Golf => (Some(Way::Straight), Some(2.525)),
+        Gesture::Disc => (None, Some(1.26)),
+        Gesture::Hoop => (Some(Way::Up), Some(1.175)),
+        Gesture::Bat => (Some(Way::Left), Some(1.4)),
+        Gesture::Pitch => (Some(Way::Straight), Some(1.275)),
+        Gesture::Punch => (Some(Way::Straight), Some(0.725)),
+        Gesture::Board => (None, Some(1.05)),
+        Gesture::Canoe | Gesture::Pedal => (Some(Way::Left), None),
+        Gesture::Handlebar | Gesture::FlyBody | Gesture::FlyPlane => (Some(Way::Right), None),
+    };
+    let mut t = Trace { times: times(g), way, power: cue.map(|_| if g == Gesture::Hoop { Effort::Hard } else { Effort::Normal }), ..good(g).record(hz) };
+    t.events.extend(cue.map(|c| (5000.0 + c, "cue".to_string(), 1)));
+    t.events.sort_by(|a, b| a.0.total_cmp(&b.0));
+    t
+}
+
+/// Con una etiqueta de fuerza, de dirección o con señales de «¡Ya!», ¿sale también eso?
+fn check_labels(trace: &Trace, p: &Played) -> Result<(), String> {
+    let g = trace.gesture;
+    // (segundo, fuerza, lado, altura) de cada vez.
+    let did: Vec<(f32, f32, f32, f32)> = p
+        .acts
+        .iter()
+        .filter_map(|&(t, a)| match a {
+            Act::Throw(s) if g.releases() => Some((t.min(p.controls.last()?.0) - s.ago, s.power, s.side, s.lift)),
+            Act::Swing(s) if g.strikes() => Some((t - s.ago, s.power, s.side, s.lift)),
+            Act::Hop(k) => Some((t, k, 0.0, 1.0)),
+            _ => None,
+        })
+        .collect();
+    if let Some(want) = trace.power
+        && let Some(d) = did.iter().find(|d| !want.range().contains(&d.1))
+    {
+        return Err(format!("{g:?}: fuerza {:.2} y se hizo {want:?}", d.1));
+    }
+    if let Some(want) = trace.way {
+        // Al lanzar por delante del cuerpo, un poco ya es «a un lado».
+        let least = if g.releases() || g == Gesture::Golf { 0.1 } else { 0.3 };
+        let first = p.sides().chars().next().map(|c| if c == 'I' { -1.0 } else { 1.0 });
+        let steered = || p.controls.iter().map(|(_, c)| if g == Gesture::Handlebar { c.wheel } else { c.lean.x }).find(|v| v.abs() > 0.4);
+        let bad = match first.or_else(|| did.is_empty().then(steered).flatten()) {
+            Some(side) => !want.fits(side, 0.0, least),
+            None => did.iter().any(|d| !want.fits(d.2, d.3, least)),
+        };
+        if bad {
+            return Err(format!("{g:?}: se hizo hacia {want:?}: {did:.2?}"));
+        }
+    }
+    // Una persona se adelanta o se retrasa a la señal; el brazo simulado, no.
+    let slack = if trace.synthetic { 0.12 } else { 0.4 };
+    let start = trace.samples.first().map_or(0.0, |s| s[0]);
+    for (at, _, _) in trace.events.iter().filter(|e| e.1 == "cue") {
+        let at = (at - start) as f32;
+        if !did.is_empty() && did.iter().filter(|d| (d.0 - at).abs() < slack).count() != 1 {
+            return Err(format!("{g:?}: la señal fue en {at:.2} y salió {did:.2?}"));
+        }
+    }
+    Ok(())
+}
+
 /// ¿Ha salido de aquí el gesto que dice la etiqueta, y las veces que dice?
 fn check(trace: &Trace, p: &Played) -> Result<(), String> {
     let g = trace.gesture;
@@ -278,7 +395,10 @@ fn check(trace: &Trace, p: &Played) -> Result<(), String> {
         n
     };
     let want = if trace.none { 0 } else { trace.times };
-    if count == want { Ok(()) } else { Err(format!("{g:?}: {count} en vez de {want}: {:?}", p.acts)) }
+    if count != want {
+        return Err(format!("{g:?}: {count} en vez de {want}: {:?}", p.acts));
+    }
+    if trace.none { Ok(()) } else { check_labels(trace, p) }
 }
 
 /// Veces que cuenta el movimiento de `good`.
@@ -309,6 +429,30 @@ fn every_gesture_is_recognised_at_any_rate_and_heading() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Las etiquetas sirven de algo: el mismo movimiento con otra fuerza, otro lado u otro momento no pasa.
+#[test]
+fn labels_catch_what_counting_does_not() {
+    for hz in RATES {
+        for g in Gesture::ALL {
+            let t = labelled(g, hz);
+            let p = play(&t, 1.0);
+            assert_eq!(check(&t, &p), Ok(()), "{hz}");
+            let fails = |t: Trace| assert!(check(&t, &p).is_err(), "{g:?} {hz}: {:?} {:?} {:?}", t.power, t.way, t.events);
+            if g.strikes() || g.releases() {
+                fails(Trace { power: Some(Effort::Soft), ..t.clone() });
+                let late = t.events.iter().cloned().map(|e| if e.1 == "cue" { (e.0 + 0.3, e.1, e.2) } else { e }).collect();
+                fails(Trace { events: late, ..t.clone() });
+            }
+            let other = match t.way {
+                Some(Way::Left | Way::Up | Way::Straight) => Way::Right,
+                Some(_) => Way::Left,
+                None => continue,
+            };
+            fails(Trace { way: Some(other), ..t.clone() });
+        }
+    }
 }
 
 /// Una mano que tiembla, que gesticula despacio o que baja el brazo no hace nada.
@@ -528,6 +672,80 @@ fn golf_counts_the_backswing_and_the_way_down() {
     }
 }
 
+/// Quien duda con el palo arriba golpea igual cuando se decide; un putt muy suave cuenta porque pasa
+/// de la bola, y dejar el palo en la bola, al ritmo que sea, no.
+#[test]
+fn golf_waits_for_those_who_doubt_and_hears_the_softest_putt() {
+    for hz in RATES {
+        for axis in [Vec3::X, Vec3::Z, Vec3::NEG_Z] {
+            // La postura de cada uno junto a la bola: colgando, o con el palo algo por delante.
+            for hold in [hang(), hang() * Quat::from_rotation_x(0.35)] {
+                let swing = |keys: &[(f32, f32)]| Take::new(Gesture::Golf, hold).turn(axis, keys).play(hz);
+                for doubt in [0.5, 1.8, 3.0, 5.0] {
+                    let p = swing(&[(0.8, 0.0), (1.7, -1.5), (1.7 + doubt, -1.5), (2.15 + doubt, 1.2), (3.6 + doubt, 0.0)]);
+                    let [s] = p.swings()[..] else { panic!("duda {doubt} {axis} {hz}: {:?}", p.acts) };
+                    assert!(s.power > 0.6, "duda {doubt} {axis} {hz}: {s:?}");
+                }
+                for (back, time) in [(0.5, 1.4), (0.35, 1.0), (0.28, 0.9)] {
+                    let p = swing(&[(0.8, 0.0), (1.5, -back), (1.7, -back), (1.7 + time, back), (3.6 + time, 0.0)]);
+                    let [s] = p.swings()[..] else { panic!("putt de {back} {axis} {hz}: {:?}", p.acts) };
+                    assert!((0.05..0.25).contains(&s.power), "putt de {back} {axis} {hz}: {s:?}");
+                }
+                for time in [1.2, 1.8, 2.8] {
+                    let p = swing(&[(0.8, 0.0), (1.5, -0.4), (1.8, -0.4), (1.8 + time, 0.0), (5.0, 0.0)]);
+                    assert!(p.swings().is_empty(), "dejarlo en {time} {axis} {hz}: {:?}", p.acts);
+                }
+            }
+        }
+    }
+}
+
+/// Ni un mando descentrado ni un brazo flojo se tragan la bola; sin balanceo, sigue en la mano.
+#[test]
+fn a_bowl_never_vanishes() {
+    for hz in RATES {
+        for drift in [0.6, 1.2, 1.57, -1.57, 2.4, PI] {
+            let p = Take { drift, ..good(Gesture::Bowl) }.play(hz);
+            assert!(matches!(p.throws()[..], [s] if s.power > 0.6), "girado {drift} {hz}: {:?}", p.acts);
+        }
+        for k in [0.15, 0.2, 0.3] {
+            let p = good(Gesture::Bowl).turn(Vec3::X, &[(0.6, 0.0), (1.2, -0.9 * k), (1.65, 1.3 * k), (2.5, 0.2 * k)]).play(hz);
+            assert!(matches!(p.throws()[..], [s] if (LIMP..0.45).contains(&s.power) && s.side.abs() < 0.4), "flojo {k} {hz}: {:?}", p.acts);
+        }
+        for drift in [0.0, 1.57] {
+            for off in [0.55, 1.0] {
+                let p = Take { drift, grip: vec![(0.5, true), (off, false)], ..good(Gesture::Bowl) }.play(hz);
+                assert!(p.throws().is_empty() && p.acts.iter().any(|a| a.1 == Act::Drop), "{drift} {off} {hz}: {:?}", p.acts);
+            }
+        }
+    }
+}
+
+/// La deriva del giroscopio se corrige sola en las pausas, poco a poco; jugando, o con el móvil
+/// mirando a otro lado, el centro no se toca.
+#[test]
+fn pauses_take_the_drift_away() {
+    let aim = |drift: f32, gesture: Option<Gesture>, seconds: f32| {
+        let trace = Take { drift, ..Take::new(Gesture::Racket, FLAT) }.turn(Vec3::X, &[(seconds, 0.0)]).record(60.0);
+        let (mut t, mut c, mut out) = (Tracker::default(), Control::default(), vec![]);
+        for (k, m) in trace.samples.iter().enumerate() {
+            if k == 24 {
+                t.center();
+            }
+            let s = Sample::from_phone(m, |s| t.clock(s)).unwrap();
+            t.feed(s, gesture, 1.0, &mut c, &mut out);
+        }
+        let way = t.blade() * Vec3::NEG_Z;
+        f32::atan2(-way.x, -way.z)
+    };
+    for drift in [0.15, -0.15, 0.3] {
+        assert!(aim(drift, None, 5.0).abs() < 0.03, "{drift}: {}", aim(drift, None, 5.0));
+        assert!((aim(drift, None, 2.0) - drift).abs() < 0.2, "de golpe no");
+        assert!((aim(drift, Some(Gesture::Racket), 5.0) - drift).abs() < 0.02, "jugando no");
+    }
+    assert!((aim(0.8, None, 5.0) - 0.8).abs() < 0.02);
+}
+
 #[test]
 fn punches_need_no_turn_and_go_where_the_fist_goes() {
     for hz in RATES {
@@ -694,7 +912,7 @@ fn recorded_traces_give_their_gesture() {
     for path in std::fs::read_dir(folder()).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "json")) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let trace: Trace = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!((trace.formato.as_str(), trace.version), (FORMAT, 1), "{name}");
+        assert!(trace.formato == FORMAT && (1..=2).contains(&trace.version), "{name}");
         assert!(trace.samples.len() > 10, "{name}: vacía");
         if let Err(e) = check(&trace, &play(&trace, 1.0)) {
             bad.push(format!("{name}: {e}"));
@@ -713,7 +931,7 @@ fn write_synthetic_traces() {
     let write = |name: String, trace: Trace| std::fs::write(folder().join(name), serde_json::to_string(&trace).unwrap() + "\n").unwrap();
     for g in Gesture::ALL {
         let label = serde_json::to_value(g).unwrap().as_str().unwrap().to_string();
-        write(format!("sintetica-{label}.json"), Trace { times: times(g), ..good(g).record(60.0) });
+        write(format!("sintetica-{label}.json"), labelled(g, 60.0));
     }
     let idle = Take { tremor: 0.015, ..Take::new(Gesture::Racket, FLAT) }.turn(Vec3::X, &[(0.8, 0.0), (2.2, 0.5), (3.8, 0.0)]);
     write("sintetica-nada-racket.json".into(), Trace { none: true, ..idle.record(60.0) });

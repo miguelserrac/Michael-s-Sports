@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::ai;
 use super::field::{self, CATCHER, HOMES, Moment, PITCHER, Play, base};
-use super::flight::{self, HAND, Hit, Kind, Pitch, ZONE, contact, deliver, fly, haste, margin};
+use super::flight::{self, HAND, HASTE, Hit, Kind, MARGIN, Pitch, ZONE, contact, deliver, fly};
 use super::rules::{Call, Game, INNINGS, MERCY, Next, Verdict};
 use super::scene::{self, DYES, Digit, Prop, TEAMS};
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
@@ -347,6 +347,12 @@ fn head(p: Vec3) -> Vec3 {
     p + Vec3::Y * 2.35
 }
 
+/// Lo que tarda una recta: a quien batea con ayuda, más.
+fn pace(court: &Court, batter: usize) -> f32 {
+    let [a, b, c] = HASTE;
+    court.ease(batter, a, b, c)
+}
+
 /// Lo que hace una persona.
 fn gesture(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, i: usize, act: Act) {
     if i == p.pitcher && p.step == Step::Ready {
@@ -356,8 +362,8 @@ fn gesture(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, i:
                 sfx_with(&mut kit.commands, Sfx::Move, 0.5, 1.0);
             },
             Act::Throw(g) if p.t > 0.35 => {
-                let level = court.level();
-                p.pitch = deliver(&g, p.kind, haste(level), ai::aim_help(level), &mut |sd| gauss(0.0, sd));
+                let [a, b, c] = ai::AIM_HELP;
+                p.pitch = deliver(&g, p.kind, pace(court, p.batter), court.ease(i, a, b, c), &mut |sd| gauss(0.0, sd));
                 windup(p, s, 0.42);
             }
             _ => {}
@@ -372,7 +378,8 @@ fn gesture(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, i:
         Step::Windup(_) => fx::pop_text(kit, head(STANCE), "Espera la bola", 26.0, hex(0x3f6f8a), 0.8),
         Step::Flight => {
             let late = p.air - g.ago - (p.pitch.time - LEAD);
-            swing(p, court.level(), g, late, margin(court.level()));
+            let [a, b, c] = MARGIN;
+            swing(p, court.level(), g, late, court.ease(i, a, b, c));
         }
         _ => {}
     }
@@ -420,7 +427,7 @@ fn advance(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, ca
             if robot && p.t > p.pause || p.t > limit && !court.control(p.pitcher).grip || p.t > LIMIT {
                 let form = if robot { p.form[p.pitcher] } else { 0.35 };
                 court.lapse(p.pitcher);
-                p.pitch = ai::pitch(form, &p.game, p.last, haste(court.level()), &mut noise);
+                p.pitch = ai::pitch(form, &p.game, p.last, pace(court, p.batter), &mut noise);
                 windup(p, s, ARM + if p.pitch.kind == Kind::Slow { 0.12 } else { 0.0 });
             }
         }
