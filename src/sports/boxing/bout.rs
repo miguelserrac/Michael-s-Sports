@@ -13,10 +13,10 @@ pub const ROUND: f32 = 50.0;
 pub const REST: f32 = 5.0;
 /// Con ayuda: los golpes de la CPU se ven venir más, los que llegan duelen menos, el contragolpe
 /// tiene más margen y los propios cansan menos.
-const EARLIER: f32 = 1.35;
-const SOFTER: f32 = 0.55;
-const COUNTER: [f32; 2] = [0.17, 0.34];
-const EASIER: f32 = 0.75;
+const EARLIER: f32 = 1.12;
+const SOFTER: f32 = 0.85;
+const COUNTER: [f32; 2] = [0.17, 0.20];
+const EASIER: f32 = 0.9;
 /// Lo que tarda en contar cada número.
 pub const COUNT: f32 = 0.85;
 /// Lo buena que es la CPU y lo que se perdona, en fácil, medio y difícil.

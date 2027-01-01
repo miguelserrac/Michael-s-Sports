@@ -80,7 +80,6 @@ mod tests {
     use super::*;
     use crate::play::gauss;
     use crate::sports::archery::course::{ARROWS, COURSES};
-    use crate::state::Difficulty;
 
     /// Un recorrido entero de la CPU.
     fn course(option: usize, skill: f32) -> u32 {
