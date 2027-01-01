@@ -627,6 +627,17 @@ pub fn check(p: &mut Ui, x: f32, y: f32, s: f32) {
     });
 }
 
+/// Esta persona juega con el dedo, sin sensores: una mano en su redondel.
+pub fn touch_badge(p: &mut Ui, x: f32, y: f32, s: f32, hand: Handle<Image>) {
+    p.spawn((
+        Node { border: UiRect::all(px((s * 0.07).max(1.5))), border_radius: BorderRadius::MAX, ..centered(at(x, y, s, s)) },
+        BackgroundColor(Color::WHITE),
+        BorderColor::all(SKY),
+        soft_shadow(0.2),
+    ))
+    .with_children(|p| glyph(p, s * 0.8, hand, darken(SKY, 0.35)));
+}
+
 /// Retrato redondo de un avatar con aro de color.
 pub fn portrait(p: &mut Ui, s: f32, color: Color, image: Handle<Image>) {
     p.spawn((
@@ -647,6 +658,22 @@ pub fn portrait(p: &mut Ui, s: f32, color: Color, image: Handle<Image>) {
             Node { width: Val::Percent(100.0), height: Val::Percent(100.0), border_radius: BorderRadius::MAX, ..default() },
             ImageNode::new(image),
         ));
+    });
+}
+
+/// Señal de que alguien juega con ayuda: un «+» verde en la esquina de su cara, de lado `s`.
+pub fn help_mark(p: &mut Ui, s: f32) {
+    let d = (s * 0.42).max(20.0);
+    p.spawn((
+        Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::MAX, ..at(-d * 0.15, s - d * 0.85, d, d) },
+        BackgroundColor(hex(0x1f9d6b)),
+        BorderColor::all(Color::WHITE),
+    ))
+    .with_children(|p| {
+        for (w, h) in [(0.56, 0.18), (0.18, 0.56)] {
+            let inner = d - 4.0;
+            p.spawn((Node { border_radius: BorderRadius::all(px(1.0)), ..at(inner * (1.0 - w) / 2.0, inner * (1.0 - h) / 2.0, inner * w, inner * h) }, BackgroundColor(Color::WHITE)));
+        }
     });
 }
 

@@ -21,7 +21,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Piece};
 use crate::play::intro::Skip;
 use crate::play::replay::{Recorded, Replay};
-use crate::play::{Actor, Court, crowd, fx, gauss, rank};
+use crate::play::{Actor, Court, Report, crowd, fx, gauss, leaders, rank, untie};
 use crate::progress::Progress;
 use crate::sky;
 use crate::state::*;
@@ -148,6 +148,18 @@ impl Round {
         self.cards.iter().map(|c| c.over(&self.pars)).collect()
     }
 
+    /// Con los mismos golpes, decide el mejor último hoyo; si no, el anterior, y así hacia atrás.
+    fn reports(&self) -> Vec<Report> {
+        let (over, n, word) = (self.over(), self.cards.len(), self.craft.stroke());
+        let marks: Vec<Option<f32>> = over.iter().map(|o| Some(*o as f32)).collect();
+        let mut v = rank(&marks, true, |i| {
+            let under = if over[i] == 0 { "Al par".to_string() } else { signed(over[i]) };
+            if n < 5 { format!("{under}, {} {word}s", self.cards[i].strokes()) } else { under }
+        });
+        untie(&mut v, |i| self.cards[i].countback(), |i| rules::explain(&self.cards, &self.holes, &over, i));
+        v
+    }
+
     fn last_hole(&self) -> bool {
         self.now + 1 == self.holes.len()
     }
@@ -204,14 +216,14 @@ impl Round {
     }
 
     /// Prepara el golpe que toca: palo, dirección y fuerza.
-    fn read(&mut self, tool: usize, level: Difficulty) {
+    fn read(&mut self, tool: usize, line: f32) {
         self.tool = tool;
         let p = self.balls_at();
         self.to = self.craft.target(&self.field, p, tool);
         let straight = (self.to - p).xz().normalize_or(Vec2::NEG_Y);
         let best = self.craft.solve(&self.field, p, tool, self.to, self.wind);
         // En fácil, la línea ya cuenta con la caída y el viento; en difícil, eso es cosa tuya.
-        self.base = straight.lerp(best.dir, level.pick(1.0, 0.55, 0.0)).normalize_or(straight);
+        self.base = straight.lerp(best.dir, line).normalize_or(straight);
         (self.angle, self.need) = (0.0, best.power);
         self.seen = (usize::MAX, 0.0, 0.0);
     }
@@ -322,7 +334,7 @@ pub fn start(kit: &mut Kit, session: &Session, game: &crate::play::Match, progre
         verdict: default(),
         field,
     };
-    r.read(craft.choose(&r.field, tee), Difficulty::Easy);
+    r.read(craft.choose(&r.field, tee), 1.0);
     for i in 0..n {
         let at = r.spot(i, n);
         let e = fx::player(kit, session, i, at, if i == 0 { craft.poses(r.tool).0 } else { Anim::Idle });
@@ -425,13 +437,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
         }
         Step::Finale => {
             if r.t > 3.0 {
-                let over = r.over();
-                let marks: Vec<Option<f32>> = over.iter().map(|o| Some(*o as f32)).collect();
-                let (cards, word) = (r.cards.clone(), r.craft.stroke());
-                court.finish(rank(&marks, true, |i| {
-                    let under = if over[i] == 0 { "Al par".to_string() } else { signed(over[i]) };
-                    if n < 5 { format!("{under}, {} {word}s", cards[i].strokes()) } else { under }
-                }));
+                court.finish(r.reports());
             }
         }
     }
@@ -451,6 +457,11 @@ fn tee_up(kit: &mut Kit, r: &mut Round) {
     for e in r.set.grid.drain(..).chain(r.set.lamps.drain(..)) {
         kit.commands.entity(e).try_despawn();
     }
+}
+
+/// Cuánto cuenta ya la línea con la caída y el viento.
+fn line(court: &Court, i: usize) -> f32 {
+    court.ease(i, 1.0, 0.55, 0.0).min(1.0)
 }
 
 /// Vuelo de la bandera a la salida, con el nombre del hoyo.
@@ -485,7 +496,7 @@ fn present(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft) 
     *w.chart = Chart { plan: Some(plan), image, cup: r.field.cup, shown: false, ..default() };
     *w.tended = Tended { hole: k, out: false };
     r.tool = r.craft.choose(&r.field, r.field.tee);
-    r.read(r.tool, court.level());
+    r.read(r.tool, court.level().pick(1.0, 0.55, 0.0));
     let f = &r.field;
     let back = (f.tee - f.cup).with_y(0.0).normalize_or(Vec3::Z);
     let side = Vec3::new(-back.z, 0.0, back.x);
@@ -524,7 +535,7 @@ fn next(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, act
     // El viento cambia un poco de un golpe a otro.
     r.wind = r.breeze * (0.85 + 0.3 * rand::random::<f32>());
     let ball = r.balls[i];
-    r.read(r.craft.choose(&r.field, ball), court.level());
+    r.read(r.craft.choose(&r.field, ball), line(court, i));
     equip(kit, r, i);
     let (eye, look, fov) = r.framing();
     // Si la siguiente bola está al lado, se va andando; si no, se corta.
@@ -609,7 +620,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
     if court.bot(i) {
         let shot = *r.plan.get_or_insert_with(|| r.craft.plan(&r.field, r.balls[i], r.wind, r.form[i], &mut |sd| gauss(0.0, sd)));
         if shot.tool != r.tool {
-            r.read(shot.tool, court.level());
+            r.read(shot.tool, line(court, i));
             equip(kit, r, i);
         }
         // Va llevando la línea a su sitio y levanta el palo.
@@ -638,7 +649,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
             match act {
                 Act::Key(k) if (k as usize) < tools => {
                     let angle = r.angle;
-                    r.read(k as usize, court.level());
+                    r.read(k as usize, line(court, i));
                     r.angle = angle;
                     equip(kit, r, i);
                     w.tended.out = r.craft.putts(r.tool);
@@ -661,7 +672,7 @@ fn aim(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, acto
                         continue;
                     }
                     r.refresh(live);
-                    let aid = court.level().pick(0.85, 0.5, 0.12);
+                    let aid = court.ease(i, 0.85, 0.5, 0.12).min(1.0);
                     let shot = r.craft.shoot(r.tool, r.dir(), g, c.source, r.need, aid);
                     fire = Some((shot, if c.source == Source::Sensors { 0.07 } else { r.craft.delay(r.tool) }));
                 }
@@ -1083,12 +1094,13 @@ pub fn names(r: Option<Res<Round>>, mut labels: Query<&mut WorldLabel>) {
 fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, actors: &mut Actors) {
     let n = court.n();
     let over = r.over();
-    let places = rules::places(&over);
-    let first = places.iter().position(|p| *p == 1).unwrap_or(0);
-    let tie = places.iter().filter(|p| **p == 1).count() > 1;
-    let text = if n == 1 { if over[0] == 0 { "¡Al par!".into() } else { format!("{} al par", signed(over[0])) } } else if tie { "¡Empate!".into() } else { format!("¡Gana {}!", court.session.name(first)) };
+    let reports = r.reports();
+    let places: Vec<usize> = reports.iter().map(|r| r.place).collect();
+    court.hail(leaders(&reports));
     let c = &mut kit.commands;
-    fx::shout(c, &text, PLAYER_COLORS[first], 2.8);
+    if n == 1 {
+        fx::shout(c, &if over[0] == 0 { "¡Al par!".into() } else { format!("{} al par", signed(over[0])) }, PLAYER_COLORS[0], 2.8);
+    }
     sfx(c, Sfx::Fanfare);
     sfx(c, Sfx::Cheer);
     w.crowd.cheer(1.0);
@@ -1151,7 +1163,7 @@ fn show(kit: &mut Kit, r: &mut Round, court: &Court, w: &mut Stagecraft, props: 
     // Línea de tiro, de persona: cuanto más difícil, menos se enseña.
     let human = me.is_some_and(|i| !court.bot(i));
     let line = turn_on && human && r.step == Step::Aim && !r.preview.path.is_empty();
-    let reach = court.level().pick(1.0, 0.55, 0.28);
+    let reach = me.map_or(1.0, |i| court.ease(i, 1.0, 0.55, 0.28).min(1.0));
     let total = r.preview.time();
     let span = if putt { total } else { r.preview.air.max(0.5) } * reach;
     let march = (court.t() * 0.9).fract();
@@ -1177,7 +1189,7 @@ fn show(kit: &mut Kit, r: &mut Round, court: &Court, w: &mut Stagecraft, props: 
     });
     set(r.set.beam, scene::follow(&w.rig));
     // El aro marca hasta dónde llega con la fuerza justa.
-    let ring = line && !putt && court.level() != Difficulty::Hard;
+    let ring = line && !putt && (court.level() != Difficulty::Hard || me.is_some_and(|i| court.session.aided(i)));
     let end = r.preview.end;
     set(r.set.ring, if ring {
         let n = r.frame.way(r.field.normal(end.xz()));
@@ -1231,7 +1243,7 @@ fn board(court: &mut Court, r: &Round) {
     }
     let gauge = matches!(r.step, Step::Aim | Step::Strike(_)) || r.step == Step::Fly && r.t < 0.7;
     if gauge {
-        let wide = court.level().pick(0.085, 0.055, 0.035);
+        let wide = court.ease(i, 0.085, 0.055, 0.035);
         let need = r.need.clamp(0.05, 1.0);
         let good = (r.power - r.need).abs() < wide;
         let color = if r.power > 1.0 { hex(0xe5484d) } else if good { hex(0x2fbf62) } else { hex(0xff9d2e) };

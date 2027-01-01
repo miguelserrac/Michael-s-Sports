@@ -10,7 +10,7 @@ use super::{ten, throw};
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::play::hud::{Corner, Piece};
-use crate::play::{fx, gauss, rank};
+use crate::play::{Report, fx, gauss, leaders, rank, untie};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
@@ -31,6 +31,16 @@ pub struct Hundred {
 impl Hundred {
     fn sum(&self, i: usize) -> u32 {
         self.balls[i].iter().sum()
+    }
+
+    /// Con los mismos bolos, gana la mejor bola.
+    fn reports(&self) -> Vec<Report> {
+        let n = self.balls.len();
+        let best = |i: usize| self.balls[i].iter().max().copied().unwrap_or(0);
+        let marks: Vec<_> = (0..n).map(|i| Some(self.sum(i) as f32)).collect();
+        let mut v = rank(&marks, false, |i| ten::brief(n, format!("{} bolos, la mejor bola {}", self.sum(i), best(i))));
+        untie(&mut v, best, |i| format!("desempata con una bola de {}", best(i)));
+        v
     }
 }
 
@@ -67,8 +77,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Hundred>) {
         b.end = Some(t - h.court.dt());
         stage.run(&mut h, "");
         if t <= 0.0 {
-            let marks: Vec<_> = (0..n).map(|i| Some(b.sum(i) as f32)).collect();
-            h.court.finish(rank(&marks, false, |i| ten::brief(n, format!("{} bolos, la mejor bola {}", b.sum(i), b.balls[i].iter().max().unwrap_or(&0)))));
+            h.court.finish(b.reports());
         }
         return;
     }
@@ -116,8 +125,9 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Hundred>) {
     stage.collect(0, false);
     if b.balls.iter().all(|v| v.len() >= BALLS) {
         b.end = Some(2.6);
-        let best = (0..n).max_by_key(|i| b.sum(*i)).unwrap_or(0);
-        stage.farewell(&mut h, best);
+        let won = leaders(&b.reports());
+        stage.farewell(&mut h, won[0]);
+        h.court.hail(won);
         return;
     }
     let next = (me + 1) % n;

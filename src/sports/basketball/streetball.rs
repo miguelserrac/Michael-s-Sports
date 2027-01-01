@@ -85,7 +85,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let teams = sides(6, &people, game.champion, game.option == 1);
     game.teams = Some(teams.clone());
     let level = lobby.difficulty;
-    let s = Street::new(std::array::from_fn(|i| teams[i]), human, [level.pick(0.35, 0.62, 0.86); 6], feel::aid(level));
+    let mut s = Street::new(std::array::from_fn(|i| teams[i]), human, [level.pick(0.35, 0.62, 0.86); 6], feel::aid(level));
+    s.aid = std::array::from_fn(|i| feel::aid_of(&session, level, i));
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
     scene::people(&mut kit, &mut kids);
@@ -331,7 +332,7 @@ fn tell(e: News, c: &mut Scrap, kit: &mut Kit, court: &mut Court, rig: &mut Came
         }
         News::End => {
             let t = usize::from(c.s.score[1] > c.s.score[0]);
-            fx::shout(&mut kit.commands, &format!("¡Ganan los {}!", TEAMS[t]).replace("los ", "las "), DYES[t], 2.6);
+            court.hail((0..6).filter(|i| c.s.bodies[*i].team == t).collect());
             sfx(&mut kit.commands, Sfx::Fanfare);
             sfx_with(&mut kit.commands, Sfx::Cheer, 1.0, 1.0);
             mood.cheer(1.0);

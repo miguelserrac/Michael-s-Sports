@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::avatar::AvatarSpec;
 use crate::catalog::{ActivityId, Sport};
 use crate::play::Match;
 use crate::state::{Lobby, Session};
@@ -46,6 +47,8 @@ pub struct Profile {
     pub bests: BTreeMap<String, (f32, u64)>,
     /// Tests de forma hechos, del más antiguo al último.
     pub fitness: Vec<Fit>,
+    /// Tutoriales ya vistos, por `Spec::slug` o `Drill::slug`.
+    pub lessons: Vec<String>,
 }
 
 /// Resultado de un test de forma: tres notas de 0 a 100.
@@ -150,6 +153,22 @@ impl Progress {
             p.medals.values_mut().for_each(|m| *m = (*m).min(4));
             let mut seen = std::collections::HashSet::new();
             p.badges.retain(|b| seen.insert(b.clone()));
+            seen.clear();
+            p.lessons.retain(|l| seen.insert(l.clone()));
+        }
+    }
+
+    /// ¿Ha visto ya este avatar este tutorial?
+    pub fn knows(&self, id: &str, lesson: &str) -> bool {
+        self.of(id).is_some_and(|p| p.lessons.iter().any(|l| l == lesson))
+    }
+
+    /// Apunta que lo ha visto.
+    pub fn learn(&mut self, who: &AvatarSpec, lesson: &str) {
+        if !self.knows(&who.id, lesson) {
+            let me = self.profiles.entry(who.id.clone()).or_default();
+            me.name = who.name.clone();
+            me.lessons.push(lesson.into());
         }
     }
 
@@ -273,8 +292,9 @@ impl Gain {
     }
 }
 
-/// Anota una partida acabada. Los entrenamientos no tocan la habilidad: dan medallas.
-pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Progress, records: &mut Records) -> Vec<Gain> {
+/// Anota una partida acabada. Los entrenamientos no tocan la habilidad: dan medallas. `room`: las
+/// personas que hay en la sala, también las que solo miraban.
+pub fn settle(game: &Match, session: &Session, lobby: &Lobby, room: usize, progress: &mut Progress, records: &mut Records) -> Vec<Gain> {
     let (id, spec) = (game.id, game.spec());
     let sport = id.sport();
     let when = now();
@@ -310,7 +330,6 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
             p => progress.skill(&p.spec.id, sport),
         })
         .collect();
-    let people = session.players.iter().filter(|p| !p.cpu).count();
     let mut gains = vec![];
     for (i, r) in game.reports.iter().enumerate() {
         let p = &session.players[i];
@@ -325,8 +344,11 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
             .filter(|(j, _)| *j != i && !game.allies(i, *j))
             .map(|(j, o)| (ratings[j], if r.place < o.place { 1.0 } else if r.place == o.place { 0.5 } else { 0.0 }))
             .collect();
-        let after = if rivals.is_empty() { skill::solo(before, r.mark, spec.solo, spec.mark.lower) } else { skill::versus(before, &rivals) };
-        let record = r.mark.is_some_and(|m| records.mark_by(id, &p.spec.name, &p.spec.id, m));
+        let after = if rivals.is_empty() { skill::solo(before, r.mark.map(|m| m / game.part.unwrap_or(1.0)), spec.solo, spec.mark.lower) } else { skill::versus(before, &rivals) };
+        // Con una partida corta no se bate ninguna marca.
+        let mark = r.mark.filter(|_| game.part.is_none());
+        // Con ayuda, la marca es propia, pero no de la casa.
+        let record = mark.filter(|_| !p.aid).is_some_and(|m| records.mark_by(id, &p.spec.name, &p.spec.id, m));
         let beat = game.champion.is_some_and(|c| game.reports.get(c).is_some_and(|o| r.place < o.place));
         let me = progress.profiles.entry(p.spec.id.clone()).or_default();
         me.name = p.spec.name.clone();
@@ -337,9 +359,9 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
         if line.len() > HISTORY {
             line.remove(0);
         }
-        let dare = (before < skill::RIVAL && after >= skill::RIVAL).then(|| sport.arena(id, i, people)).flatten();
+        let dare = (before < skill::RIVAL && after >= skill::RIVAL).then(|| sport.arena(id, i, room)).flatten();
         let old = me.best(id);
-        if let Some(m) = r.mark {
+        if let Some(m) = mark {
             me.mark(spec.slug, m, spec.mark.lower, when);
         }
         // La primera marca no es ninguna hazaña.
@@ -347,7 +369,7 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
         for (k, v) in r.stats.iter().filter(|s| s.1.is_finite()) {
             *me.totals.entry(format!("{}/{k}", spec.slug)).or_insert(0.0) += v;
         }
-        let new: Vec<usize> = (0..spec.badges.len()).filter(|b| !me.has(id, *b) && badges::earned(&spec.badges[*b].test, spec, r, beat, |s| me.total(id, s))).collect();
+        let new: Vec<usize> = (0..spec.badges.len()).filter(|b| !me.has(id, *b) && badges::earned(&spec.badges[*b].test, spec, mark, r, beat, |s| me.total(id, s))).collect();
         me.badges.extend(new.iter().map(|b| badge_key(id, *b)));
         gains.push(Gain { player: i, sport, before, after, badges: new, activity: id, record, personal, drill: None, dare });
     }
@@ -357,12 +379,11 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::avatar::AvatarSpec;
     use crate::play::{Report, rank};
     use crate::state::Player;
 
     fn table(cpu: usize) -> Session {
-        let who = |id: &str, cpu| Player { spec: AvatarSpec { id: id.into(), name: id.into(), ..default() }, cpu };
+        let who = |id: &str, cpu| Player { spec: AvatarSpec { id: id.into(), name: id.into(), ..default() }, cpu, aid: false };
         Session { players: std::iter::once(who("ana", false)).chain((0..cpu).map(|k| who(&format!("cpu{k}"), true))).collect() }
     }
 
@@ -376,7 +397,7 @@ mod tests {
     #[test]
     fn a_match_is_written_down_for_people_only() {
         let (mut p, mut r) = (Progress::default(), Records::default());
-        let g = settle(&play(&[150.0, 90.0]), &table(1), &Lobby::default(), &mut p, &mut r);
+        let g = settle(&play(&[150.0, 90.0]), &table(1), &Lobby::default(), 1, &mut p, &mut r);
         assert_eq!((g.len(), p.profiles.len()), (1, 1));
         assert!(g[0].after > g[0].before && g[0].record);
         let me = p.of("ana").unwrap();
@@ -384,9 +405,24 @@ mod tests {
         assert_eq!(me.skill(Sport::Bowling), g[0].after);
         assert_eq!(r.best(ActivityId::TenFrames).unwrap().value, 150.0);
         // Una marca peor no es récord.
-        let g = settle(&play(&[100.0, 120.0]), &table(1), &Lobby::default(), &mut p, &mut r);
+        let g = settle(&play(&[100.0, 120.0]), &table(1), &Lobby::default(), 1, &mut p, &mut r);
         assert!(!g[0].record);
         assert_eq!(p.of("ana").unwrap().won, 1);
+    }
+
+    /// A tres entradas no se baten récords de diez, pero la habilidad cuenta a proporción.
+    #[test]
+    fn a_short_game_breaks_no_records() {
+        let (mut p, mut r) = (Progress::default(), Records::default());
+        let mut m = play(&[60.0]);
+        m.part = Some(0.3);
+        let g = settle(&m, &table(0), &Lobby::default(), 1, &mut p, &mut r);
+        assert!(!g[0].record && !g[0].personal && r.marks.is_empty() && p.of("ana").unwrap().bests.is_empty());
+        // 60 en tres entradas vale lo que 200 en diez.
+        let (mut q, mut s) = (Progress::default(), Records::default());
+        let whole = settle(&play(&[200.0]), &table(0), &Lobby::default(), 1, &mut q, &mut s);
+        assert!((whole[0].after - g[0].after).abs() < 0.5);
+        assert!(whole[0].badges.contains(&0) && !g[0].badges.contains(&0));
     }
 
     #[test]
@@ -395,7 +431,7 @@ mod tests {
         for _ in 0..3 {
             let mut m = play(&[80.0]);
             m.reports[0].stats.insert("strikes", 2.0);
-            settle(&m, &table(0), &Lobby::default(), &mut p, &mut r);
+            settle(&m, &table(0), &Lobby::default(), 1, &mut p, &mut r);
         }
         assert_eq!(p.of("ana").unwrap().total(ActivityId::TenFrames, "strikes"), 6.0);
     }
@@ -407,7 +443,7 @@ mod tests {
         let mut go = |mark: f32| {
             let mut m = play(&[mark]);
             m.drill = Some(Drill::Spares);
-            settle(&m, &table(0), &Lobby::default(), &mut p, &mut r)[0].clone()
+            settle(&m, &table(0), &Lobby::default(), 1, &mut p, &mut r)[0].clone()
         };
         let [bronze, silver, ..] = Drill::Spares.info().medals;
         assert_eq!(go(silver).drill, Some((Drill::Spares, 2, true)));
@@ -422,7 +458,7 @@ mod tests {
     #[test]
     fn personal_bests_are_kept_with_their_date() {
         let (mut p, mut r) = (Progress::default(), Records::default());
-        let mut go = |mark: f32| settle(&play(&[mark]), &table(0), &Lobby::default(), &mut p, &mut r)[0].personal;
+        let mut go = |mark: f32| settle(&play(&[mark]), &table(0), &Lobby::default(), 1, &mut p, &mut r)[0].personal;
         assert_eq!([go(80.0), go(70.0), go(95.0)], [false, false, true]);
         let (v, when) = p.of("ana").unwrap().best(ActivityId::TenFrames).unwrap();
         assert!(v == 95.0 && when > 1_700_000_000);
@@ -440,10 +476,11 @@ mod tests {
         let me = p.profiles.entry("ana".into()).or_default();
         me.skill.insert("bolos".into(), vec![5_000.0; 200]);
         me.badges = vec!["a/1".into(), "a/1".into()];
+        me.lessons = vec!["golf".into(), "golf".into()];
         me.medals.insert("x".into(), 9);
         p.sanitize();
         let me = p.of("ana").unwrap();
-        assert_eq!((me.skill["bolos"].len(), me.skill["bolos"][0], me.badges.len(), me.medals["x"]), (HISTORY, 2000.0, 1, 4));
+        assert_eq!((me.skill["bolos"].len(), me.skill["bolos"][0], me.badges.len(), me.medals["x"], me.lessons.len()), (HISTORY, 2000.0, 1, 4, 1));
     }
 
     #[test]

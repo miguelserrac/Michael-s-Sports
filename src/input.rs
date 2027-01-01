@@ -308,7 +308,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(Screen::Match);
         app.init_resource::<ButtonInput<KeyCode>>().init_resource::<ButtonInput<MouseButton>>().init_resource::<Modal>().init_resource::<Typing>();
         app.init_resource::<PhoneViews>().insert_resource(Seats::new(&AvatarLibrary::default())).init_resource::<Controls>().add_message::<Move>().add_systems(Update, play);
-        app.insert_resource(Session { players: vec![Player { spec: default(), cpu: false }] }).insert_resource(Match::new(id, 0));
+        app.insert_resource(Session { players: vec![Player { spec: default(), cpu: false, aid: false }] }).insert_resource(Match::new(id, 0));
         app.world_mut().resource_mut::<Match>().phase = Phase::Tutorial;
         let mut step = |f: fn(&mut ButtonInput<KeyCode>)| {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();

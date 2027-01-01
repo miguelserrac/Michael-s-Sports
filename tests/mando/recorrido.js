@@ -14,6 +14,7 @@ const TODAS = fs.readdirSync(path.join(RAIZ, "src/sports"), { recursive: true })
   const j = await juego({ SERVE: "3000" }), n = await navegador();
   if (CAPTURAS) fs.mkdirSync(CAPTURAS, { recursive: true });
   const c = await n.newContext({ ...TELEFONO, viewport: { width: 390, height: 664 } }), p = await c.newPage(), cdp = await c.newCDPSession(p);
+  await p.addInitScript(() => localStorage.setItem("dedo", "1"));
   let malas = 0, vistas = [];
   const mal = t => { malas++; console.log("  ✗ " + t) };
   p.on("pageerror", e => mal("error en la página: " + e.message));

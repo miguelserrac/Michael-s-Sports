@@ -409,12 +409,28 @@ pub enum PhoneView {
     /// Los botones de la pantalla de la tele, para el anfitrión. `nav` enseña además la
     /// cruceta sin tener que desplegarla.
     Menu { title: String, text: String, groups: Vec<Group>, nav: bool },
-    Wait { title: String, text: String, edit: bool },
+    /// A la espera. `edit`: puede cambiar de avatar; `cheer`: ve la partida y puede mandar reacciones.
+    Wait {
+        title: String,
+        text: String,
+        edit: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        cheer: bool,
+    },
     /// Sala, para quien no es el anfitrión.
     Lobby { title: String, text: String, ready: bool },
     /// Tutorial. Cada paso: con sensores y tocando la pantalla. Se puede practicar el gesto; solo
-    /// el anfitrión lleva el botón de empezar.
-    Lesson { title: String, steps: Vec<[&'static str; 2]>, gesture: Gesture, strap: bool, buttons: Vec<Button> },
+    /// el anfitrión lleva el botón de empezar. `ready`: si ha dicho que está listo; `None`, no hace
+    /// falta decirlo.
+    Lesson {
+        title: String,
+        steps: Vec<[&'static str; 2]>,
+        gesture: Gesture,
+        strap: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ready: Option<bool>,
+        buttons: Vec<Button>,
+    },
     /// Apuntar a la tele y tocar «Centrar».
     Center { title: String, text: String },
     /// Mando de un deporte. Con `enabled` a falso se ve, pero lo que haga no cuenta.
@@ -443,7 +459,7 @@ impl PhoneView {
 
     /// ¿Se ve a otro jugar?
     pub fn cheers(&self) -> bool {
-        matches!(self, PhoneView::Watch { .. })
+        matches!(self, PhoneView::Watch { .. } | PhoneView::Wait { cheer: true, .. })
     }
 
     /// ¿Solo ha cambiado el texto de un mando? Un marcador que corre puede esperar un instante;

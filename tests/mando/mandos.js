@@ -2,7 +2,7 @@
 // de los sensores y la grabadora. Uso: node tests/mando/mandos.js [carpeta de capturas]
 const fs = require("fs");
 const path = require("path");
-const { juego, navegador, exige, TELEFONO } = require("./comun");
+const { juego, navegador, espera, exige, elige, TELEFONO } = require("./comun");
 
 const CAPTURAS = process.argv[2];
 let ultimo = [];
@@ -130,6 +130,19 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
   await p.locator(".teclas button").nth(1).tap(); await pausa(60);
   exige(JSON.stringify(de("key")) === '[{"t":"key","id":1}]', "teclas del mando");
 
+  // Dos dedos inclinan el disco; lo lanza el primero.
+  await mando("disc", { grip: "Coger el disco" });
+  for (const lado of [1, -1]) {
+    const [x, y] = await caja(".zona"), cdp = await p.context().newCDPSession(p);
+    const dos = (type, ...ps) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: ps.map(([x, y], id) => ({ x, y, id })) });
+    dicho = [];
+    await dos("touchStart", [x - 50, y + 60]); await dos("touchStart", [x - 50, y + 60], [x + 50, y + 60 + lado * 45]); await pausa(60);
+    for (let i = 1; i <= 8; i++) { await dos("touchMove", [x - 50, y + 60 - i * 18], [x + 50, y + 60 + lado * 45 - i * 18]); await pausa(12); if (i === 4) await foto("disc-inclinado" + lado) }
+    await dos("touchEnd"); await pausa(80);
+    const s = de("swipe");
+    exige(s.length === 1 && Math.sign(s[0].c) === lado && Math.abs(s[0].c) > .4 && s[0].y > .2 && de("grip").length === 2, `disco: dos dedos lo inclinan ${lado > 0 ? "a la derecha" : "a la izquierda"}: ${JSON.stringify(s)}`);
+  }
+
   // ---------------------------------------------------------------- sensores
   const mide = async (o, r, a, g, veces = 40) => {
     dicho = [];
@@ -206,8 +219,18 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
     q.on("pageerror", e => errores.push(e.message));
     await q.addInitScript(da => { for (const D of [DeviceMotionEvent, DeviceOrientationEvent]) D.requestPermission = () => Promise.resolve(da); addEventListener("deviceorientation", e => e.stopImmediatePropagation(), true); addEventListener("devicemotion", e => e.stopImmediatePropagation(), true) }, da);
     await q.goto(j.https + "/?via=ws"); await q.waitForFunction(() => dentro);
-    await q.click("#sens"); await q.waitForFunction(t => document.querySelector("#hoja.ver") && document.querySelector("#hoja").textContent.includes(t), texto, { timeout: 8000 });
+    await elige(q, "sensores"); await q.waitForFunction(t => document.querySelector("#hoja.ver") && document.querySelector("#hoja").textContent.includes(t), texto, { timeout: 8000 });
     await q.click("#hoja [data-act=hoja]"); exige(await q.evaluate(() => dentro && !document.querySelector("#hoja.ver")), `sensores ${que}: lo dice y sigue con el dedo`);
+    await q.waitForTimeout(1800);
+    exige(await q.evaluate(() => !document.querySelector("#entrada.ver") && !document.querySelector("#sens").hidden), "no vuelve a preguntar, pero el botón sigue ahí");
+    await o.close();
+  }
+  { // Quien prefiere el dedo no vuelve a ver la pregunta; y si cambia de idea, el botón la olvida.
+    const o = await n.newContext({ ...TELEFONO, viewport: { width: 360, height: 640 } }), q = await o.newPage(), entra = () => espera(q, () => dentro && view && performance.now() > 2200, "");
+    q.on("pageerror", e => errores.push(e.message));
+    await q.goto(j.https + "/?via=ws"); await elige(q, "dedo"); await q.reload(); await entra();
+    exige(await q.evaluate(() => !document.querySelector("#entrada.ver") && !document.querySelector("#sens").hidden), "jugar tocando: se recuerda y no vuelve a preguntar");
+    await q.click("#sens"); await q.waitForFunction(() => document.querySelector("#hoja.ver")); await q.reload(); await espera(q, () => document.querySelector("#entrada.ver"), "y si se pide activar, se olvida");
     await o.close();
   }
   exige(!errores.length, "sin errores en la página " + errores.join("; "));

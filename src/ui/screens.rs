@@ -127,9 +127,10 @@ fn seat(p: &mut Ui, x: f32, y: f32, w: f32, i: usize, d: &mut Data) {
     let lost = s.phone.as_ref().is_some_and(|q| q.conn.is_none());
     let (state, icon, ink) = match () {
         _ if s.online() && lost => ("Se ha cortado…".to_string(), Icon::Wifi, CORAL),
-        _ if s.online() && s.ready => ("¡Listo!".into(), Icon::Check, MINT),
+        _ if s.online() && s.ready => (if d.touch.0[i] { "¡Listo! Sin sensores" } else { "¡Listo!" }.into(), Icon::Check, MINT),
         _ if s.online() && d.trackers.live(i) => ("Con sensores".into(), Icon::Waves, TEAL),
-        _ if s.online() => ("Táctil, sin sensores".into(), Icon::Hand, SKY),
+        _ if d.touch.0[i] => ("Táctil, sin sensores".into(), Icon::Hand, SKY),
+        _ if s.online() => ("Conectado".into(), Icon::Phone, TEAL),
         _ if human => (format!("En el PC, tecla {}", KEYS[i].1), Icon::Person, AMBER),
         _ => ("Libre: escanea el QR".into(), Icon::Phone, GREY),
     };
@@ -333,7 +334,7 @@ fn options(p: &mut Ui, d: &mut Data) {
         }
     });
     window(p, 588.0, 114.0, 640.0, 498.0, |p| {
-        line(p, [0.0, 12.0, 634.0, 38.0], "Sensibilidad de los gestos", 28.0, darken(LAGOON, 0.35), JustifyContent::Center);
+        line(p, [0.0, 12.0, 634.0, 38.0], "Sensibilidad y ayuda", 28.0, darken(LAGOON, 0.35), JustifyContent::Center);
         // Con pocos, cada uno en dos alturas y a lo grande; así el panel no se queda a medias.
         let here = people_here(&d.seats);
         let big = here.len() <= 4;
@@ -347,27 +348,36 @@ fn options(p: &mut Ui, d: &mut Data) {
             let (lo, hi) = crate::music::SENSITIVITY;
             let (less, more) = (UiAction::Sensitivity(i, -1), UiAction::Sensitivity(i, 1));
             let percent = format!("{} %", (v * 100.0).round());
+            let help = d.settings.helped(&spec.id);
+            let aid = |w: f32, x: f32, y: f32, h: f32| btn("Con ayuda", if help { CORAL } else { TEAL }, UiAction::Help(i), at(x, y, w, h)).size(21.0).round().selected(help);
             if big {
                 let y = y + (slot - 100.0) * 0.5;
-                p.spawn(at(26.0, y + 2.0, 96.0, 96.0)).with_children(|p| portrait(p, 96.0, c, face));
-                line(p, [144.0, y, 330.0, 42.0], &spec.name, 28.0, darken(c, 0.3), JustifyContent::Start);
-                line(p, [484.0, y, 124.0, 42.0], &percent, 26.0, INK, JustifyContent::End);
+                p.spawn(at(26.0, y + 2.0, 96.0, 96.0)).with_children(|p| {
+                    portrait(p, 96.0, c, face);
+                    if help { help_mark(p, 96.0) }
+                });
+                line(p, [144.0, y, 226.0, 42.0], &spec.name, 28.0, darken(c, 0.3), JustifyContent::Start);
+                line(p, [374.0, y, 82.0, 42.0], &percent, 24.0, INK, JustifyContent::End);
+                aid(142.0, 466.0, y - 4.0, 46.0).spawn(p);
                 btn("−", c, less, at(144.0, y + 46.0, 72.0, 54.0)).size(34.0).round().enabled(v > lo).spawn(p);
                 meter(p, [230.0, y + 60.0, 292.0, 26.0], (v - lo) / (hi - lo), c);
                 btn("+", c, more, at(536.0, y + 46.0, 72.0, 54.0)).size(34.0).round().enabled(v < hi).spawn(p);
                 continue;
             }
-            p.spawn(at(20.0, y, 46.0, 46.0)).with_children(|p| portrait(p, 46.0, c, face));
+            p.spawn(at(20.0, y, 46.0, 46.0)).with_children(|p| {
+                portrait(p, 46.0, c, face);
+                if help { help_mark(p, 46.0) }
+            });
             line(p, [78.0, y, 176.0, 48.0], &spec.name, 23.0, darken(c, 0.3), JustifyContent::Start);
-            btn("−", c, less, at(262.0, y, 58.0, 47.0)).size(30.0).round().enabled(v > lo).spawn(p);
-            meter(p, [332.0, y + 12.0, 138.0, 24.0], (v - lo) / (hi - lo), c);
-            btn("+", c, more, at(482.0, y, 58.0, 47.0)).size(30.0).round().enabled(v < hi).spawn(p);
-            line(p, [546.0, y, 80.0, 48.0], &percent, 21.0, INK, JustifyContent::Center);
+            btn("−", c, less, at(262.0, y, 56.0, 47.0)).size(30.0).round().enabled(v > lo).spawn(p);
+            line(p, [320.0, y, 78.0, 48.0], &percent, 21.0, INK, JustifyContent::Center);
+            btn("+", c, more, at(400.0, y, 56.0, 47.0)).size(30.0).round().enabled(v < hi).spawn(p);
+            aid(142.0, 478.0, y, 47.0).spawn(p);
         }
     });
     back(p);
     btn("Salir del juego", GREY, UiAction::Open(Overlay::Quit), at(974.0, 636.0, 254.0, 66.0)).size(25.0).round().spawn(p);
-    note(p, [230.0, 636.0, 728.0, 66.0], "¿No nota tus golpes? Sube la sensibilidad. ¿Salta con cualquier gesto? Bájala.", 22.0);
+    note(p, [230.0, 636.0, 728.0, 66.0], "¿No nota tus golpes? Sube la sensibilidad. La ayuda da más margen y mejor puntería a los pequeños.", 20.0);
 }
 
 pub(super) fn arrow_button(p: &mut Ui, x: f32, y: f32, left: bool, action: UiAction) {
@@ -457,9 +467,10 @@ fn studio(p: &mut Ui, d: &mut Data) {
 }
 
 /// Quién juega, de un vistazo: tantos móviles y tantas CPU.
-fn summary(p: &mut Ui, d: &Data, x: f32, y: f32, w: f32) {
+fn summary(p: &mut Ui, d: &mut Data, x: f32, y: f32, w: f32) {
     let total = d.lobby.players;
     let people = d.lobby.people(&d.seats);
+    let hand = d.photos.icon(Icon::Hand);
     p.spawn((
         Node { border: UiRect::all(px(RIM)), border_radius: BorderRadius::MAX, column_gap: px(9.0), ..centered(at(x, y, w, 54.0)) },
         BackgroundColor(alpha(Color::WHITE, 0.92)),
@@ -468,7 +479,17 @@ fn summary(p: &mut Ui, d: &Data, x: f32, y: f32, w: f32) {
     ))
     .with_children(|p| {
         for i in 0..total {
-            if d.seats.human(i) && i < people { phone(p, 17.0, i, true) } else { robot(p, 25.0, hex(0x8f93a8)) }
+            if !d.seats.human(i) || i >= people {
+                robot(p, 25.0, hex(0x8f93a8));
+            } else if d.touch.0[i] {
+                // Con la mano encima: juega con el dedo.
+                p.spawn(Node { width: px(33.0), height: px(46.0), flex_shrink: 0.0, ..default() }).with_children(|p| {
+                    p.spawn(at(0.0, 5.0, 17.0, 32.0)).with_children(|p| phone(p, 17.0, i, true));
+                    touch_badge(p, 7.0, 18.0, 27.0, hand.clone());
+                });
+            } else {
+                phone(p, 17.0, i, true);
+            }
         }
         label(p, d.seats.summary(total), if people > 4 { 20.0 } else { 22.0 }, INK);
     });
@@ -478,6 +499,7 @@ fn summary(p: &mut Ui, d: &Data, x: f32, y: f32, w: f32) {
 fn placards(p: &mut Ui, d: &mut Data) {
     let total = d.seats.span();
     let w = if total > 5 { 138.0 } else { 190.0 };
+    let hand = d.photos.icon(Icon::Hand);
     for (i, spot) in pedestal_spots(total).into_iter().enumerate() {
         let seat = &d.seats.0[i];
         let human = d.seats.human(i);
@@ -515,6 +537,9 @@ fn placards(p: &mut Ui, d: &mut Data) {
                 if human { phone(p, 12.0, i, seat.online()) } else { robot(p, 19.0, color) }
                 label(p, info, 20.0, INK);
             });
+            if d.touch.0[i] {
+                touch_badge(p, w - 40.0, 39.0, 30.0, hand.clone());
+            }
             if ready {
                 check(p, w - 22.0, -16.0, 36.0);
             }

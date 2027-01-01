@@ -16,7 +16,7 @@ use crate::network::{Haptic, Pad};
 use crate::play::crowd::{Gaze, Mood};
 use crate::play::hud::{Corner, Piece};
 use crate::play::movers::Debris;
-use crate::play::{Cameras, Court, fx, rank};
+use crate::play::{Cameras, Court, fx, rank, untie};
 use crate::progress::Progress;
 use crate::state::*;
 
@@ -83,7 +83,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         scene::prizes(&mut kit, i, &mut kids);
         scene::machine(&mut kit, x, i, &mut kids);
         let skill = if game.champion == Some(i) { CHAMPION } else { level.pick(SKILLS[0], SKILLS[1], SKILLS[2]) };
-        let lane = Lane::new(human[i], skill, level.pick(0.0, 0.5, 1.0), seed, rand::random());
+        let lane = Lane::new(human[i], skill, session.ease(level, i, 0.0, 0.5, 1.0), seed, rand::random());
         let at = Transform::from_xyz(x + lane.body.at.x, 0.0, lane.body.at.y).with_rotation(facing(Vec2::NEG_Y));
         kids.push(seat(&mut kit, &session, &progress, i, human[i], at));
         sides.push(Side { lane, x, focus: Vec3::new(x, 1.0, 0.0), marks: [(Vec3::ZERO, -99.0); MARKS], next_mark: 0, kind: 0, shot_at: -9.0, aim: Vec3::Z, joy: None });
@@ -406,7 +406,9 @@ fn finish(drill: &Drill, court: &mut Court) {
         let extra = if l.targets > 0 { format!("{} dianas", l.targets) } else { format!("{} perfectas", l.perfect) };
         format!("{} devueltas, racha de {} · {extra}", l.back, l.best)
     };
-    court.finish(rank(&marks, false, detail));
+    let mut reports = rank(&marks, false, detail);
+    untie(&mut reports, |i| drill.sides[i].lane.best, |_| "desempata la racha".into());
+    court.finish(reports);
 }
 
 #[cfg(test)]

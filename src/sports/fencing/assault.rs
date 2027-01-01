@@ -79,7 +79,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let kind = lobby.option.min(2);
     let c = Course::new(kind);
     let skill = if game.champion == Some(0) { 1.0 } else { level.pick(0.35, 0.62, 0.86) };
-    let r = Run::new(kind, human, skill, level.pick(0.0, 0.5, 1.0), rand::random());
+    let r = Run::new(kind, human, skill, session.ease(level, 0, 0.0, 0.5, 1.0), rand::random());
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
     course::build(&mut kit, &c, lobby.daytime, &mut kids);

@@ -11,6 +11,12 @@ pub const ROUNDS: u8 = 3;
 /// Segundos de cada asalto y del descanso.
 pub const ROUND: f32 = 50.0;
 pub const REST: f32 = 5.0;
+/// Con ayuda: los golpes de la CPU se ven venir más, los que llegan duelen menos, el contragolpe
+/// tiene más margen y los propios cansan menos.
+const EARLIER: f32 = 1.12;
+const SOFTER: f32 = 0.85;
+const COUNTER: [f32; 2] = [0.17, 0.20];
+const EASIER: f32 = 0.9;
 /// Lo que tarda en contar cada número.
 pub const COUNT: f32 = 0.85;
 /// Lo buena que es la CPU y lo que se perdona, en fácil, medio y difícil.
@@ -160,6 +166,8 @@ pub enum Stage {
 #[derive(Clone, Debug)]
 pub struct Boxer {
     pub human: bool,
+    /// Juega con ayuda.
+    pub aid: bool,
     pub skill: f32,
     /// De 0 a 1.
     pub health: f32,
@@ -197,7 +205,7 @@ pub struct Boxer {
 impl Boxer {
     fn new(human: bool, skill: f32) -> Self {
         Self {
-            human, skill, health: 1.0, stamina: 1.0, doing: Move::Free, cover: false, lean: 0.0, leaned: 0.0, stiff: 0.0, last: None, downs: 0, round_downs: 0, effort: 0.0, clean: 0, harm: 0.0, total: 0.0, counters: 0, points: 0, rounds: 0, think: 0.0,
+            human, aid: false, skill, health: 1.0, stamina: 1.0, doing: Move::Free, cover: false, lean: 0.0, leaned: 0.0, stiff: 0.0, last: None, downs: 0, round_downs: 0, effort: 0.0, clean: 0, harm: 0.0, total: 0.0, counters: 0, points: 0, rounds: 0, think: 0.0,
             feint: false, duck: None, combo: 0, shy: 0.0, habit: (Kind::Jab, 0),
         }
     }
@@ -248,7 +256,7 @@ impl Bout {
 
     /// Lo que se ve venir un golpe de la CPU.
     fn warn(&self, i: usize, kind: Kind) -> f32 {
-        mix(0.92, 0.36, self.level) * mix(1.12, 0.86, self.men[i].skill) * if kind == Kind::Jab { 0.85 } else { 1.1 }
+        mix(0.92, 0.36, self.level) * mix(1.12, 0.86, self.men[i].skill) * if kind == Kind::Jab { 0.85 } else { 1.1 } * if self.men[1 - i].aid { EARLIER } else { 1.0 }
     }
 
     /// Puñetazo de una persona. En la lona, ayuda a levantarse.
@@ -304,7 +312,7 @@ impl Bout {
         let now = self.clock;
         let m = &mut self.men[i];
         let weak = m.stamina < 0.12;
-        m.stamina = (m.stamina - blow.kind.cost() * 1.49).max(0.0);
+        m.stamina = (m.stamina - blow.kind.cost() * 1.49 * if m.aid { EASIER } else { 1.0 }).max(0.0);
         m.last = Some((blow.hand, now));
         m.cover = false;
         m.habit = if m.habit.0 == blow.kind { (blow.kind, m.habit.1 + 1) } else { (blow.kind, 1) };
@@ -411,13 +419,13 @@ impl Bout {
             return;
         }
         // Pillarle justo cuando va a soltar el puño, o al descubierto.
-        let counter = match d.doing { Move::Open(_) => true, Move::Wind { at, .. } => at - now < 0.17, _ => false };
+        let counter = match d.doing { Move::Open(_) => true, Move::Wind { at, .. } => at - now < COUNTER[usize::from(self.men[i].aid)], _ => false };
         let was_open = d.open();
         // Antes de tiempo no corta lo que está armando: hay intercambio.
         let tough = !counter && matches!(d.doing, Move::Wind { .. });
         // En fácil, la CPU pega con cariño.
         let might = if self.men[i].human { 0.29 * mix(1.35, 1.0, self.level) } else { mix(0.55, 3.0, self.level) * mix(0.9, 1.08, self.men[i].skill) };
-        let harm = blow.kind.harm() * blow.force * might * if counter { 1.6 } else { 1.0 } / 100.0;
+        let harm = blow.kind.harm() * blow.force * might * if counter { 1.6 } else { 1.0 } * if d.aid { SOFTER } else { 1.0 } / 100.0;
         let d = &mut self.men[foe];
         d.health -= harm;
         d.stamina = (d.stamina - if blow.kind == Kind::Body { 0.13 } else { 0.02 }).max(0.0);
@@ -595,7 +603,12 @@ pub mod tests {
     pub const GOOD: Hand = Hand { react: 0.34, dodge: 0.65, read: 0.70, pause: 0.46 };
 
     pub fn play(human: [bool; 2], skill: [f32; 2], level: f32, hand: Hand, seed: u64) -> (Bout, Vec<News>) {
+        match_of(human, skill, level, hand, false, seed)
+    }
+
+    fn match_of(human: [bool; 2], skill: [f32; 2], level: f32, hand: Hand, aid: bool, seed: u64) -> (Bout, Vec<News>) {
         let mut b = Bout::new(human, skill, level, seed);
+        b.men[0].aid = aid;
         let mut luck = Luck::new(seed + 77);
         let mut all = vec![];
         let mut next = [0.0f32; 2];
@@ -729,6 +742,15 @@ pub mod tests {
         let part = |f: &dyn Fn(&Bout) -> f32| g.iter().map(f).sum::<f32>() / g.len() as f32;
         let (won, time) = table(skill, level, hand);
         format!("cpu {skill:.2}, nivel {level:.2}: gana {won:.2}, {time:.0} s, derribos {:.1} y {:.1}, limpios {:.0} y {:.0}, contras {:.1}, a los puntos {:.2}, en el primero {:.2}, sin caer {:.2}", part(&|b| b.men[1].downs as f32), part(&|b| b.men[0].downs as f32), part(&|b| b.men[0].clean as f32), part(&|b| b.men[1].clean as f32), part(&|b| b.men[0].counters as f32), part(&|b| f32::from(b.result.is_some_and(|r| r.1 == How::Points))), part(&|b| f32::from(b.round == 1)), part(&|b| f32::from(b.men[0].downs == 0)))
+    }
+
+    /// El niño que en medio casi no gana, con ayuda gana entre un tercio y algo más de la mitad.
+    #[test]
+    fn a_child_with_help_has_a_match_on_medium() {
+        let wins = |aid: bool| (0..200).filter(|s| match_of([true, false], [0.5, SKILLS[1]], LEVELS[1], CHILD, aid, s * 13 + 3).0.result.is_some_and(|r| r.0 == 0)).count() as f32 / 200.0;
+        let (alone, helped) = (wins(false), wins(true));
+        println!("niño en medio: {alone:.2}, con ayuda {helped:.2}");
+        assert!(alone < 0.25 && (0.30..=0.60).contains(&helped), "{alone} {helped}");
     }
 
     #[test]

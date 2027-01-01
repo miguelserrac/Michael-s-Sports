@@ -20,7 +20,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Map, Piece, over_card, small_map};
 use crate::play::rush::Rush;
 use crate::play::views::{Cameras, Only, slot};
-use crate::play::{Court, Match, crowd, fx, rank};
+use crate::play::{Court, Match, crowd, fx, rank, untie};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::textures::Tex;
@@ -221,7 +221,6 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         }
     }
     let over = st.end.is_some();
-    let help = court.level().pick(1.0, 0.65, 0.35);
     let rules: Vec<Rule> = (0..n)
         .map(|i| {
             let hand = if over {
@@ -232,7 +231,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
                     Hand { stick: Stick { boost: false, ..s }, fire: fire[i] || s.boost, burst: st.burst[i] }
                 })
             };
-            Rule { hand, skill: court.prowess(i), help }
+            Rule { hand, skill: court.prowess(i), help: court.ease(i, 1.0, 0.65, 0.35) }
         })
         .collect();
     st.burst.fill(false);
@@ -542,9 +541,10 @@ fn finish(court: &mut Court, st: &Stage) {
         court.stat(i, "triple", f32::from(f.triple));
     }
     let marks: Vec<Option<f32>> = d.who.iter().map(|f| Some(f.score as f32)).collect();
-    let reports = rank(&marks, false, |i| {
+    let mut reports = rank(&marks, false, |i| {
         let f = &d.who[i];
         format!("{} y {}", if f.pops == 1 { "1 pinchado".into() } else { format!("{} pinchados", f.pops) }, match f.left() { 0 => "ninguno propio".into(), 1 => "1 propio a salvo".into(), k => format!("{k} propios a salvo") })
     });
+    untie(&mut reports, |i| d.who[i].pops, |_| "desempatan los pinchados".into());
     court.finish(reports);
 }

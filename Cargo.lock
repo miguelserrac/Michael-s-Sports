@@ -3149,6 +3149,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "ttf-parser",
+ "winit",
 ]
 
 [[package]]

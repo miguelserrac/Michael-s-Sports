@@ -156,7 +156,7 @@ pub fn shout(commands: &mut Commands, text: &str, color: Color, seconds: f32) {
 
 /// Rótulo en grande.
 #[derive(Component)]
-struct Shout;
+pub struct Shout;
 
 /// En una repetición sube: en medio va justo lo que se repite.
 fn lift(replay: Res<super::replay::Replay>, mut q: Query<&mut Node, With<Shout>>) {

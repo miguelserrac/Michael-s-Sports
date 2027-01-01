@@ -46,6 +46,37 @@ fn people_shoot_threes() {
     }
 }
 
+/// Empatan en cabeza: tiran otro carro cada uno, y solo ellos, hasta que alguien gana o se acaban las
+/// rondas. Acaba pronto y se explica en la tabla.
+#[test]
+fn a_tie_is_played_off() {
+    use crate::playtest::Playtest;
+    use crate::ui::UiAction;
+    let mut g = Playtest::new();
+    g.play(ActivityId::ThreePoint, 0, 1, 3);
+    (0..400).for_each(|_| g.step());
+    g.app.world_mut().resource_mut::<Contest>().level(&[14, 9, 14]);
+    let mut turns = vec![];
+    let mut steps = 0;
+    while g.phase() != Phase::Results {
+        g.step();
+        steps += 1;
+        assert!(steps < 30 * 150, "el desempate no acaba");
+        let turn = g.app.world().resource::<Match>().turn;
+        if turn.is_some() && turns.last() != Some(&turn) {
+            turns.push(turn);
+        }
+    }
+    let game = g.app.world().resource::<Match>();
+    assert!(turns.iter().filter(|t| **t == Some(2)).count() >= 1 && turns.len() <= 2 * 3 + 1, "{turns:?}");
+    assert!(!turns[1..].contains(&Some(1)), "{turns:?}");
+    let r = &game.reports;
+    assert!(r[0].detail.contains("en el desempate") && r[2].detail.contains("en el desempate") && !r[1].detail.contains("desempate"), "{r:?}");
+    assert_eq!((r[0].mark, r[1].place), (Some(14.0), 3), "la marca es la del minuto");
+    assert!(r[0].place == 1 || r[2].place == 1);
+    g.act(UiAction::ExitToMenu);
+}
+
 /// `SHOTS=/tmp/fotos PEOPLE=2 ONLY=mate-1,pase-3,fin-1 cargo test people_play_street -- --ignored --nocapture`
 #[test]
 #[ignore]

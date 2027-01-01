@@ -80,7 +80,6 @@ mod tests {
     use super::*;
     use crate::play::gauss;
     use crate::sports::archery::course::{ARROWS, COURSES};
-    use crate::state::Difficulty;
 
     /// Un recorrido entero de la CPU.
     fn course(option: usize, skill: f32) -> u32 {
@@ -147,8 +146,8 @@ mod tests {
     #[test]
     fn people_can_win() {
         for option in 0..3 {
-            let new = person(option, 0.06, crate::sports::archery::aid(Difficulty::Easy));
-            let used = person(option, 0.035, crate::sports::archery::aid(Difficulty::Medium));
+            let new = person(option, 0.06, crate::sports::archery::AID[0]);
+            let used = person(option, 0.035, crate::sports::archery::AID[1]);
             let good = person(option, 0.018, 0.0);
             println!("personas {option}: {new} {used} {good}");
             assert!(new > mean(option, 0.35) + 6.0, "recorrido {option}: {new}");
@@ -175,7 +174,7 @@ mod tests {
             let l = s.land(&help(s, f, 0.0, &none, k), 0.0, &none);
             l.at.x.abs()
         };
-        let [none, medium, easy] = [Difficulty::Hard, Difficulty::Medium, Difficulty::Easy].map(|d| far(crate::sports::archery::aid(d), 0.6));
+        let [none, medium, easy] = [2, 1, 0].map(|k| far(crate::sports::archery::AID[k], 0.6));
         assert!(easy < medium && medium < none && easy > 0.3, "{easy} {medium} {none}");
         assert_eq!(far(0.35, 3.0), far(0.0, 3.0));
     }

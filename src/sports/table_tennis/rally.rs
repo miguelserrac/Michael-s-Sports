@@ -182,7 +182,8 @@ pub struct Rally {
     /// Último golpe, que dice el efecto que lleva la bola.
     pub shot: Shot,
     bounces: u32,
-    touch: Touchiness,
+    /// Lo que se le perdona a cada uno.
+    touch: [Touchiness; 2],
     pub luck: Luck,
     pub tally: [Tally; 2],
     pub longest: u32,
@@ -217,7 +218,7 @@ impl Rally {
         let bodies = std::array::from_fn(|i| Body::new(Vec2::new(0.9 * end(i), end(i) * 3.0), skill[i], human[i]));
         let mut r = Self {
             clock: 0.0, left: 0.0, ball: Ball::default(), track: Track::default(), launched: 0.0, stage: Stage::Walk, score: Score::new(to, first), bodies, due: None, strokes: 0, last: first, shot: default(), bounces: 0,
-            touch: Touchiness::level(level), luck: Luck::new(seed), tally: default(), longest: 0, events: vec![],
+            touch: [Touchiness::level(level); 2], luck: Luck::new(seed), tally: default(), longest: 0, events: vec![],
         };
         r.line_up();
         r
@@ -230,6 +231,11 @@ impl Rally {
         }
     }
 
+    /// Mide a una persona con otro nivel que el de la partida.
+    pub fn help(&mut self, i: usize, level: f32) {
+        self.touch[i] = Touchiness::level(level);
+    }
+
     pub fn server(&self) -> usize {
         self.score.server()
     }
@@ -237,7 +243,7 @@ impl Rally {
     /// Segundos que faltan para el golpe ideal de este jugador, y los que se le permiten antes.
     pub fn countdown(&self, i: usize) -> Option<(f32, f32)> {
         let d = self.due.filter(|d| self.stage == Stage::Live && d.who == i && d.armed.is_none())?;
-        Some((self.bodies[i].ideal(d.when) - self.clock, self.touch.early))
+        Some((self.bodies[i].ideal(d.when) - self.clock, self.touch[i].early))
     }
 
     /// Golpe pendiente y lo que falta: para armar el brazo.
@@ -292,11 +298,11 @@ impl Rally {
             Stage::Live => match self.due {
                 Some(d) if d.who == i && d.armed.is_none() => {
                     let late = made - self.bodies[i].ideal(d.when);
-                    match timing(late, &self.touch) {
+                    match timing(late, &self.touch[i]) {
                         Some(u) => {
                             self.bodies[i].learn(late);
                             let noise = self.luck.pair();
-                            let shot = hit(s, source, u, d.plan.stroke, d.plan.at, end(i), self.coming(), &self.touch, noise);
+                            let shot = hit(s, source, u, d.plan.stroke, d.plan.at, end(i), self.coming(), &self.touch[i], noise);
                             self.arm(d.when, shot, Some(u));
                         }
                         None => self.air(i, Some(late)),
@@ -313,7 +319,7 @@ impl Rally {
 
     fn air(&mut self, i: usize, late: Option<f32>) {
         let clock = self.clock;
-        self.bodies[i].miss(clock, &self.touch);
+        self.bodies[i].miss(clock, &self.touch[i]);
         self.events.push(News::Air { who: i, late });
     }
 
@@ -390,7 +396,7 @@ impl Rally {
                 // La persona aún puede llegar tarde: su jugador recula con la bola.
                 let e = end(d.who);
                 self.bodies[d.who].goal = d.plan.stroke.stand(self.ball.at, e);
-                if self.clock - self.bodies[d.who].ideal(d.when) > self.touch.late + 0.05 {
+                if self.clock - self.bodies[d.who].ideal(d.when) > self.touch[d.who].late + 0.05 {
                     self.due = None;
                 }
             }

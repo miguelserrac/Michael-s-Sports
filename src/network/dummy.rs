@@ -30,10 +30,15 @@ impl Dummy {
         let (tx, rx) = crossbeam_channel::unbounded();
         app.insert_resource(Inbox(rx));
         let (out, mail) = outbox();
-        tx.send(NetEvent::Open { conn: CONN, out, link: Link::default() }).unwrap();
+        tx.send(NetEvent::Open { conn: CONN, out, link: Link::default(), from: None }).unwrap();
         let me = Self { tx, _mail: mail, sensors, clock: 100.0, todo: default(), turn: 0 };
         me.send(ClientMsg::Hello { token: "0123456789abcdef0123456789abcdef".into(), hidden: false, os: Os::Android, page: 0 });
         me
+    }
+
+    /// Toca una reacción.
+    pub fn cheer(&self, id: u8) {
+        self.send(ClientMsg::Emote { id });
     }
 
     fn send(&self, msg: ClientMsg) {

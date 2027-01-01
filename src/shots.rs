@@ -113,6 +113,8 @@ impl Studio {
     }
 
     pub fn act(&mut self, a: UiAction) {
+        // Aquí el tutorial sale siempre: se fotografía en cada actividad.
+        self.app.world_mut().resource_mut::<crate::progress::Progress>().profiles.values_mut().for_each(|p| p.lessons.clear());
         self.app.world_mut().write_message(Activate(a));
         self.run(0.2);
     }
@@ -232,23 +234,38 @@ fn shots() {
     if part().is_some() {
         return activities(&mut s);
     }
-    avatars(&mut s);
-    posters(&mut s);
-    menus(&mut s);
-    // Después de los menús, porque estas apagan su fondo.
-    island(&mut s);
-    sights(&mut s);
-    cost(&mut s);
-    views(&mut s);
-    pieces(&mut s);
-    finales(&mut s);
-    if std::env::var("PART").is_err() {
+    let all = std::env::var("PART").is_err();
+    let part = |name: &str| all || std::env::var("PART").is_ok_and(|p| p == name);
+    assert!(all || GROUPS.iter().any(|g| part(g)), "PART no es ninguna parte: {GROUPS:?} o k/n");
+    if part(GROUPS[0]) {
+        avatars(&mut s);
+    }
+    if part(GROUPS[1]) {
+        posters(&mut s);
+        menus(&mut s);
+    }
+    if part(GROUPS[2]) {
+        // Después de los menús, porque estas apagan su fondo.
+        island(&mut s);
+        sights(&mut s);
+        cost(&mut s);
+        views(&mut s);
+        pieces(&mut s);
+        finales(&mut s);
+        signs(&mut s);
+        hails(&mut s);
+        lessons(&mut s);
+    }
+    if all {
         activities(&mut s);
     }
 }
 
-/// `PART=1/4`: solo la segunda de cuatro partes de las actividades y los retos; cualquier otra
-/// palabra (`PART=resto`), todo menos eso. Así Actions lo reparte entre varias máquinas.
+/// Lo que no son actividades, en tres partes que tardan parecido.
+const GROUPS: [&str; 3] = ["avatares", "menus", "partida"];
+
+/// `PART=1/5`: solo la segunda de cinco partes de las actividades y los retos; con una palabra de
+/// `GROUPS` (`PART=menus`), esa parte de lo demás. Así Actions lo reparte entre varias máquinas.
 fn part() -> Option<(usize, usize)> {
     let v = std::env::var("PART").ok()?;
     let (k, n) = v.split_once('/')?;
@@ -318,6 +335,110 @@ fn split(s: &mut Studio, n: usize) {
         })
         .unwrap();
     s.run(0.5);
+}
+
+/// Lo que pone el marco encima del juego: `sign-cheers`, `-split` y `-replay`, las reacciones de los móviles.
+fn signs(s: &mut Studio) {
+    use crate::network::Emote;
+    let cheer = |s: &mut Studio, who: &[usize]| {
+        who.iter().for_each(|i| { s.app.world_mut().write_message(Emote(*i, *i % 4)); });
+        s.run(0.6);
+    };
+    if s.wants("sign-cheers") {
+        for (name, players) in [("sign-cheers", 8), ("sign-cheers-two", 2), ("sign-cheers-replay", 4)] {
+            if !s.wants(name) {
+                continue;
+            }
+            s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::TenFrames);
+            s.app.world_mut().resource_mut::<Lobby>().players = players;
+            s.act(UiAction::Start);
+            s.act(UiAction::Begin);
+            s.run(10.0);
+            if name.ends_with("replay") {
+                s.app.world_mut().run_system_once(|mut r: ResMut<crate::play::replay::Replay>, mut rig: ResMut<crate::ui::scenery::CameraRig>| r.start(2.0, 0.3, (vec3(4.0, 3.0, 4.0), vec3(0.0, 1.0, -4.0), 0.8), &mut rig)).unwrap();
+            }
+            cheer(s, &(0..players).collect::<Vec<_>>());
+            s.snap(name);
+            s.act(UiAction::ExitToMenu);
+            s.run(0.3);
+        }
+        for n in [2, 4].into_iter().filter(|n| s.wants(&format!("sign-cheers-split-{n}"))).collect::<Vec<_>>() {
+            split(s, n);
+            cheer(s, &[0, 1, 2, 3]);
+            s.snap(&format!("sign-cheers-split-{n}"));
+            s.act(UiAction::ExitToMenu);
+            s.run(0.3);
+        }
+    }
+    // El rótulo de turno, en cada deporte que los tiene: el juego empieza y le toca a una persona.
+    for (k, slug) in ["bolos-10", "golf", "arco", "basket-triples", "disco-perro", "wakeboard"].into_iter().enumerate() {
+        let name = format!("sign-turn-{slug}");
+        if !s.wants(&name) {
+            continue;
+        }
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::ALL.into_iter().find(|a| a.spec().slug == slug).unwrap_or_else(|| panic!("{slug}")));
+        s.app.world_mut().resource_mut::<Lobby>().players = 4;
+        let long = ["Ana", "Maximiliano"][k % 2];
+        let mut seats = s.app.world_mut().resource_mut::<Seats>();
+        (seats.0[0].keyboard, seats.0[0].spec.name) = (true, long.into());
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        for _ in 0..400 {
+            if s.app.world_mut().query::<&crate::play::call::Call>().iter(s.app.world()).next().is_some() { break }
+            s.run(0.05);
+        }
+        s.run(0.7);
+        s.snap(&name);
+        s.act(UiAction::ExitToMenu);
+        s.app.world_mut().resource_mut::<Seats>().0[0].keyboard = false;
+        s.run(0.3);
+    }
+}
+
+/// El rótulo de quien gana, sobre la escena en la que sale.
+fn hails(s: &mut Studio) {
+    use crate::play::Report;
+    for (name, n, teams, places) in [
+        ("sign-win", 4, None, vec![2, 1, 3, 4]),
+        ("sign-win-pair", 4, Some(vec![0, 1, 0, 1]), vec![1, 3, 1, 3]),
+        ("sign-win-team", 8, Some(vec![0, 1, 0, 1, 0, 1, 0, 1]), vec![1, 5, 1, 5, 1, 5, 1, 5]),
+        ("sign-win-tie", 8, None, vec![1, 1, 1, 1, 1, 1, 1, 1]),
+    ] {
+        if !s.wants(name) {
+            continue;
+        }
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::HundredPins);
+        s.app.world_mut().resource_mut::<Lobby>().players = n;
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        s.run(9.0);
+        let mut game = s.app.world_mut().resource_mut::<Match>();
+        game.teams = teams;
+        game.finish(places.into_iter().map(|place| Report { place, ..default() }).collect());
+        s.run(1.6);
+        s.snap(name);
+        s.act(UiAction::ExitToMenu);
+        s.run(0.3);
+    }
+}
+
+/// El tutorial con varios móviles: quién ha dicho ya que está listo.
+fn lessons(s: &mut Studio) {
+    for (name, n) in [("sign-ready", 4), ("sign-ready-8", 8)] {
+        if !s.wants(name) {
+            continue;
+        }
+        (0..n as u64).for_each(|k| { s.app.world_mut().resource_mut::<Seats>().join(k + 1, &format!("t{k}")); });
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::HundredPins);
+        s.app.world_mut().resource_mut::<Lobby>().players = n;
+        s.act(UiAction::Start);
+        s.run(2.0);
+        (0..n).filter(|i| i % 3 != 1).for_each(|i| s.app.world_mut().resource_mut::<Seats>().0[i].ready = true);
+        s.run(1.5);
+        s.snap(name);
+        s.act(UiAction::ExitToMenu);
+        s.run(0.3);
+    }
 }
 
 /// Vistas de la isla, sin interfaz: `isla-<nombre>`, y con `TIME=1` o `TIME=2`, al atardecer o de
@@ -644,7 +765,7 @@ fn menus(s: &mut Studio) {
             s.act(UiAction::Goto(screen));
             // Las miniaturas del menú se fotografían de una en una.
             s.run(if screen == Screen::Sports { 8.0 } else { 3.0 });
-            if screen == Screen::PadTest || screen == Screen::Room {
+            if matches!(screen, Screen::PadTest | Screen::Room | Screen::Avatars | Screen::Setup) {
                 waving(s);
             }
             s.snap(&name);
@@ -780,7 +901,7 @@ fn finales(s: &mut Studio) {
     }
     if s.wants("results-climb") {
         results(s, 4, wins.clone(), None);
-        s.run(2.0);
+        s.run(4.0);
         s.act(UiAction::Page(1));
         s.run(1.2);
         s.snap("results-climb1");
@@ -828,8 +949,16 @@ fn activities(s: &mut Studio) {
             let world = s.app.world_mut();
             // Un móvil que se fue: también a ese sitio lo lleva la CPU.
             let mut seats = world.resource_mut::<Seats>();
-            seats.join(1, "a");
-            seats.leave(1);
+            // `PHONES=3`: con móviles, uno con sensores y el siguiente tocando.
+            let phones = number("PHONES").unwrap_or(0);
+            if phones == 0 {
+                seats.join(1, "a");
+                seats.leave(1);
+            }
+            (1..=phones).for_each(|k| { seats.join(10 + k as u64, &format!("t{k}")); });
+            for (k, t) in world.resource_mut::<crate::motion::Trackers>().0.iter_mut().take(phones).enumerate() {
+                t.signal.quiet = (k % 2 == 0).then_some(-6000.0);
+            }
             let mut lobby = world.resource_mut::<Lobby>();
             lobby.choose(id);
             lobby.players = number("PLAYERS").unwrap_or(4).clamp(least, most);

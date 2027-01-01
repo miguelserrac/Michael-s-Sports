@@ -2,7 +2,7 @@
 // Uso: node tests/mando/vistas.js [carpeta de capturas]. Las vistas se inyectan en la conexión.
 const fs = require("fs");
 const path = require("path");
-const { juego, navegador, exige, defectos, TELEFONO } = require("./comun");
+const { juego, navegador, exige, elige, defectos, TELEFONO } = require("./comun");
 
 const CAPTURAS = process.argv[2], SOLO = process.env.SOLO;
 // Alto, bajo, apaisado; el iPhone con sus barras puestas y con la muesca a los lados; y una letra
@@ -24,7 +24,10 @@ const VISTAS = {
   estudio: { screen: "menu", title: "Estudio de avatares", text: "", nav: true, groups: [{ title: "", buttons: [b("back", "Volver", "gris")] }] },
   espera: { screen: "wait", title: "¡Preparados!", text: "Mira la tele", edit: false },
   dentro: { screen: "wait", title: "¡Estás dentro!", text: "Ana está en la isla de los deportes.", edit: true },
+  animar: { screen: "wait", title: "¡Partida en marcha!", text: "Entrarás en la próxima. Mientras tanto, ¡anima!", edit: true, cheer: true },
   sala: { screen: "lobby", title: "¡Estás dentro!", text: "Ana está preparando la partida. 3 móviles + 2 CPU = 5 jugadores", ready: false },
+  tutorialvarios: { screen: "lesson", title: "Bolos: 10 bolos", steps: pasos, gesture: "bowl", strap: true, ready: false, buttons: [b("begin", "Empezar ya", "blanco")] },
+  tutoriallisto: { screen: "lesson", title: "Bolos: 10 bolos", steps: pasos, gesture: "bowl", strap: true, ready: true, buttons: [] },
   tutorial: { screen: "lesson", title: "Bolos: 10 bolos", steps: pasos, gesture: "bowl", strap: true, buttons: [b("begin", "¡A jugar!", "grande")] },
   centrar: { screen: "center", title: "Centra tu mando", text: "Apunta a la tele y toca el botón." },
   mirar: { screen: "watch", title: "Turno de Ana", text: "Segundo tiro. Le quedan 3 bolos." },
@@ -53,6 +56,19 @@ for (const [gesture, p] of Object.entries(MANDOS)) VISTAS["mando-" + gesture] = 
       mal.forEach(m => console.log(`  ✗ ${nombre} a ${width}×${height}: ${m}`));
       if (CAPTURAS) await p.screenshot({ path: path.join(CAPTURAS, `${nombre}-${width}x${height}.png`) });
     };
+    // Por HTTP, la pregunta de entrada sale sin esperar; después ya no estorba a las demás.
+    await p.evaluate(() => Object.defineProperty(window, "isSecureContext", { value: false }));
+    movil.send(JSON.stringify({ t: "view", view: VISTAS.sala, tools: [] }));
+    await p.waitForFunction(() => document.querySelector("#entrada.ver"));
+    if (!SOLO || SOLO === "sensores") await mira("entrada-sensores");
+    // Si empieza la partida sin haber contestado, se aparta; ni en la pausa vuelve, solo en los menús.
+    const pausa = { screen: "menu", title: "Pausa", text: "", nav: false, groups: [{ title: "", buttons: [b("resume", "Seguir jugando", "grande")] }] };
+    for (const [view, sale] of [[VISTAS["mando-golf"], false], [pausa, false], [VISTAS.menu, true], [VISTAS.mirar, false], [VISTAS.sala, true]]) {
+      movil.send(JSON.stringify({ t: "view", view, tools: [] }));
+      await p.waitForFunction(t => view.title === t, view.title);
+      if (await p.evaluate(() => !!document.querySelector("#entrada.ver")) !== sale) { malas++; console.log(`  ✗ la pregunta de entrada ${sale ? "no sale" : "tapa"} en «${view.title}»`) }
+    }
+    await elige(p, "dedo");
     for (const [nombre, view] of Object.entries(VISTAS)) {
       if (SOLO && !nombre.includes(SOLO)) continue;
       movil.send(JSON.stringify({ t: "view", view, tools: ["menu", "estudio", "resultado", "tutorial", "prueba"].includes(nombre) ? [] : ANFITRION }));
@@ -64,8 +80,7 @@ for (const [gesture, p] of Object.entries(MANDOS)) VISTAS["mando-" + gesture] = 
       await p.click("#editor [data-act=cierra]");
     }
     if (!SOLO || SOLO === "sensores") {
-      // Por HTTP, la explicación para pasar a la página segura.
-      await p.evaluate(() => Object.defineProperty(window, "isSecureContext", { value: false }));
+      // La explicación para pasar a la página segura.
       await p.click("#sens"); await mira("aviso-sensores");
     }
     await c.close();
