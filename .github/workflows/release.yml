@@ -1,173 +1,50 @@
-name: Windows portable
+name: Medir el tamaño del exe
 
-# Cada push a `main` prueba, fotografía y compila. Publicar una Release en GitHub (que ya crea su
-# tag) compila una sola vez y le adjunta el `.exe` y el zip. Por eso no se escuchan también los
-# tags: harían el mismo trabajo por duplicado.
 on:
   push:
-    branches: [main]
-  release:
-    types: [published]
-  workflow_dispatch:
+    branches: [claude/funny-ptolemy-2adpav]
 
 permissions:
-  contents: write
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
-
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  ZIP: michaels-plus-windows-x86_64.zip
+  contents: read
 
 jobs:
-  pruebas:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Dependencias del sistema
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Pruebas
-        run: cargo test --locked
-
-  # El mando de los móviles en un navegador de verdad, contra el juego y por cada transporte.
-  mando:
-    runs-on: ubuntu-latest
-    env:
-      NODE_PATH: ${{ github.workspace }}/../navegador/node_modules
-    steps:
-      - uses: actions/checkout@v4
-      - name: Dependencias del sistema
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      # Fuera del repositorio: el juego no depende de nada de esto.
-      - name: Navegador
-        run: npm install --prefix ../navegador playwright@1.63.0 && ../navegador/node_modules/.bin/playwright install --with-deps chromium
-      - name: Compilar
-        run: cargo test --locked --no-run
-      - name: Partida por WebSocket
-        run: node tests/mando/prueba.js ws
-      - name: Partida por POST y SSE
-        run: node tests/mando/prueba.js sse
-      - name: Paso automático de uno a otro
-        run: node tests/mando/prueba.js rescate
-      - name: Ocho móviles, bloqueos, cortes y reinicio del juego
-        run: node tests/mando/caminos.js
-      - name: Mandos táctiles, sensores y grabadora
-        run: node tests/mando/mandos.js capturas-mando/gestos
-      - name: Todas las pantallas a seis tamaños
-        run: node tests/mando/vistas.js capturas-mando/pantallas
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: capturas-mando
-          path: capturas-mando
-          if-no-files-found: ignore
-
-  # Dibujar por software es lento: las 24 actividades y los 15 retos se reparten entre varias máquinas.
-  capturas:
-    if: github.event_name != 'release'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+  medir:
     strategy:
       fail-fast: false
       matrix:
-        parte: [resto, 0/4, 1/4, 2/4, 3/4]
+        so: [windows-latest, ubuntu-latest]
+        perfil: [thin-4, fat-1]
+    runs-on: ${{ matrix.so }}
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: ${{ matrix.perfil == 'fat-1' && 'fat' || 'thin' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ matrix.perfil == 'fat-1' && '1' || '4' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Dependencias del sistema y Vulkan por software
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config mesa-vulkan-drivers
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Compilar
-        run: cargo test --locked --no-run
-      - name: Capturas de cada pantalla y cada deporte
-        run: cargo test --locked shots -- --ignored --nocapture
-        env:
-          SHOTS: ${{ github.workspace }}/capturas
-          PART: ${{ matrix.parte }}
-          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
-      - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: capturas-parte-${{ strategy.job-index }}
-          path: capturas
-          if-no-files-found: error
-
-  album:
-    needs: capturas
-    if: ${{ !cancelled() && github.event_name != 'release' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Todas las capturas juntas
-        uses: actions/upload-artifact/merge@v4
-        with:
-          name: capturas
-          pattern: capturas-parte-*
-          delete-merged: true
-
-  # El `.exe` solo se adjunta a una Release si todo lo demás está en verde.
-  windows:
-    needs: [pruebas, mando]
-    runs-on: windows-latest
-    defaults:
-      run:
+          targets: ${{ matrix.so == 'windows-latest' && 'x86_64-pc-windows-msvc' || '' }}
+      - name: Compilar en Windows
+        if: matrix.so == 'windows-latest'
         shell: pwsh
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Compilar
-        run: cargo build --release --locked --target x86_64-pc-windows-msvc
-
-      - name: Preparar MichaelsPlus.exe
         run: |
+          $t = Measure-Command { cargo build --release --locked --target x86_64-pc-windows-msvc | Out-Host }
+          if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/x86_64-pc-windows-msvc/release/michaels-plus.exe dist/MichaelsPlus.exe
-          Copy-Item README.md dist
-
-      - name: Comprobar que es autónomo
+          Compress-Archive dist/* dist.zip
+          "MEDIDA ${{ matrix.perfil }}: compilar {0:N0} s, exe {1:N2} MB, zip {2:N2} MB" -f $t.TotalSeconds, ((Get-Item dist/MichaelsPlus.exe).Length/1MB), ((Get-Item dist.zip).Length/1MB)
+      - name: Arranca
+        if: matrix.so == 'windows-latest'
+        shell: pwsh
         run: |
-          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find "**\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
-          $deps = & $dumpbin /dependents dist/MichaelsPlus.exe
-          $deps
-          if ($deps -match "VCRUNTIME|MSVCP") { throw "El ejecutable necesita el runtime de Visual C++" }
-
-      # Arranca de verdad en una carpeta vacía y tiene que servir la página del mando.
-      - name: Comprobar que arranca
-        run: .github/arranque.ps1
-
-      - name: Empaquetar
-        run: Compress-Archive -Path dist/* -DestinationPath $env:ZIP -Force
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: michaels-plus-windows-x86_64
-          path: dist
-          if-no-files-found: error
-
-      - name: Adjuntar a la Release
-        if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/MichaelsPlus.exe
-            ${{ env.ZIP }}
-          fail_on_unmatched_files: true
+          $t = Measure-Command { .github/arranque.ps1 | Out-Host }
+          "MEDIDA ${{ matrix.perfil }}: arranque {0:N1} s" -f $t.TotalSeconds
+      - name: Velocidad en Linux
+        if: matrix.so == 'ubuntu-latest'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
+          s=$(date +%s); cargo test --release --locked --no-run; echo "MEDIDA ${{ matrix.perfil }}: compilar pruebas $(( $(date +%s) - s )) s"
+          b=$(ls -S target/release/deps/michaels_plus-* target/release/build/michaels-plus/*/out/michaels_plus-* 2>/dev/null | grep -v '\.' | head -1); ls -l "$b"
+          for k in 1 2 3; do s=$(date +%s%N); "$b" playtest --test-threads=1 >/dev/null 2>&1; echo "MEDIDA ${{ matrix.perfil }}: partidas enteras, vuelta $k: $(( ($(date +%s%N) - s) / 1000000 )) ms"; done
