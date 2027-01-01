@@ -9,7 +9,7 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 | 0. Verde | Esperas del mando con su error de verdad (20 de 20 en `caminos.js ocho` y en `prueba.js ws`); el `.exe` solo sale si pasan clippy, las pruebas y el mando | Hecha |
 | 1. Salón | Retos de campeones que siempre se pueden jugar; reacciones en la tele; una sola copia; pantalla completa recordada, salir, pantalla encendida y registro anterior; entrada con sensores o tocando; límites en la red de casa | Hecha |
 | **Tenis con el móvil** (prioridad) | La raqueta de la tele copia el móvil y la bola va hacia donde se lleva el golpe. Ver «El movimiento del tenis» | Hecha; a la espera de que el autor la pruebe. Hasta entonces no se lleva a otros deportes |
-| 2. Jugar mejor | Hecho: pelota visible, «¡Te toca!», ganador y desempates, tutorial que no se repite, bolos a 3, 5 o 10 entradas y ayuda por persona. Falta: pistas por encima de los personajes y las repeticiones que no hay | En marcha |
+| 2. Jugar mejor | Pelota visible (20 px como mínimo a 1080p), «¡Te toca!», ganador y desempates, tutorial que no se repite, bolos a 3, 5 o 10 entradas, ayuda por persona, pistas de 28 px con contorno por delante de los personajes, y repeticiones de jonrón, última canasta, salto de wakeboard, atrapada de Kiko, aterrizaje y llegadas | Hecha |
 | 3. Gestos | Trazas con fuerza, dirección y momento; golf y bolos que no se tragan un gesto; deriva; disco con dos dedos | Hecha con trazas sintéticas |
 | 4. Novedades | Hecho: «Tarde en la isla», icono y versión del `.exe`, capturas de Actions repartidas y tamaño del `.exe`. Falta: carreras con todos a la vista | En marcha |
 
@@ -98,8 +98,9 @@ En `tests/mando/`, con el servidor de verdad: `prueba.js ws|sse|rescate` (una pa
 8. **Sin CA local en la v0.1.0.** El certificado se conserva entre arranques y, si Safari rechaza el WebSocket, el mando pasa solo a POST + SSE por HTTPS. Instalar una CA añade riesgo y pasos; se hará solo si un iPhone real demuestra que hace falta.
 9. **Ejes de `rotationRate`**: alpha, beta y gamma giran sobre x, y, z (W3C, WebKit y Chromium). El iPhone da la aceleración con el signo contrario y la web lo iguala.
 10. **Dos personas no llevan el mismo avatar**, porque sus partidas irían al mismo perfil: si alguien elige el de otro, se los cambian.
-11. **`lto = "fat"` y una sola unidad de código.** Medido en Actions: el `.exe` baja de 71,9 a 64,6 MB (un 10 %), las partidas de prueba van un 7 % más rápidas y arranca igual; a cambio, compilar en Windows pasa de 12 a 24 minutos.
-12. **Las partidas de bolos cortas y las marcas con ayuda no son récord de la casa**, y la ayuda no actúa en los retos ni en las pistas con obstáculos.
+11. **Repeticiones cortas** (de 2,3 a 2,9 s), que se saltan con cualquier botón; las que se repiten mucho (jonrón, Triples, Kiko y wakeboard), una por minuto como mucho.
+12. **`lto = "fat"` y una sola unidad de código.** Medido en Actions: el `.exe` baja de 71,9 a 64,6 MB (un 10 %), las partidas de prueba van un 7 % más rápidas y arranca igual; a cambio, compilar en Windows pasa de 12 a 24 minutos.
+13. **Las partidas de bolos cortas y las marcas con ayuda no son récord de la casa**, y la ayuda no actúa en los retos ni en las pistas con obstáculos.
 
 ## Qué debe probar el autor en el salón
 
@@ -119,6 +120,9 @@ Luego, jugar:
 8. **Lluvia de jonrones** con un golpe plano: ¿sale alguno?
 9. **Un niño** contra la CPU fácil en tenis, piragua y moto, y en medio en Cortes y boxeo: ¿se divierte o se frustra?
 10. **Un móvil conectado y quieto** en Bolos: al tercer turno se le espera poco, y vuelve al tocar.
+
+11. **Desde el sofá, a 3 metros**: ¿se ve la pelota en tenis, tenis de mesa y béisbol?, ¿da tiempo a leer «Esquiva» y «¡Por un pelo!»?, ¿cansan las repeticiones?
+12. **Una «Tarde en la isla»** entera, manejada solo desde el móvil 1.
 
 Si los gestos quedan cortos o largos, en Opciones está la sensibilidad de cada jugador.
 
