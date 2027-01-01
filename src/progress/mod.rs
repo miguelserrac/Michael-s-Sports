@@ -398,11 +398,11 @@ mod tests {
         let (mut p, mut r) = (Progress::default(), Records::default());
         let mut m = play(&[60.0]);
         m.part = Some(0.3);
-        let g = settle(&m, &table(0), &Lobby::default(), &mut p, &mut r);
+        let g = settle(&m, &table(0), &Lobby::default(), 1, &mut p, &mut r);
         assert!(!g[0].record && !g[0].personal && r.marks.is_empty() && p.of("ana").unwrap().bests.is_empty());
         // 60 en tres entradas vale lo que 200 en diez.
         let (mut q, mut s) = (Progress::default(), Records::default());
-        let whole = settle(&play(&[200.0]), &table(0), &Lobby::default(), &mut q, &mut s);
+        let whole = settle(&play(&[200.0]), &table(0), &Lobby::default(), 1, &mut q, &mut s);
         assert!((whole[0].after - g[0].after).abs() < 0.5);
         assert!(whole[0].badges.contains(&0) && !g[0].badges.contains(&0));
     }
