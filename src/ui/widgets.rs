@@ -665,7 +665,7 @@ pub fn portrait(p: &mut Ui, s: f32, color: Color, image: Handle<Image>) {
 pub fn help_mark(p: &mut Ui, s: f32) {
     let d = (s * 0.42).max(20.0);
     p.spawn((
-        Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::MAX, ..at(s - d * 0.85, s - d * 0.85, d, d) },
+        Node { border: UiRect::all(px(2.0)), border_radius: BorderRadius::MAX, ..at(-d * 0.15, s - d * 0.85, d, d) },
         BackgroundColor(hex(0x1f9d6b)),
         BorderColor::all(Color::WHITE),
     ))
