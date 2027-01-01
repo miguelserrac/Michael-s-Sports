@@ -232,23 +232,35 @@ fn shots() {
     if part().is_some() {
         return activities(&mut s);
     }
-    avatars(&mut s);
-    posters(&mut s);
-    menus(&mut s);
-    // Después de los menús, porque estas apagan su fondo.
-    island(&mut s);
-    sights(&mut s);
-    cost(&mut s);
-    views(&mut s);
-    pieces(&mut s);
-    finales(&mut s);
-    if std::env::var("PART").is_err() {
+    let all = std::env::var("PART").is_err();
+    let part = |name: &str| all || std::env::var("PART").is_ok_and(|p| p == name);
+    assert!(all || GROUPS.iter().any(|g| part(g)), "PART no es ninguna parte: {GROUPS:?} o k/n");
+    if part(GROUPS[0]) {
+        avatars(&mut s);
+    }
+    if part(GROUPS[1]) {
+        posters(&mut s);
+        menus(&mut s);
+    }
+    if part(GROUPS[2]) {
+        // Después de los menús, porque estas apagan su fondo.
+        island(&mut s);
+        sights(&mut s);
+        cost(&mut s);
+        views(&mut s);
+        pieces(&mut s);
+        finales(&mut s);
+    }
+    if all {
         activities(&mut s);
     }
 }
 
-/// `PART=1/4`: solo la segunda de cuatro partes de las actividades y los retos; cualquier otra
-/// palabra (`PART=resto`), todo menos eso. Así Actions lo reparte entre varias máquinas.
+/// Lo que no son actividades, en tres partes que tardan parecido.
+const GROUPS: [&str; 3] = ["avatares", "menus", "partida"];
+
+/// `PART=1/5`: solo la segunda de cinco partes de las actividades y los retos; con una palabra de
+/// `GROUPS` (`PART=menus`), esa parte de lo demás. Así Actions lo reparte entre varias máquinas.
 fn part() -> Option<(usize, usize)> {
     let v = std::env::var("PART").ok()?;
     let (k, n) = v.split_once('/')?;
