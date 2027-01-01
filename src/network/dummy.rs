@@ -36,6 +36,11 @@ impl Dummy {
         me
     }
 
+    /// Toca una reacción.
+    pub fn cheer(&self, id: u8) {
+        self.send(ClientMsg::Emote { id });
+    }
+
     fn send(&self, msg: ClientMsg) {
         self.tx.send(NetEvent::Msg { conn: CONN, msg, at: Instant::now() }).unwrap();
     }

@@ -242,6 +242,7 @@ fn shots() {
     views(&mut s);
     pieces(&mut s);
     finales(&mut s);
+    signs(&mut s);
     if std::env::var("PART").is_err() {
         activities(&mut s);
     }
@@ -318,6 +319,41 @@ fn split(s: &mut Studio, n: usize) {
         })
         .unwrap();
     s.run(0.5);
+}
+
+/// Lo que pone el marco encima del juego: `sign-cheers`, `-split` y `-replay`, las reacciones de los móviles.
+fn signs(s: &mut Studio) {
+    use crate::network::Emote;
+    let cheer = |s: &mut Studio, who: &[usize]| {
+        who.iter().for_each(|i| { s.app.world_mut().write_message(Emote(*i, *i % 4)); });
+        s.run(0.6);
+    };
+    if s.wants("sign-cheers") {
+        for (name, players) in [("sign-cheers", 8), ("sign-cheers-two", 2), ("sign-cheers-replay", 4)] {
+            if !s.wants(name) {
+                continue;
+            }
+            s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::TenFrames);
+            s.app.world_mut().resource_mut::<Lobby>().players = players;
+            s.act(UiAction::Start);
+            s.act(UiAction::Begin);
+            s.run(10.0);
+            if name.ends_with("replay") {
+                s.app.world_mut().run_system_once(|mut r: ResMut<crate::play::replay::Replay>, mut rig: ResMut<crate::ui::scenery::CameraRig>| r.start(2.0, 0.3, (vec3(4.0, 3.0, 4.0), vec3(0.0, 1.0, -4.0), 0.8), &mut rig)).unwrap();
+            }
+            cheer(s, &(0..players).collect::<Vec<_>>());
+            s.snap(name);
+            s.act(UiAction::ExitToMenu);
+            s.run(0.3);
+        }
+        for n in [2, 4] {
+            split(s, n);
+            cheer(s, &[0, 1, 2, 3]);
+            s.snap(&format!("sign-cheers-split-{n}"));
+            s.act(UiAction::ExitToMenu);
+            s.run(0.3);
+        }
+    }
 }
 
 /// Vistas de la isla, sin interfaz: `isla-<nombre>`, y con `TIME=1` o `TIME=2`, al atardecer o de

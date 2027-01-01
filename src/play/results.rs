@@ -87,7 +87,7 @@ pub fn flow(
         // A quien se ha ido, y lo ha acabado la CPU, ni se le suma ni se le resta.
         let mut stayed = session.clone();
         (0..session.len()).for_each(|i| stayed.players[i].cpu |= session.automatic(&seats, i));
-        game.gains = settle(&game, &stayed, &lobby, &mut progress, &mut records);
+        game.gains = settle(&game, &stayed, &lobby, seats.humans(), &mut progress, &mut records);
         game.then = trial(&game, &session, &mut checkup, &mut progress);
         prefs.page = 0;
         sfx(&mut kit.commands, Sfx::Fanfare);

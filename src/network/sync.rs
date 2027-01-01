@@ -155,7 +155,6 @@ fn receive(
     mut library: ResMut<AvatarLibrary>,
     (mut controls, mut trackers, listening, settings): (ResMut<Controls>, ResMut<Trackers>, Res<Listening>, Res<Settings>),
     screen: Res<State<Screen>>,
-    session: Res<Session>,
     modal: Res<Modal>,
     time: Res<Time<Real>>,
     (mut quiet, mut fitting): (Local<[f32; MAX_PLAYERS]>, Local<HashMap<String, Fitting>>),
@@ -300,7 +299,7 @@ fn receive(
             }
             ClientMsg::Emote { id } => {
                 let watching = conns.0.get(&conn).and_then(|c| c.view.as_ref()).is_some_and(|v| v.0.cheers());
-                let playing = screen.get().in_game() && watching && i < session.len() && modal.is_none();
+                let playing = screen.get().in_game() && watching && modal.is_none();
                 if playing && (id as usize) < EMOTES.len() && now >= quiet[i] {
                     quiet[i] = now + EMOTE_PAUSE;
                     emotes.write(Emote(i, id as usize));
@@ -480,7 +479,7 @@ fn menu_views(
     }
     let boss = host.map_or(String::new(), |h| seats.0[h].spec.name.clone());
     let menu = || Menu { screen: *screen.get(), overlay: modal.0, lobby: &lobby, seats: &seats, library: &library, prefs: &prefs, settings: &settings, progress: progress.as_deref(), checkup: checkup.as_deref(), music: music.as_ref().map_or(String::new(), |m| m.status()), secure: net.secure() }.view();
-    let wait = |title: &str, text: String, edit: bool| PhoneView::Wait { title: title.into(), text, edit };
+    let wait = |title: &str, text: String, edit: bool| PhoneView::Wait { title: title.into(), text, edit, cheer: false };
     for i in 0..MAX_PLAYERS {
         if !seats.0[i].online() {
             continue;
@@ -491,7 +490,7 @@ fn menu_views(
             if modal.is_some() {
                 views.0[i] = Some(if is_host { menu() } else { wait("Pausa", format!("{boss} ha parado la partida un momento."), false) });
             } else if i >= session.len() || session.players[i].cpu && !(is_host && game.in_menu()) {
-                views.0[i] = Some(wait("¡Partida en marcha!", "Entrarás en la próxima. Mientras tanto, ¡anima!".into(), true));
+                views.0[i] = Some(PhoneView::Wait { title: "¡Partida en marcha!".into(), text: "Entrarás en la próxima. Mientras tanto, ¡anima!".into(), edit: true, cheer: true });
             }
             continue;
         }
@@ -911,6 +910,13 @@ mod tests {
         app.update();
         let got: Vec<_> = app.world_mut().resource_mut::<Messages<Emote>>().drain().collect();
         assert_eq!(got, [Emote(0, 1)]);
+        // Quien ha llegado con la partida empezada la está viendo: también anima.
+        let _late = connect(&tx, 3, "");
+        app.update();
+        send(3, 2);
+        app.update();
+        let got: Vec<_> = app.world_mut().resource_mut::<Messages<Emote>>().drain().collect();
+        assert_eq!(got, [Emote(2, 2)]);
     }
 
     /// Reconectar deprisa con el mismo `player_token`: la conexión nueva manda, la vieja se
