@@ -19,7 +19,7 @@ use crate::kit::Kit;
 use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad};
 use crate::play::hud::{Corner, Piece};
-use crate::play::{Actor, Court, crowd::Mood, fx};
+use crate::play::{Actor, Court, ball, crowd::Mood, fx};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::textures::Tex;
@@ -64,15 +64,12 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
     let root = fx::scene_root(&mut kit);
     let mut kids = vec![];
     scene::people(&mut kit, &mut kids);
-    scene::ball(&mut kit, &mut kids);
+    scene::pieces(&mut kit, &mut kids);
     scene::lights(&mut kit, lobby.daytime, &mut kids);
     launcher(&mut kit, &mut kids);
     for k in 0..RETURNS {
-        let e = kit.root(Transform::from_xyz(0.0, -50.0, 0.0));
-        let skin = gear::spawn(&mut kit, gear::Piece::TennisBall, gear::Look::plain(scene::BALL), Transform::from_scale(Vec3::splat(1.5 * RADIUS / 0.033)));
-        kit.adopt(e, &[skin]);
+        let e = ball::spawn(&mut kit, gear::Piece::TennisBall, gear::Look::plain(scene::BALL), RADIUS, |_| 0.010, &mut kids);
         kit.commands.entity(e).insert(Bit::Return(k));
-        kids.push(e);
         kids.push(gear::trail(&mut kit, e, Vec3::ZERO, gear::Look::plain(PLAYER_COLORS[me])));
     }
     if d == Drill::TennisTargets {
@@ -376,15 +373,8 @@ fn dress(gym: &mut Gym, props: &mut Query<(&Prop, &mut Transform), Without<Bit>>
     for (p, mut tr) in props {
         match *p {
             Prop::Ball => {
-                // Lejos se dibuja algo mayor: desde el sofá hay que verla venir.
-                let far = ((12.0 - at.z) / 24.0).clamp(0.0, 1.0);
-                tr.translation = if m.live { at + Vec3::Y * RADIUS * far * 0.7 } else { Vec3::NEG_Y * 50.0 };
-                tr.scale = Vec3::splat(1.0 + 0.7 * far);
+                tr.translation = if m.live { at } else { Vec3::NEG_Y * 50.0 };
                 tr.rotate(Quat::from_scaled_axis(m.ball.spin * 0.004));
-            }
-            Prop::Shadow => {
-                tr.translation = Vec3::new(at.x, if m.live { 0.016 } else { -50.0 }, at.z);
-                tr.scale = Vec3::splat(0.13 + 0.035 * at.y.clamp(0.0, 8.0));
             }
             Prop::Mark(k) => {
                 let (p, when) = gym.marks[k];

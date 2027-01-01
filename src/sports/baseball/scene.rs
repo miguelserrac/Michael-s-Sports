@@ -14,8 +14,7 @@ use crate::decor::*;
 use crate::gear::{self, Look, Piece};
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::play::replay::Recorded;
-use crate::play::{crowd, fx};
+use crate::play::{ball, crowd, fx};
 use crate::props;
 use crate::state::{Daytime, PLAYER_COLORS};
 use crate::textures::Tex;
@@ -357,7 +356,6 @@ fn digits(kit: &mut Kit, kids: &mut Vec<Entity>) {
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Prop {
     Ball,
-    Shadow,
     /// Marco de la zona de strike.
     Zone,
     /// Por dónde ha pasado el último lanzamiento.
@@ -378,19 +376,14 @@ fn flat_ring(inner: f32) -> Geo {
     g
 }
 
-/// Bola, sombra, zona y ayudas.
+/// Bola, zona y ayudas.
 pub fn pieces(kit: &mut Kit, kids: &mut Vec<Entity>) {
-    let ball = kit.root(Transform::from_xyz(0.0, -50.0, 0.0));
-    let skin = gear::spawn(kit, Piece::Baseball, Look::plain(Color::WHITE), Transform::IDENTITY);
-    kit.adopt(ball, &[skin]);
-    kit.commands.entity(ball).insert((Prop::Ball, Recorded));
-    kids.push(ball);
+    let ball = ball::spawn(kit, Piece::Baseball, Look::plain(Color::WHITE), 2.5 * R, |_| 0.040, kids);
+    kit.commands.entity(ball).insert(Prop::Ball);
     let streak = gear::trail(kit, ball, Vec3::ZERO, Look::plain(Color::WHITE));
     let m = unlit(kit, "estela de béisbol", Color::srgba(1.0, 1.0, 1.0, 0.5));
     kit.commands.entity(streak).insert(MeshMaterial3d(m));
     kids.push(streak);
-    let dark = unlit(kit, "sombra de béisbol", Color::srgba(0.05, 0.08, 0.12, 0.45));
-    let disc = kit.cached("sombra de béisbol", || { let mut g = Geo::new(); g.disc(Vec3::ZERO, 1.0, Color::WHITE); g });
     let frame = kit.cached("zona de strike", || {
         let (mut g, c, h) = (Geo::new(), ZONE.extend(0.0), HALF + Vec2::splat(R));
         let corner = |x: f32, y: f32| c + Vec3::new(x * h.x, y * h.y, 0.0);
@@ -407,7 +400,7 @@ pub fn pieces(kit: &mut Kit, kids: &mut Vec<Entity>) {
     let gold = unlit(kit, "aro de béisbol", Color::srgba(1.0, 0.80, 0.10, 1.0));
     let print = unlit(kit, "aro de béisbol", Color::srgba(1.0, 0.45, 0.25, 0.85));
     let hidden = Transform::from_scale(Vec3::splat(1e-3));
-    for (mesh, m, p) in [(disc, dark, Prop::Shadow), (frame, white.clone(), Prop::Zone), (dot, print, Prop::Print), (thick, gold, Prop::Goal), (thin, white, Prop::Ring)] {
+    for (mesh, m, p) in [(frame, white.clone(), Prop::Zone), (dot, print, Prop::Print), (thick, gold, Prop::Goal), (thin, white, Prop::Ring)] {
         kids.push(kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(m), hidden, p, NotShadowCaster)).id());
     }
     digits(kit, kids);

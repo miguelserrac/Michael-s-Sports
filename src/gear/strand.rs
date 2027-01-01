@@ -116,9 +116,18 @@ pub struct Trail {
     /// Segundos que tarda en borrarse, y grosor de salida.
     pub life: f32,
     pub thick: f32,
+    /// Grosor del que no baja, diga lo que diga `thick`: lo pone `play::ball` para que se vea de lejos.
+    pub least: f32,
     /// Por debajo de esta velocidad (m/s) no deja nada.
     pub from_speed: f32,
     pub on: bool,
+}
+
+impl Trail {
+    /// Quién la deja.
+    pub fn owner(&self) -> Entity {
+        self.from.0
+    }
 }
 
 const TRAIL: usize = 22;
@@ -142,7 +151,7 @@ pub fn trail_like(kit: &mut Kit, e: Entity, at: Vec3, c: Color, thick: f32, life
         .spawn((
             Mesh3d(mesh), MeshMaterial3d(paint), Transform::IDENTITY, NoFrustumCulling, NotShadowCaster,
             Strand { points: vec![(Vec3::ZERO, 0.0); TRAIL] },
-            Trail { from: (e, at), past: default(), life, thick, from_speed: 2.5, on: true },
+            Trail { from: (e, at), past: default(), life, thick, least: 0.0, from_speed: 2.5, on: true },
         ))
         .id()
 }
@@ -185,7 +194,7 @@ pub(super) fn follow_trails(mut commands: Commands, time: Res<Time>, places: Tra
                 let x = k * (most - 1) as f32;
                 let j = (x as usize).min(most.saturating_sub(2));
                 let q = if most > 1 { t.past[j].0.lerp(t.past[j + 1].0, x - j as f32) } else { p };
-                (q, if show { t.thick * (1.0 - k).powf(0.8) * (k * 8.0).min(1.0) } else { 0.0 })
+                (q, if show { t.thick.max(t.least) * (1.0 - k).powf(0.8) * (k * 8.0).min(1.0) } else { 0.0 })
             })
             .collect();
         s.points = next;

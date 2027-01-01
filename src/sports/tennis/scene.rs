@@ -13,7 +13,7 @@ use crate::decor::*;
 use crate::gear;
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::play::fx;
+use crate::play::{ball, fx};
 use crate::props;
 use crate::state::Daytime;
 use crate::textures::Tex;
@@ -272,8 +272,6 @@ pub fn boards(kit: &mut Kit, colors: [[Color; 2]; 2], kids: &mut Vec<Entity>) {
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Prop {
     Ball,
-    /// Sombra redonda bajo la bola, siempre a la vista.
-    Shadow,
     /// Huella de los últimos botes.
     Mark(usize),
     /// Aro que se cierra sobre la bola en el momento ideal, y el de llegada.
@@ -301,24 +299,15 @@ fn unlit(kit: &mut Kit, name: &'static str, c: Color) -> Handle<StandardMaterial
     kit.material(name, c, |c| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, depth_bias: 60.0, ..default() })
 }
 
-pub fn ball(kit: &mut Kit, kids: &mut Vec<Entity>) {
-    let model = kit.root(Transform::from_xyz(0.0, -50.0, 0.0));
-    let skin = gear::spawn(kit, gear::Piece::TennisBall, gear::Look::plain(BALL), Transform::from_scale(Vec3::splat(RADIUS / 0.033)));
-    kit.adopt(model, &[skin]);
-    kit.commands.entity(model).insert((Prop::Ball, crate::play::replay::Recorded));
-    kids.push(model);
+pub fn pieces(kit: &mut Kit, kids: &mut Vec<Entity>) {
+    let model = ball::spawn(kit, gear::Piece::TennisBall, gear::Look::plain(BALL), RADIUS, |_| 0.010, kids);
+    kit.commands.entity(model).insert(Prop::Ball);
     for (k, c) in [hex(0xffffff), hex(0xffa23a), hex(0x4fd6ff)].into_iter().enumerate() {
         let e = gear::trail(kit, model, Vec3::ZERO, gear::Look::plain(c));
         let m = unlit(kit, "estela de tenis", c.with_alpha(0.55));
         kit.commands.entity(e).insert((Streak(k), MeshMaterial3d(m)));
         kids.push(e);
     }
-    let dark = unlit(kit, "sombra de bola", Color::srgba(0.05, 0.08, 0.12, 0.45));
-    let disc = kit.cached("disco de sombra", || {
-        let mut g = Geo::new();
-        g.disc(Vec3::ZERO, 1.0, Color::WHITE);
-        g
-    });
     let mark = unlit(kit, "huella de bola", Color::srgba(1.0, 0.98, 0.86, 0.85));
     let print = kit.cached("huella", || {
         let mut g = Geo::new();
@@ -341,7 +330,6 @@ pub fn ball(kit: &mut Kit, kids: &mut Vec<Entity>) {
     let (soft, gold) = (unlit(kit, "aro", Color::srgba(1.0, 1.0, 1.0, 0.92)), unlit(kit, "aro", Color::srgba(1.0, 0.86, 0.10, 1.0)));
     let hidden = Transform::from_scale(Vec3::splat(1e-3));
     let mut add = |mesh: &Handle<Mesh>, m: &Handle<StandardMaterial>, p: Prop| kids.push(kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(m.clone()), hidden, p, NotShadowCaster)).id());
-    add(&disc, &dark, Prop::Shadow);
     (0..MARKS).for_each(|k| add(&print, &mark, Prop::Mark(k)));
     add(&hoop, &soft, Prop::Ring);
     add(&goal, &gold, Prop::Goal);
