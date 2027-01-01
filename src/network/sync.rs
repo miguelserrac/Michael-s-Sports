@@ -78,6 +78,15 @@ pub struct Buzz(pub usize, pub Haptic);
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Emote(pub usize, pub usize);
 
+/// Quién juega con el dedo: personas con el móvil conectado del que no llegan datos de sensores. En
+/// la tele llevan una mano.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
+pub struct ByTouch(pub [bool; MAX_PLAYERS]);
+
+/// Segundos callado antes de darlo por táctil: quien acaba de entrar o vuelve de un microcorte aún
+/// no ha mandado nada.
+const TOUCH_AFTER: f32 = 1.5;
+
 /// Un asiento ha estrenado avatar: el pedestal lo celebra con un saltito.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct AvatarChanged(pub usize);
@@ -86,11 +95,12 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Conns>()
         .init_resource::<PhoneViews>()
         .init_resource::<Covered>()
+        .init_resource::<ByTouch>()
         .add_message::<AvatarChanged>()
         .add_message::<Buzz>()
         .add_message::<Emote>()
         .add_message::<Centered>()
-        .add_systems(PreUpdate, (uncover, receive, fit_lobby, welcome).chain().before(crate::input::keyboard))
+        .add_systems(PreUpdate, (uncover, receive, fit_lobby, welcome, by_touch).chain().before(crate::input::keyboard))
         .add_systems(PostUpdate, (menu_views, send_views, send_buzz, send_library).chain().in_set(SendViews));
 }
 
@@ -360,6 +370,17 @@ fn welcome(net: Res<NetInfo>, seats: Res<Seats>, library: Res<AvatarLibrary>, mu
             c.send(avatars_msg(&seat.spec, &library));
         }
     }
+}
+
+fn by_touch(time: Res<Time<Real>>, seats: Res<Seats>, trackers: Res<Trackers>, mut silent: Local<[f32; MAX_PLAYERS]>, mut touch: ResMut<ByTouch>) {
+    let mut now = touch.0;
+    for (i, seat) in seats.0.iter().enumerate() {
+        let (here, live) = (seat.phone.as_ref().is_some_and(|p| p.conn.is_some()), trackers.live(i));
+        silent[i] = if here && !live { silent[i] + time.delta_secs() } else { 0.0 };
+        // Mientras dura un corte, lo que fuera.
+        now[i] = seat.online() && !live && (now[i] || silent[i] > TOUCH_AFTER);
+    }
+    touch.set_if_neq(ByTouch(now));
 }
 
 fn avatars_msg(mine: &AvatarSpec, library: &AvatarLibrary) -> ServerMsg {
@@ -987,6 +1008,27 @@ mod tests {
         tx.send(NetEvent::Closed { conn: 1 }).unwrap();
         app.update();
         assert!(!app.world().resource::<Controls>().0[0].grip);
+    }
+
+    /// La mano de la tele: solo con el móvil dentro, callado un rato y sin sensores.
+    #[test]
+    fn the_hand_is_for_phones_without_sensors() {
+        let (mut app, tx) = app();
+        let _mails = [connect(&tx, 1, ""), connect(&tx, 2, "")];
+        app.update();
+        let hands = |app: &App| app.world().resource::<ByTouch>().0;
+        assert!(!hands(&app).contains(&true), "recién llegados, no se sabe");
+        for _ in 0..3 {
+            msg(&tx, 1, ClientMsg::Motion { s: vec![[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]] });
+            wait(&mut app, 0.8);
+        }
+        assert_eq!(hands(&app)[..3], [false, true, false], "uno con sensores, otro tocando y un sitio de la CPU");
+        tx.send(NetEvent::Closed { conn: 2 }).unwrap();
+        app.update();
+        assert!(hands(&app)[1], "un microcorte no la quita");
+        wait(&mut app, GRACE_MENU + 1.0);
+        app.update();
+        assert!(!hands(&app)[1], "sin móvil lo lleva la CPU");
     }
 
     #[test]

@@ -28,6 +28,7 @@ async function ocho(n) {
   await espera(extra, () => document.querySelector("#red.ver #redt")?.textContent.includes("llena"), "al noveno se le dice que no cabe");
   j.orden("bolos-10");
   await Promise.all(l.map(p => espera(p, () => document.querySelector("#vista.lesson"), "", null, 30000)));
+  exige(!(await Promise.all(l.map(p => p.evaluate(() => !!document.querySelector("#entrada.ver"))))).some(x => x), "nadie ha elegido cómo jugar, y la pregunta no tapa la partida");
   await empieza(l[0]);
   await Promise.race(l.map(p => espera(p, () => document.querySelector("#vista.pad .mando:not(.espera)"), "", null, 60000)));
   await Promise.all(l.map(p => espera(p, () => ["pad", "watch"].includes(view.screen), "", null, 20000)));

@@ -195,6 +195,7 @@ pub struct Data<'w> {
     pub records: Res<'w, Records>,
     pub progress: Res<'w, Progress>,
     pub trackers: Res<'w, Trackers>,
+    pub touch: Res<'w, crate::network::ByTouch>,
     pub net: Res<'w, NetInfo>,
     pub prefs: Res<'w, UiPrefs>,
     pub studio: Res<'w, Studio>,
@@ -237,6 +238,7 @@ impl Data<'_> {
             || self.studio.is_changed()
             || self.settings.is_changed()
             || self.checkup.is_changed()
+            || self.touch.is_changed()
     }
 }
 

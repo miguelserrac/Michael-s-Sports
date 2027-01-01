@@ -644,7 +644,7 @@ fn menus(s: &mut Studio) {
             s.act(UiAction::Goto(screen));
             // Las miniaturas del menú se fotografían de una en una.
             s.run(if screen == Screen::Sports { 8.0 } else { 3.0 });
-            if screen == Screen::PadTest || screen == Screen::Room {
+            if matches!(screen, Screen::PadTest | Screen::Room | Screen::Avatars | Screen::Setup) {
                 waving(s);
             }
             s.snap(&name);
@@ -828,8 +828,16 @@ fn activities(s: &mut Studio) {
             let world = s.app.world_mut();
             // Un móvil que se fue: también a ese sitio lo lleva la CPU.
             let mut seats = world.resource_mut::<Seats>();
-            seats.join(1, "a");
-            seats.leave(1);
+            // `PHONES=3`: con móviles, uno con sensores y el siguiente tocando.
+            let phones = number("PHONES").unwrap_or(0);
+            if phones == 0 {
+                seats.join(1, "a");
+                seats.leave(1);
+            }
+            (1..=phones).for_each(|k| { seats.join(10 + k as u64, &format!("t{k}")); });
+            for (k, t) in world.resource_mut::<crate::motion::Trackers>().0.iter_mut().take(phones).enumerate() {
+                t.signal.quiet = (k % 2 == 0).then_some(-6000.0);
+            }
             let mut lobby = world.resource_mut::<Lobby>();
             lobby.choose(id);
             lobby.players = number("PLAYERS").unwrap_or(4).clamp(least, most);
