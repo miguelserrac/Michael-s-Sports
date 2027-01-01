@@ -10,7 +10,7 @@ use super::rules::{Call, Game, INNINGS, MERCY, Next, Verdict};
 use super::scene::{self, DYES, Digit, Prop, TEAMS};
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::anim::{joy, woe};
-use crate::avatar::{Action, Anim, AvatarAnim, Limb, Target};
+use crate::avatar::{Action, Anim, AvatarAnim, AvatarParts, Limb, Target};
 use crate::catalog::Sport;
 use crate::gear::{self, LEFT, Look, Piece, RIGHT};
 use crate::geo::*;
@@ -20,6 +20,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::crowd::{Gaze, Mood};
 use crate::play::hud::{Corner, Diamond, Piece as Plate};
 use crate::play::intro::Skip;
+use crate::play::replay::{APART, Recorded, Replay};
 use crate::play::{Cameras, Court, Match, fx, gauss, rank, sides};
 use crate::progress::Progress;
 use crate::state::*;
@@ -149,6 +150,10 @@ pub struct Ballpark {
     glove: Vec3,
     pitches: u32,
     trot: bool,
+    /// Toca repetir el jonrón, y cuándo se repitió el último.
+    replay: bool,
+    last_replay: f32,
+    prepared: bool,
     done: bool,
 }
 
@@ -162,6 +167,8 @@ pub struct Stuff<'w, 's> {
     digits: Query<'w, 's, (&'static Digit, &'static mut Mesh3d)>,
     names: Query<'w, 's, &'static mut WorldLabel>,
     who: Query<'w, 's, &'static Who>,
+    stars: Query<'w, 's, (Entity, &'static Who, &'static AvatarParts)>,
+    bats: Query<'w, 's, (Entity, &'static Worn)>,
 }
 
 /// Quién batea y lanza: si hay personas en el equipo, solo ellas.
@@ -219,7 +226,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     let mut park = Ballpark {
         game: Game::default(), form: vec![0.5; n], step: Step::Ready, t: 0.0, air: 0.0, pause: 1.6, kind: Kind::Fast, pitch: Pitch::new(Kind::Fast, ZONE, 0.8, 0.84), last: None, cut: None, decided: false, hit: None, play: None,
         told: 0, cried: false, next: Next::Same, runners: [None; 3], batter: 0, pitcher: 0, views: vec![], ball: Vec3::NEG_Y * 50.0, focus: Vec3::new(0.0, 1.0, -8.0), print: None, recut: false, calls: String::new(),
-        board: [['?'; 6]; 2], glove: Vec3::ZERO, pitches: 0, trot: false, done: false, teams, lineup, human,
+        board: [['?'; 6]; 2], glove: Vec3::ZERO, pitches: 0, trot: false, replay: false, last_replay: -APART, prepared: false, done: false, teams, lineup, human,
     };
     park.cast();
     kit.commands.insert_resource(park);
@@ -307,8 +314,11 @@ impl Ballpark {
     }
 }
 
-pub fn play(mut kit: Kit, mut court: Court, mut park: ResMut<Ballpark>, mut cams: Cameras, mut s: Stuff, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut loops: ResMut<Loops>, mut skip: Skip) {
+pub fn play(mut kit: Kit, mut court: Court, mut park: ResMut<Ballpark>, mut cams: Cameras, mut s: Stuff, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut loops: ResMut<Loops>, mut skip: Skip, mut replay: ResMut<Replay>) {
     let p = &mut *park;
+    if !std::mem::replace(&mut p.prepared, true) {
+        s.record(&mut kit);
+    }
     let dt = court.dt();
     let hurry = skip.pressed();
     p.t += dt;
@@ -334,6 +344,30 @@ pub fn play(mut kit: Kit, mut court: Court, mut park: ResMut<Ballpark>, mut cams
     if p.step == Step::Over && (p.t > 5.0 || p.t > 1.5 && hurry) && !p.done {
         p.done = true;
         finish(p, &mut court);
+    }
+    if std::mem::take(&mut p.replay) && let Some(x) = &p.play {
+        // El golpe y cómo sale la bola, por detrás de quien batea y sin la espalda de quien recibe.
+        p.last_replay = court.t();
+        let away = x.path.at(0.9);
+        let shot = (Vec3::new(-3.4, 1.3, 2.0), Vec3::new(0.4 + away.x * 0.10, 1.6 + away.y * 0.08, -4.0), 0.88);
+        replay.clip(p.t + 0.55, 2.3, 0.85, shot, &mut cams.main);
+    }
+}
+
+impl Stuff<'_, '_> {
+    /// Solo quien juega y lo que lleva: al bate no van los compañeros.
+    fn record(&self, kit: &mut Kit) {
+        for (e, who, parts) in &self.stars {
+            if matches!(who, Who::Star(_)) {
+                kit.commands.entity(e).insert(Recorded);
+                parts.joints.iter().for_each(|j| { kit.commands.entity(*j).insert(Recorded); });
+            }
+        }
+        for (e, w) in &self.bats {
+            if matches!((w.0, w.1), (Who::Star(_), What::Bat)) {
+                kit.commands.entity(e).insert(Recorded);
+            }
+        }
     }
 }
 
@@ -714,6 +748,7 @@ fn live(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, cams:
     let homer = play.kind == K::Homer;
     if homer && !p.trot && t > play.path.gone.unwrap_or(0.0) + 0.9 {
         p.trot = true;
+        p.replay = court.t() > p.last_replay + APART;
         cams.main.cut_to(Vec3::new(4.5, 1.7, -17.0), Vec3::new(12.0, 1.3, -14.0), 0.55);
     }
     let end = play.end + if homer { 2.6 } else { 0.0 };
