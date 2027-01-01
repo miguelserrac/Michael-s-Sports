@@ -105,6 +105,8 @@ pub struct Match {
     pub relay: crate::training::Relay,
     /// En el test de forma, el rótulo del botón que sigue.
     pub then: Option<&'static str>,
+    /// Cómo va el torneo, si esta partida es una de sus pruebas.
+    pub tour: Option<crate::tour::Stage>,
     /// Lo ganado: habilidad, insignias y récords. Lo rellena `progress` al acabar.
     pub gains: Vec<crate::progress::Gain>,
     /// Resultado ya anotado.

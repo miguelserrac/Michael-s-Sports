@@ -7,6 +7,7 @@ use crate::catalog::Sport;
 use crate::music::{Choice, Settings};
 use crate::progress::Progress;
 use crate::state::*;
+use crate::tour::{LENGTHS, Tour};
 use crate::training::Drill;
 use crate::training::checkup::Checkup;
 use crate::ui::padtest::TRIES;
@@ -24,6 +25,7 @@ pub struct Menu<'a> {
     pub settings: &'a Settings,
     pub progress: Option<&'a Progress>,
     pub checkup: Option<&'a Checkup>,
+    pub tour: Option<&'a Tour>,
     /// Qué hay en la carpeta de música.
     pub music: String,
     /// El QR de la tele es el de los sensores.
@@ -58,6 +60,7 @@ pub fn screen_name(s: Screen) -> &'static str {
         Screen::Title => "la portada",
         Screen::Room | Screen::Avatars | Screen::Setup => "la sala",
         Screen::Sports | Screen::Activities => "el menú de deportes",
+        Screen::Tour => "el programa de la tarde",
         Screen::Training => "el entrenamiento",
         Screen::Fitness => "el test de forma",
         Screen::Profile => "los perfiles",
@@ -173,6 +176,7 @@ impl Menu<'_> {
                     "¿A qué jugamos?".into(),
                     self.seats.summary(self.seats.humans()),
                     vec![
+                        group("", vec![go(Screen::Tour, "tour", "Tarde en la isla").style("grande")]),
                         group("Deportes", list.into()),
                         group(
                             "Y además",
@@ -195,6 +199,7 @@ impl Menu<'_> {
                 (def.title.into(), def.text.into(), vec![group("Actividades", list), group("", vec![back()])])
             }
             Screen::Setup => self.setup(),
+            Screen::Tour => self.tour(),
             Screen::Training => {
                 let mut groups: Vec<Group> = Drill::ALL
                     .chunks(3)
@@ -281,6 +286,26 @@ impl Menu<'_> {
         Button::new(format!("help:{i}"), text, UiAction::Help(i)).style("verde").on(self.settings.helped(&self.seats.0[i].spec.id))
     }
 
+    /// El torneo: se toca una prueba y luego el deporte que va en ella.
+    fn tour(&self) -> (String, String, Vec<Group>) {
+        let fresh = Tour::default();
+        let (t, people) = (self.tour.unwrap_or(&fresh), self.seats.humans());
+        let (least, most) = Tour::range(people);
+        let name = |k: usize| { let s = t.stops[k].spec(); let d = t.stops[k].sport().def(); if d.activities.len() > 1 { format!("{}. {}: {}", k + 1, d.title, s.title) } else { format!("{}. {}", k + 1, d.title) } };
+        let mut groups = vec![
+            group("", vec![Button::new("start", "¡Empezamos!", UiAction::TourGo).style("grande"), Button::new("shuffle", "Al azar", UiAction::TourShuffle).style("oro")]),
+            group("Pruebas", LENGTHS.map(|n| Button::new(format!("length:{n}"), n.to_string(), UiAction::TourLength(n)).style("azul").on(t.stops.len() == n)).into()),
+            group("El programa: toca una para cambiarla", (0..t.stops.len()).map(|k| Button::new(format!("slot:{k}"), name(k), UiAction::TourSlot(k)).style("verde").on(k == t.cursor)).collect()),
+            group(format!("Deporte de la prueba {}", t.cursor + 1), Sport::ALL.map(|s| Button::new(format!("sport:{}", s.def().slug), s.def().title, UiAction::TourSport(s)).style("coral").on(t.stops.get(t.cursor).is_some_and(|a| a.sport() == s)).off(t.offers(s, people).is_empty())).into()),
+            group("Participantes", (2..=most).map(|n| Button::new(format!("players:{n}"), n.to_string(), UiAction::TourPlayers(n)).style("azul").on(n == t.players).off(n < least)).collect()),
+        ];
+        if t.players > people {
+            groups.push(group("Nivel de la CPU", Difficulty::ALL.map(|d| Button::new(format!("level:{d:?}"), d.label(), UiAction::SetDifficulty(d)).style("azul").on(d == self.lobby.difficulty)).into()));
+        }
+        groups.push(group("", vec![self.qr(), back()]));
+        ("Tarde en la isla".into(), format!("{}. Unos {} minutos.", self.seats.summary(t.players.max(people)), t.minutes()), groups)
+    }
+
     fn setup(&self) -> (String, String, Vec<Group>) {
         let l = self.lobby;
         let spec = l.activity.spec();
@@ -322,7 +347,7 @@ mod tests {
 
     fn view(screen: Screen, overlay: Option<Overlay>, lobby: &Lobby, seats: &Seats) -> PhoneView {
         let library = AvatarLibrary::default();
-        Menu { screen, overlay, lobby, seats, library: &library, prefs: &UiPrefs::default(), settings: &Settings::default(), progress: None, checkup: None, music: String::new(), secure: false }.view()
+        Menu { screen, overlay, lobby, seats, library: &library, prefs: &UiPrefs::default(), settings: &Settings::default(), progress: None, checkup: None, tour: Some(&{ let mut t = Tour::default(); t.fit(seats.humans()); t }), music: String::new(), secure: false }.view()
     }
 
     fn ids(screen: Screen, overlay: Option<Overlay>, lobby: &Lobby) -> Vec<String> {
@@ -350,7 +375,9 @@ mod tests {
         has(&ids(Screen::Avatars, None, &l), &["next", "avatar", "faces", "studio", "back"]);
         let menu = ids(Screen::Sports, None, &l);
         assert_eq!(menu.iter().filter(|b| b.starts_with("sport:")).count(), 15);
-        has(&menu, &["training", "profile", "records", "options", "qr", "back"]);
+        let tour = ids(Screen::Tour, None, &l);
+        has(&tour, &["start", "shuffle", "length:7", "slot:2", "sport:golf", "players:8", "level:Hard", "back"]);
+        has(&menu, &["tour", "training", "profile", "records", "options", "qr", "back"]);
         has(&ids(Screen::Activities, None, &l), &["activity:bolos-10", "activity:bolos-100", "activity:bolos-obstaculos", "back"]);
         has(&ids(Screen::Setup, None, &l), &["start", "players:1", "players:8", "level:Easy", "time:Night", "avatar", "back"]);
         let tennis = Lobby { sport: Sport::Tennis, activity: ActivityId::Tennis, players: 4, ..Default::default() };

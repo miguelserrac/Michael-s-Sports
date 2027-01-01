@@ -172,7 +172,7 @@ fn cue(screen: Screen, game: &Match, session: &Session) -> Cue {
     match screen {
         Screen::Title => Cue::Title,
         Screen::Room | Screen::Avatars | Screen::Studio => Cue::Room,
-        Screen::Sports | Screen::Activities | Screen::Setup | Screen::Options | Screen::PadTest => Cue::Menu,
+        Screen::Sports | Screen::Tour | Screen::Activities | Screen::Setup | Screen::Options | Screen::PadTest => Cue::Menu,
         Screen::Training | Screen::Fitness => Cue::Training,
         Screen::Records | Screen::Profile => Cue::Records,
         Screen::Match => match game.phase {

@@ -30,6 +30,7 @@ use crate::network::NetInfo;
 use crate::play::Match;
 use crate::progress::{Progress, Records, skill};
 use crate::state::*;
+use crate::tour::{self, Tour};
 use crate::training::checkup::{self, Checkup};
 use crate::training::{Drill, Relay};
 use studio::Studio;
@@ -56,6 +57,14 @@ pub enum UiAction {
     SetDaytime(Daytime),
     /// Jugar o no contra el campeón o la campeona del deporte.
     SetChampion(bool),
+    /// Torneo: cuántas pruebas, cuántos participantes, qué prueba se cambia y por qué deporte.
+    TourLength(usize),
+    TourPlayers(usize),
+    TourSlot(usize),
+    TourSport(Sport),
+    TourShuffle,
+    /// Empezar el torneo, pasar a la prueba siguiente o a la ceremonia.
+    TourGo,
     PickDrill(Drill),
     /// Quién entrena: cada persona o todas por turnos.
     NextTrainee,
@@ -205,6 +214,7 @@ pub struct Data<'w> {
     pub music: Res<'w, Music>,
     pub bench: Res<'w, padtest::Bench>,
     pub checkup: Res<'w, Checkup>,
+    pub tour: Res<'w, Tour>,
     pub photos: Photos<'w>,
     /// La última vez el juego se cayó.
     pub crashed: Option<Res<'w, crate::desktop::Crashed>>,
@@ -240,6 +250,7 @@ impl Data<'_> {
             || self.studio.is_changed()
             || self.settings.is_changed()
             || self.checkup.is_changed()
+            || self.tour.is_changed()
             || self.touch.is_changed()
     }
 }
@@ -371,6 +382,7 @@ struct Flow<'w> {
     settings: ResMut<'w, Settings>,
     progress: Res<'w, Progress>,
     checkup: ResMut<'w, Checkup>,
+    tour: ResMut<'w, Tour>,
     exit: MessageWriter<'w, AppExit>,
 }
 
@@ -379,6 +391,10 @@ impl Flow<'_> {
         // Salir a otra pantalla deja a medias el test de forma.
         if self.checkup.active() && s != Screen::Match {
             self.checkup.quit();
+        }
+        // Y el torneo.
+        if self.tour.on && s != Screen::Match {
+            self.lobby.daytime = self.tour.stop().unwrap_or(self.lobby.daytime);
         }
         self.modal.0 = None;
         self.focus.action = None;
@@ -432,7 +448,7 @@ impl Flow<'_> {
             Screen::Sports => self.go(Screen::Avatars),
             Screen::Fitness if self.prefs.from_profile => self.go(Screen::Profile),
             Screen::Fitness => self.go(Screen::Training),
-            Screen::Activities | Screen::Training | Screen::Profile | Screen::Records | Screen::Options => self.go(Screen::Sports),
+            Screen::Activities | Screen::Tour | Screen::Training | Screen::Profile | Screen::Records | Screen::Options => self.go(Screen::Sports),
             Screen::Setup => {
                 let to = self.origin();
                 self.go(to);
@@ -466,6 +482,7 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
                 (Screen::Room, _) => f.go(Screen::Avatars),
                 (Screen::Avatars, _) => f.go(Screen::Sports),
                 (Screen::Setup, _) => start(&mut f),
+                (Screen::Tour, _) => tour_go(&mut f),
                 (s, _) if !s.in_game() => f.focus.first = true,
                 _ => {}
             },
@@ -510,6 +527,25 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
                     f.modal.0 = Some(Overlay::Soon);
                 }
             }
+            UiAction::TourLength(n) => {
+                let people = f.seats.humans();
+                f.tour.resize(n, people);
+            }
+            UiAction::TourPlayers(n) => {
+                let people = f.seats.humans();
+                f.tour.players = n;
+                f.tour.fit(people);
+            }
+            UiAction::TourSlot(k) => f.tour.cursor = k.min(f.tour.stops.len().max(1) - 1),
+            UiAction::TourSport(s) => {
+                let people = f.seats.humans();
+                f.tour.put(s, people);
+            }
+            UiAction::TourShuffle => {
+                let (n, people) = (f.tour.stops.len(), f.seats.humans());
+                f.tour.shuffle(n, people);
+            }
+            UiAction::TourGo => tour_go(&mut f),
             UiAction::NextTrainee if screen == Screen::Fitness => {
                 let who = people_here(&f.seats);
                 let k = who.iter().position(|i| *i == f.checkup.seat).map_or(0, |k| (k + 1) % who.len());
@@ -651,6 +687,43 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
     }
 }
 
+/// Empieza el torneo o, desde los resultados, pasa a lo siguiente: otra prueba o la ceremonia.
+fn tour_go(f: &mut Flow) {
+    let people = f.seats.humans();
+    if !f.screen.get().in_game() {
+        f.seats.compact();
+        f.tour.fit(people);
+        let sky = f.lobby.daytime;
+        f.tour.begin(sky);
+        return tour_stop(f);
+    }
+    let Some(stage) = f.game.tour.clone().filter(|_| f.tour.on && f.game.phase == crate::play::Phase::Results) else { return };
+    if stage.gala {
+        f.go(Screen::Tour);
+    } else if stage.next.is_some() {
+        // Puede haber llegado alguien a media tarde.
+        f.tour.at += 1;
+        f.tour.fit(people);
+        tour_stop(f);
+    } else {
+        let order = stage.leaders();
+        f.game.tour = Some(tour::Stage { gala: true, ..stage });
+        f.game.hail = crate::play::hail::Hail::of(order);
+        f.prefs.page = 0;
+    }
+}
+
+/// La prueba que toca.
+fn tour_stop(f: &mut Flow) {
+    let id = f.tour.stops[f.tour.at];
+    f.lobby.choose(id);
+    f.lobby.option = tour::option(id);
+    f.lobby.daytime = f.tour.daytime();
+    f.lobby.players = f.tour.players;
+    f.prefs.champion = false;
+    start(f);
+}
+
 /// Copia de un avatar con identidad nueva.
 fn fresh(base: &AvatarSpec) -> AvatarSpec {
     AvatarSpec { id: format!("pc-{:08x}", rand::random::<u32>()), ..base.clone() }
@@ -724,6 +797,7 @@ mod tests {
             .init_resource::<Settings>()
             .init_resource::<Progress>()
             .init_resource::<Checkup>()
+            .init_resource::<Tour>()
             .add_message::<Activate>()
             .add_systems(Update, flow);
         app
@@ -767,12 +841,47 @@ mod tests {
         go(app, UiAction::ExitToMenu, Screen::Sports);
         assert_eq!(app.world().resource::<Session>().len(), 3);
         assert_eq!(app.world().resource::<AvatarLibrary>().avatars.len(), 17);
-        for s in [Screen::Records, Screen::Profile, Screen::Training, Screen::Options] {
+        for s in [Screen::Records, Screen::Profile, Screen::Training, Screen::Tour, Screen::Options] {
             go(app, UiAction::Goto(s), s);
             go(app, UiAction::Back, Screen::Sports);
         }
         go(app, UiAction::Goto(Screen::PadTest), Screen::PadTest);
         go(app, UiAction::Back, Screen::Options);
+    }
+
+    /// El torneo, de la pantalla al final: cada prueba suma y la última lleva a la ceremonia.
+    #[test]
+    fn the_tour_goes_from_stop_to_stop_until_the_gala() {
+        let mut app = app();
+        let app = &mut app;
+        app.world_mut().resource_mut::<Lobby>().daytime = Daytime::Sunset;
+        go(app, UiAction::Goto(Screen::Tour), Screen::Tour);
+        app.world_mut().resource_mut::<Tour>().fit(1);
+        go(app, UiAction::TourLength(3), Screen::Tour);
+        for k in 0..3 {
+            go(app, UiAction::TourGo, Screen::Match);
+            let w = app.world_mut();
+            let t = w.resource::<Tour>().clone();
+            assert_eq!((t.at, t.on, w.resource::<Match>().id), (k, true, t.stops[k]));
+            assert!(w.resource::<Session>().len() >= t.players);
+            // A media partida no se salta nada.
+            go(app, UiAction::TourGo, Screen::Match);
+            assert_eq!(app.world().resource::<Tour>().at, k);
+            let w = app.world_mut();
+            let reports: Vec<_> = (0..w.resource::<Session>().len()).map(|i| crate::play::Report { place: i + 1, ..default() }).collect();
+            w.resource_mut::<Tour>().note(&reports);
+            let stage = w.resource::<Tour>().stage();
+            assert_eq!(stage.next.is_none(), k == 2);
+            let mut game = w.resource_mut::<Match>();
+            game.finish(reports);
+            game.tour = Some(stage);
+        }
+        go(app, UiAction::TourGo, Screen::Match);
+        let stage = app.world().resource::<Match>().tour.clone().unwrap();
+        assert!(stage.gala && stage.rows[0].points == 30 && stage.leaders() == [0]);
+        go(app, UiAction::TourGo, Screen::Tour);
+        assert!(!app.world().resource::<Tour>().on);
+        assert_eq!(app.world().resource::<Lobby>().daytime, Daytime::Sunset, "la luz vuelve a la que había");
     }
 
     #[test]

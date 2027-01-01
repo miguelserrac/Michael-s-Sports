@@ -38,6 +38,7 @@ mod state;
 mod storage;
 mod surface;
 mod textures;
+mod tour;
 mod training;
 mod ui;
 
@@ -91,6 +92,7 @@ fn build(app: &mut App, data: Option<PathBuf>) {
     let seats = Seats::new(app.world().resource::<AvatarLibrary>());
     app.insert_resource(seats)
         .init_resource::<Lobby>()
+        .init_resource::<tour::Tour>()
         .init_resource::<Session>()
         .init_resource::<Modal>()
         .init_state::<Screen>()

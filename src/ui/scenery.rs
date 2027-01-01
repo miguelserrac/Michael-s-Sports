@@ -275,7 +275,7 @@ fn shot(screen: Screen, sport: Sport, crowd: usize, t: f32) -> Framing {
             Screen::Room => "embarcadero",
             Screen::Sports => "bahia",
             Screen::Training => "polideportivo",
-            Screen::Fitness => "playa",
+            Screen::Fitness | Screen::Tour => "playa",
             Screen::Profile => "faro",
             Screen::Records => "ruinas",
             Screen::Options => "puente",
@@ -579,7 +579,7 @@ mod tests {
     /// Ningún encuadre de los menús, ni el vuelo de uno a otro, se mete en el monte.
     #[test]
     fn menus_never_fly_through_the_ground() {
-        const SCREENS: [Screen; 13] = [Screen::Title, Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Training, Screen::Fitness, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio, Screen::Setup];
+        const SCREENS: [Screen; 14] = [Screen::Tour, Screen::Title, Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Training, Screen::Fitness, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio, Screen::Setup];
         let home = island::plaza().at;
         let clear = |p: Vec3| p.y + home.y - island::height(p.x + home.x, p.z + home.z).max(0.0);
         for a in SCREENS {

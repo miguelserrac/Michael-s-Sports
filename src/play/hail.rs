@@ -35,6 +35,11 @@ pub struct Hail {
 }
 
 impl Hail {
+    /// Para aclamar a estos.
+    pub fn of(who: Vec<usize>) -> Self {
+        Self { who: Some(who), ..default() }
+    }
+
     /// ¿Queda por ver? La tabla le espera.
     pub fn pending(&self) -> bool {
         self.who.as_ref().is_some_and(|w| !w.is_empty()) && self.shown.is_none_or(|t| t < STAY)
@@ -108,7 +113,14 @@ fn show(mut commands: Commands, time: Res<Time>, mut game: ResMut<Match>, sessio
     game.hail.shown = Some(0.0);
     let who = game.hail.who.clone().unwrap_or_default();
     let allies = who.len() > 1 && who.iter().all(|i| *i == who[0] || game.allies(who[0], *i));
-    let (big, small) = words(&who, allies, |i| session.name(i).to_string());
+    let (mut big, mut small) = words(&who, allies, |i| session.name(i).to_string());
+    // En la ceremonia del torneo se gana la tarde entera.
+    if game.tour.as_ref().is_some_and(|t| t.gala) {
+        match who[..] {
+            [one] => big = format!("¡{} gana la tarde!", session.name(one)),
+            _ => small = format!("{small} ganan la tarde"),
+        }
+    }
     let faces: Vec<(Color, Handle<Image>)> = who.iter().take(FACES).map(|i| (PLAYER_COLORS[*i], photos.portrait(&session.players[*i].spec))).collect();
     let tint = if who.len() == 1 || allies { PLAYER_COLORS[who[0]] } else { hex(0x2f7fd0) };
     let e = canvas(&mut commands, 21, |p| draw(p, &big, &small, tint, faces));

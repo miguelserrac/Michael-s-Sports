@@ -105,7 +105,7 @@ pub fn plugin(app: &mut App) {
         .add_message::<Buzz>()
         .add_message::<Emote>()
         .add_message::<Centered>()
-        .add_systems(PreUpdate, (uncover, receive, fit_lobby, welcome, by_touch).chain().before(crate::input::keyboard))
+        .add_systems(PreUpdate, (uncover, receive, fit_lobby, crate::tour::fit_tour, welcome, by_touch).chain().before(crate::input::keyboard))
         .add_systems(PostUpdate, (menu_views, send_views, send_buzz, send_library).chain().in_set(SendViews));
 }
 
@@ -468,7 +468,7 @@ fn menu_views(
     library: Res<AvatarLibrary>,
     prefs: Res<UiPrefs>,
     settings: Res<Settings>,
-    (music, progress, checkup, trackers): (Option<Res<Music>>, Option<Res<Progress>>, Option<Res<Checkup>>, Res<Trackers>),
+    (music, progress, (checkup, tour), trackers): (Option<Res<Music>>, Option<Res<Progress>>, (Option<Res<Checkup>>, Option<Res<crate::tour::Tour>>), Res<Trackers>),
     net: Res<NetInfo>,
     session: Res<Session>,
     (modal, game): (Res<Modal>, Res<Match>),
@@ -479,7 +479,7 @@ fn menu_views(
         covered.0 = Some(views.0.clone());
     }
     let boss = host.map_or(String::new(), |h| seats.0[h].spec.name.clone());
-    let menu = || Menu { screen: *screen.get(), overlay: modal.0, lobby: &lobby, seats: &seats, library: &library, prefs: &prefs, settings: &settings, progress: progress.as_deref(), checkup: checkup.as_deref(), music: music.as_ref().map_or(String::new(), |m| m.status()), secure: net.secure() }.view();
+    let menu = || Menu { screen: *screen.get(), overlay: modal.0, lobby: &lobby, seats: &seats, library: &library, prefs: &prefs, settings: &settings, progress: progress.as_deref(), checkup: checkup.as_deref(), tour: tour.as_deref(), music: music.as_ref().map_or(String::new(), |m| m.status()), secure: net.secure() }.view();
     let wait = |title: &str, text: String, edit: bool| PhoneView::Wait { title: title.into(), text, edit, cheer: false };
     for i in 0..MAX_PLAYERS {
         if !seats.0[i].online() {
