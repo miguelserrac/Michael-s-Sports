@@ -281,7 +281,7 @@ fn standings(p: &mut Ui, game: &Match, session: &Session, photos: &mut Photos) {
                 line(p, [64.0 + tall, 0.0, 208.0, tall], session.name(r.who), 24.0, darken(c, 0.35), JustifyContent::Start);
                 if t.gala {
                     let won = match r.wins { 0 => String::new(), 1 => "1 ganada".into(), w => format!("{w} ganadas") };
-                    line(p, [266.0 + tall, 0.0, 140.0 - (tall - 44.0).max(0.0), tall], &won, 20.0, hex(0x4a5878), JustifyContent::End);
+                    line(p, [266.0 + tall, 0.0, 156.0 - tall, tall], &won, 20.0, hex(0x4a5878), JustifyContent::End);
                 } else {
                     p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::End, ..at(330.0, 0.0, 84.0, tall) }).with_children(|p| chip(p, format!("+{}", r.earned), 21.0, hex(0x0f8a62), Color::WHITE));
                 }

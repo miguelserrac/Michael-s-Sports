@@ -595,6 +595,7 @@ mod tests {
             .add_message::<Nav>()
             .init_resource::<Match>()
             .init_resource::<Progress>()
+            .init_resource::<crate::tour::Tour>()
             .init_resource::<NetInfo>()
             .insert_resource(Inbox(rx));
         crate::motion::plugin(&mut app);
