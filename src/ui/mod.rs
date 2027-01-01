@@ -787,14 +787,14 @@ mod tests {
                 let mut app = app();
                 let w = app.world_mut();
                 (1..people).for_each(|i| w.resource_mut::<Seats>().0[i].keyboard = true);
-                let id = w.resource::<Seats>().0[0].spec.id.clone();
+                let ids: Vec<String> = w.resource::<Seats>().0.iter().take(people).map(|s| s.spec.id.clone()).collect();
                 w.resource_mut::<Lobby>().choose(from);
                 go(&mut app, UiAction::Start, Screen::Match);
-                // Gana a todos con 1499 puntos: cruza el listón.
+                // Todos con 1499 puntos: quien gana cruza el listón.
                 let w = app.world_mut();
                 let mut profile = crate::progress::Profile::default();
                 profile.skill.insert(from.sport().def().slug.into(), vec![1499.0]);
-                w.resource_mut::<Progress>().profiles.insert(id, profile);
+                w.resource_mut::<Progress>().profiles.extend(ids.into_iter().map(|id| (id, profile.clone())));
                 let (session, mut lobby) = (w.resource::<Session>().clone(), w.resource::<Lobby>().clone());
                 lobby.difficulty = Difficulty::Hard;
                 let mark = if from.spec().mark.lower { 1.0 } else { 9999.0 };
