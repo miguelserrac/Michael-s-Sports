@@ -30,6 +30,11 @@ impl Card {
         self.holes.iter().zip(pars).map(|(h, p)| *h as i32 - *p as i32).sum()
     }
 
+    /// Para desempatar: los hoyos del último al primero, mejor cuantos menos golpes.
+    pub fn countback(&self) -> Vec<std::cmp::Reverse<u8>> {
+        self.holes.iter().rev().map(|h| std::cmp::Reverse(*h)).collect()
+    }
+
     /// Hoyos seguidos bajo par, acabando en el último.
     pub fn birdies(&self, pars: &[u8]) -> usize {
         self.holes.iter().zip(pars).rev().take_while(|(h, p)| h < p).count()
@@ -90,9 +95,11 @@ pub fn next(order: &[usize], plays: &[Play], last: Option<usize>) -> Option<usiz
     last.filter(|i| on(i) && plays[*i].left < 9.0).or_else(|| order.iter().copied().filter(on).max_by(|a, b| plays[*a].left.total_cmp(&plays[*b].left)))
 }
 
-/// Puestos con empates, de menos a más golpes sobre el par.
-pub fn places(over: &[i32]) -> Vec<usize> {
-    over.iter().map(|s| 1 + over.iter().filter(|o| *o < s).count()).collect()
+/// En qué hoyo se decide el empate de `me`, y cuántos golpes dio en él. `holes`: los que se juegan.
+pub fn explain(cards: &[Card], holes: &[usize], over: &[i32], me: usize) -> String {
+    let tied = || (0..cards.len()).filter(|k| over[*k] == over[me]);
+    let hole = (0..cards[me].holes.len()).rev().find(|h| tied().any(|k| cards[k].holes.get(*h) != cards[me].holes.get(*h)));
+    hole.map_or(String::new(), |h| format!("desempata el hoyo {}: {}", holes[h] + 1, cards[me].holes[h]))
 }
 
 /// Qué hoyos se juegan: tres seguidos de los seis tramos del campo, la ida o la vuelta, o todos.
@@ -107,6 +114,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_tie_is_settled_on_the_last_hole_that_differs() {
+        let cards = [vec![3, 4, 3], vec![4, 3, 3], vec![3, 3, 4]].map(|holes| Card { holes });
+        assert!(cards[1].countback() > cards[0].countback() && cards[0].countback() > cards[2].countback());
+        assert_eq!(explain(&cards[..2], &[3, 4, 5], &[0, 0], 0), "desempata el hoyo 5: 4");
+        assert_eq!(explain(&cards, &[3, 4, 5], &[0, 0, 0], 2), "desempata el hoyo 6: 4");
+    }
+
+    #[test]
     fn cards_add_up_against_the_par() {
         let pars = [3, 4, 3, 3];
         let c = Card { holes: vec![2, 3, 2, 5] };
@@ -114,7 +129,6 @@ mod tests {
         assert_eq!(Card { holes: vec![2, 3] }.over(&pars), -2);
         assert_eq!([signed(0), signed(3), signed(-2)], ["Par", "+3", "−2"]);
         assert_eq!([called(1, 3), called(2, 4), called(2, 3), called(4, 4), called(8, 4)], ["¡Hoyo en uno!", "¡Eagle!", "¡Birdie!", "Par", "A por el siguiente"]);
-        assert_eq!(places(&[2, -1, 2, 5]), [2, 1, 2, 4]);
     }
 
     #[test]

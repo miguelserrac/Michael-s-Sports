@@ -129,10 +129,10 @@ pub struct Touchiness {
 }
 
 impl Touchiness {
-    /// Según el nivel de la partida, de 0 a 1.
+    /// Según el nivel de la partida, de 0 a 1; por debajo de 0, con ayuda.
     pub fn level(k: f32) -> Self {
         let mix = |a: f32, b: f32| a + (b - a) * k;
-        Self { early: mix(0.36, 0.24), late: mix(0.30, 0.19), wide: mix(4.5, 6.9), long: mix(-0.9, 0.9), rest: mix(0.35, 0.8), strict: k }
+        Self { early: mix(0.36, 0.24), late: mix(0.30, 0.19), wide: mix(4.5, 6.9), long: mix(-0.9, 0.9), rest: mix(0.35, 0.8), strict: k.max(0.0) }
     }
 }
 

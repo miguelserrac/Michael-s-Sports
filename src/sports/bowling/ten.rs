@@ -1,18 +1,19 @@
-//! Diez entradas: la partida de siempre, en dos pistas para que nadie espere a la máquina.
+//! La partida de siempre, de diez entradas o más corta si hay mucha gente, en dos pistas para que
+//! nadie espere a la máquina.
 
 use bevy::prelude::*;
 
 use super::alley::{self, Fixture, LANES};
 use super::lane;
 use super::physics::World;
-use super::rules::Sheet;
+use super::rules::{Sheet, WHOLE, frames};
 use super::stage::{Event, Feel, Hall, Outcome, Rig, Setup, Stage};
 use super::throw::{self, Planner};
 use crate::audio::{Sfx, sfx};
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::play::hud::{Frames, Piece};
-use crate::play::{fx, gauss, rank};
+use crate::play::{Match, Report, fx, gauss, leaders, rank, untie};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
@@ -32,7 +33,7 @@ pub struct Ten {
     end: Option<f32>,
 }
 
-pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>, mut fixed: Query<(&Fixture, &mut Visibility)>) {
+pub fn setup(mut kit: Kit, session: Res<Session>, mut game: ResMut<Match>, mut rig: ResMut<CameraRig>, mut fixed: Query<(&Fixture, &mut Visibility)>) {
     alley::clear(&mut fixed, Some(Fixture::Pins));
     let lanes = LANES.map(|x| {
         let mut world = World::new(throw::classic());
@@ -43,7 +44,10 @@ pub fn setup(mut kit: Kit, session: Res<Session>, mut rig: ResMut<CameraRig>, mu
     alley::overview(&mut rig);
     kit.commands.insert_resource(stage);
     let n = session.len();
-    kit.commands.insert_resource(Ten { sheets: vec![Sheet::default(); n], row: vec![0; n], planner: default(), since: 99, again: false, frame: 0, end: None });
+    let of = frames(game.option, n);
+    // Con menos entradas no se compite por la marca de la partida entera.
+    game.part = (of < WHOLE).then_some(of as f32 / WHOLE as f32);
+    kit.commands.insert_resource(Ten { sheets: vec![Sheet::new(of); n], row: vec![0; n], planner: default(), since: 99, again: false, frame: 0, end: None });
 }
 
 pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
@@ -52,8 +56,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
         b.end = Some(t - h.court.dt());
         stage.run(&mut h, "");
         if t <= 0.0 {
-            let marks: Vec<_> = b.sheets.iter().map(|s| Some(s.score() as f32)).collect();
-            h.court.finish(rank(&marks, false, |i| brief(n, b.sheets[i].summary())));
+            h.court.finish(reports(&b.sheets));
         }
         return;
     }
@@ -103,10 +106,23 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
         }
         None => {
             b.end = Some(2.6);
-            let best = (0..n).max_by_key(|i| b.sheets[*i].score()).unwrap_or(0);
-            stage.farewell(&mut h, best);
+            let won = leaders(&reports(&b.sheets));
+            stage.farewell(&mut h, won[0]);
+            h.court.hail(won);
         }
     }
+}
+
+/// Con los mismos puntos, gana quien ha hecho más plenos.
+fn reports(sheets: &[Sheet]) -> Vec<Report> {
+    let marks: Vec<_> = sheets.iter().map(|s| Some(s.score() as f32)).collect();
+    let mut v = rank(&marks, false, |i| brief(sheets.len(), sheets[i].summary()));
+    untie(&mut v, |i| sheets[i].marks().0, |i| format!("desempata con {}", fulls(sheets[i].marks().0)));
+    v
+}
+
+pub fn fulls(n: usize) -> String {
+    if n == 1 { "1 pleno".into() } else { format!("{n} plenos") }
 }
 
 /// Con muchos en la tabla final solo cabe la cifra.
@@ -173,8 +189,9 @@ fn show(h: &mut Hall, b: &Ten, me: usize) {
     let rows: Vec<Frames> = who.iter().map(|&i| {
         let s = &b.sheets[i];
         let totals = s.totals();
-        Frames { player: i, rolls: s.cells(), totals: (0..10).map(|k| totals.get(k).map(|v| *v as u32)).collect(), now: (i == me && !s.done()).then(|| s.next().0) }
+        Frames { player: i, rolls: s.cells(), totals: (0..s.of()).map(|k| totals.get(k).map(|v| *v as u32)).collect(), now: (i == me && !s.done()).then(|| s.next().0) }
     }).collect();
     let high = 8.0 + 64.0 * rows.len() as f32;
-    h.court.hud.put("hoja", 0, Rect::new(256.0, 10.0, 1136.0, 10.0 + high), Piece::Sheet(rows));
+    let wide = 295.0 + 65.0 * (b.sheets[me].of() as f32 - 1.0);
+    h.court.hud.put("hoja", 0, Rect::new(256.0, 10.0, 256.0 + wide, 10.0 + high), Piece::Sheet(rows));
 }

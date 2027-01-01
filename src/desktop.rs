@@ -113,6 +113,8 @@ pub fn run(game: impl FnOnce() -> AppExit) -> AppExit {
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, (fullscreen, awake));
+    #[cfg(windows)]
+    app.add_systems(Update, icon);
 }
 
 /// `F11` y el botón de Opciones cambian lo mismo, y se recuerda.
@@ -136,6 +138,28 @@ fn awake(seats: Res<Seats>, mut on: Local<bool>, _main: NonSendMarker) {
         *on = want;
         keep_awake(want);
     }
+}
+
+/// La ventana y la barra de tareas llevan el icono que `build.rs` mete en el `.exe`: Windows no se lo
+/// pone solo. Las ventanas son del hilo principal.
+#[cfg(windows)]
+fn icon(_main: NonSendMarker, window: Single<Entity, With<bevy::window::PrimaryWindow>>, mut done: Local<bool>) {
+    use winit::platform::windows::{IconExtWindows, WindowExtWindows};
+    use winit::window::Icon;
+    if *done {
+        return;
+    }
+    bevy::winit::WINIT_WINDOWS.with_borrow(|all| {
+        let Some(w) = all.get_window(*window) else { return };
+        *done = true;
+        match (Icon::from_resource(1, Some((32u32, 32u32).into())), Icon::from_resource(1, Some((64u32, 64u32).into()))) {
+            (Ok(small), Ok(big)) => {
+                w.set_window_icon(Some(small));
+                w.set_taskbar_icon(Some(big));
+            }
+            (Err(e), _) | (_, Err(e)) => warn!("La ventana se queda sin icono: {e}"),
+        }
+    });
 }
 
 /// La petición es del hilo que la hace, por eso `awake` corre siempre en el principal. Al cerrarse el

@@ -138,7 +138,7 @@ pub struct Street {
     /// Segundos que la lleva quien la lleva, y hasta que la CPU vuelva a pensar.
     pub keep: f32,
     think: f32,
-    pub aid: Aid,
+    pub aid: [Aid; 6],
     left: f32,
     pub time: f32,
     shuffle: f32,
@@ -159,7 +159,7 @@ impl Street {
             seen[teams[i]] += 1;
             Body { at: Vec2::ZERO, v: Vec2::ZERO, team: teams[i], human: human[i], form: form[i], doing: Doing::Free, wait: 0.0, spot: k, cut: 0.0, usual: feel::RIGHT }
         });
-        let mut s = Self { bodies, held: Held::By(0), stage: Stage::Dead(0.0), ours: 0, clear: true, score: [0; 2], clock: MATCH, attack: ATTACK, golden: false, news: vec![], keep: 0.0, think: 0.5, aid, left: 0.0, time: 0.0, shuffle: 2.0 };
+        let mut s = Self { bodies, held: Held::By(0), stage: Stage::Dead(0.0), ours: 0, clear: true, score: [0; 2], clock: MATCH, attack: ATTACK, golden: false, news: vec![], keep: 0.0, think: 0.5, aid: [aid; 6], left: 0.0, time: 0.0, shuffle: 2.0 };
         s.line_up(usize::from(dice() < 0.5), 1.2);
         s.place();
         s
@@ -347,9 +347,9 @@ impl Street {
         }
         // De cerca el tiro perdona más.
         let near = 1.0 + 0.6 * (1.0 - (me.far() / THREE).min(1.0));
-        let aid = Aid { slack: self.aid.slack * near, lane: self.aid.lane * near, ..self.aid };
+        let aid = Aid { slack: self.aid[i].slack * near, lane: self.aid[i].lane * near, ..self.aid[i] };
         let shot = feel::read(g, me.usual, hard, aid, &mut |sd| crate::play::gauss(0.0, sd));
-        self.bodies[i].usual = feel::settle(me.usual, g.power, self.aid);
+        self.bodies[i].usual = feel::settle(me.usual, g.power, self.aid[i]);
         self.bodies[i].doing = Doing::Shoot(RISE, shot);
         self.news.push(News::Windup { by: i, verdict: Some(shot.verdict), slam: None, hard });
         true

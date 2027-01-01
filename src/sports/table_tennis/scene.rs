@@ -15,7 +15,7 @@ use crate::gear;
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::play::replay::Recorded;
-use crate::play::{crowd, fx};
+use crate::play::{ball, crowd, fx};
 use crate::props;
 use crate::sports::tennis::scene::digit;
 use crate::state::*;
@@ -387,8 +387,6 @@ pub struct Prop(pub usize, pub Part);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
     Ball,
-    /// Sombra redonda bajo la bola, siempre a la vista.
-    Shadow,
     /// Huella de los últimos botes.
     Mark(usize),
     /// Aro que se cierra sobre la bola en el momento ideal, y el de llegada.
@@ -432,25 +430,17 @@ fn hoop(inner: f32) -> Geo {
     g
 }
 
-/// Bola, sombra, huellas y aros de una mesa.
-pub fn ball(kit: &mut Kit, lane: usize, kids: &mut Vec<Entity>) {
-    let model = kit.root(Transform::from_xyz(0.0, -50.0, 0.0));
-    let skin = gear::spawn(kit, gear::Piece::TableBall, gear::Look::plain(BALL), Transform::IDENTITY);
-    kit.adopt(model, &[skin]);
-    kit.commands.entity(model).insert((Prop(lane, Part::Ball), Recorded));
-    kids.push(model);
+/// Bola, huellas y aros de la mesa `lane`, que está en `x`.
+pub fn pieces(kit: &mut Kit, lane: usize, x: f32, kids: &mut Vec<Entity>) {
+    let floor = move |at: Vec3| if on_table(at - Vec3::X * x) && at.y > TABLE { TABLE } else { 0.020 };
+    let model = ball::spawn(kit, gear::Piece::TableBall, gear::Look::plain(BALL), 1.15 * RADIUS, floor, kids);
+    kit.commands.entity(model).insert(Prop(lane, Part::Ball));
     for (k, c) in TRAILS.into_iter().enumerate() {
         let e = gear::trail(kit, model, Vec3::ZERO, gear::Look::plain(c));
         let m = unlit(kit, "estela de mesa", c.with_alpha(0.6));
         kit.commands.entity(e).insert((Streak(lane, k), MeshMaterial3d(m)));
         kids.push(e);
     }
-    let dark = unlit(kit, "sombra de bola", Color::srgba(0.03, 0.05, 0.12, 0.55));
-    let disc = kit.cached("disco de sombra", || {
-        let mut g = Geo::new();
-        g.disc(Vec3::ZERO, 1.0, Color::WHITE);
-        g
-    });
     let mark = unlit(kit, "huella de bola", Color::srgba(1.0, 0.98, 0.86, 0.85));
     let print = kit.cached("huella", || {
         let mut g = Geo::new();
@@ -461,7 +451,6 @@ pub fn ball(kit: &mut Kit, lane: usize, kids: &mut Vec<Entity>) {
     let (soft, gold) = (unlit(kit, "aro", Color::srgba(1.0, 1.0, 1.0, 0.92)), unlit(kit, "aro", Color::srgba(1.0, 0.86, 0.10, 1.0)));
     let hidden = Transform::from_scale(Vec3::splat(1e-3));
     let mut add = |mesh: &Handle<Mesh>, m: &Handle<StandardMaterial>, p: Part| kids.push(kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(m.clone()), hidden, Prop(lane, p), NotShadowCaster)).id());
-    add(&disc, &dark, Part::Shadow);
     (0..MARKS).for_each(|k| add(&print, &mark, Part::Mark(k)));
     add(&ring, &soft, Part::Ring);
     add(&goal, &gold, Part::Goal);
@@ -506,7 +495,7 @@ pub struct Sight<'a> {
     pub spin: Vec3,
     pub kind: usize,
     pub speed: f32,
-    /// Cámara desde la que se mira, para acercarle los aros y agrandar la bola lejana.
+    /// Cámara desde la que se mira, para acercarle los aros.
     pub eye: Vec3,
     /// Impacto que espera una persona: dónde, segundos que faltan y cuándo empieza a valer.
     pub cue: Option<(Vec3, f32, f32)>,
@@ -524,17 +513,8 @@ pub fn show(v: &Sight, props: &mut Query<(&Prop, &mut Transform), Without<Avatar
         match p.1 {
             Part::Ball => {
                 let Some(at) = v.at else { tr.translation = Vec3::NEG_Y * 50.0; continue };
-                // Lejos se dibuja algo mayor: desde el sofá hay que verla venir.
-                let far = ((v.eye.distance(at + side) - 3.0) / 5.0).clamp(0.0, 1.0);
-                tr.translation = at + side + Vec3::Y * RADIUS * far * 0.7;
-                tr.scale = Vec3::splat(1.15 + 0.75 * far);
+                tr.translation = at + side;
                 tr.rotate(Quat::from_scaled_axis(v.spin * 0.003));
-            }
-            Part::Shadow => {
-                let Some(at) = v.at else { tr.translation = Vec3::NEG_Y * 50.0; continue };
-                let y = if on_table(at) && at.y > TABLE { TABLE + 0.004 } else { 0.026 };
-                tr.translation = Vec3::new(at.x + v.x, y, at.z);
-                tr.scale = Vec3::splat(0.040 + 0.025 * (at.y - y).clamp(0.0, 2.0));
             }
             Part::Mark(k) => {
                 let (at, when) = v.marks[k];

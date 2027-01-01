@@ -7,10 +7,13 @@
 //! `Screen::Match` y `play` la mueve mientras `Match::phase == Play` y no hay repetición. Hablan
 //! con el marco por `Court`: gestos, mandos, turnos, marcador, datos y final.
 
+pub mod ball;
+pub mod call;
 pub mod cheers;
 pub mod court;
 pub mod crowd;
 pub mod fx;
+pub mod hail;
 pub mod hud;
 pub mod intro;
 pub mod movers;
@@ -39,6 +42,7 @@ use crate::geo::*;
 use crate::island;
 use crate::motion::{Controls, Gesture, Listening, Trackers};
 use crate::network::{Pad, PhoneView, PhoneViews, host};
+use crate::progress::Progress;
 use crate::sky::{Look, Mood};
 use crate::state::*;
 use crate::training::Drill;
@@ -105,10 +109,17 @@ pub struct Match {
     pub gains: Vec<crate::progress::Gain>,
     /// Resultado ya anotado.
     pub settled: bool,
+    /// Quién gana, en grande.
+    pub hail: hail::Hail,
     /// Falta la presentación (`intro`).
     pub intro: bool,
-    /// Es una revancha: el tutorial ya se ha visto.
+    /// Partida más corta que la entera (bolos a tres entradas): qué parte es, de 0 a 1. No cuenta para
+    /// récords ni para las insignias de marca, y la habilidad se mide a proporción.
+    pub part: Option<f32>,
+    /// Es una revancha: no se repite la presentación.
     pub again: bool,
+    /// Alguien ha pedido ver el tutorial, aunque ya lo conozca.
+    pub lesson: bool,
 }
 
 impl Match {
@@ -127,6 +138,11 @@ impl Match {
 
     pub fn gesture(&self) -> Gesture {
         self.drill.map_or(self.spec().gesture, |d| d.info().gesture)
+    }
+
+    /// Nombre corto de lo que se explica, para apuntar quién lo ha visto.
+    pub fn lesson_slug(&self) -> &'static str {
+        self.drill.map_or(self.spec().slug, |d| d.info().slug)
     }
 
     pub fn steps(&self) -> [&'static Step; 3] {
@@ -176,6 +192,25 @@ pub fn rank(marks: &[Option<f32>], lower: bool, detail: impl Fn(usize) -> String
         .enumerate()
         .map(|(i, place)| Report { place, mark: marks[i], detail: detail(i), stats: default() })
         .collect()
+}
+
+/// Deshace los empates con otro criterio, mejor cuanto más alto: quien lo gana conserva el puesto y
+/// el resto baja. `why` lo explica en el detalle de quienes empataban, para que nadie pregunte.
+pub fn untie<T: PartialOrd>(reports: &mut [Report], key: impl Fn(usize) -> T, why: impl Fn(usize) -> String) {
+    let old: Vec<usize> = reports.iter().map(|r| r.place).collect();
+    let ahead = |i: usize| (0..old.len()).filter(|k| old[*k] == old[i] && key(*k) > key(i)).count();
+    let split = |i: usize| (0..old.len()).any(|k| old[k] == old[i] && key(k) != key(i));
+    for i in 0..old.len() {
+        reports[i].place += ahead(i);
+        if split(i) {
+            reports[i].detail = format!("{} · {}", reports[i].detail, why(i));
+        }
+    }
+}
+
+/// Quiénes quedan en cabeza.
+pub fn leaders(reports: &[Report]) -> Vec<usize> {
+    (0..reports.len()).filter(|i| reports[*i].place == 1).collect()
 }
 
 /// Índices de jugador ordenados por puesto.
@@ -275,9 +310,12 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(PostUpdate, listen.after(crate::network::SendViews));
     fx::plugin(app);
+    ball::plugin(app);
     movers::plugin(app);
     hud::plugin(app);
     cheers::plugin(app);
+    call::plugin(app);
+    hail::plugin(app);
     replay::plugin(app);
     intro::plugin(app);
     results::plugin(app);
@@ -297,8 +335,8 @@ fn enter(
     mut views: ResMut<PhoneViews>,
     mut rig: ResMut<CameraRig>,
     mut mood: ResMut<Mood>,
-    (mut lobby, mut seats, mut session): (ResMut<Lobby>, ResMut<Seats>, ResMut<Session>),
-    mut split: ResMut<views::Views>,
+    (mut lobby, mut seats, mut session, settings): (ResMut<Lobby>, ResMut<Seats>, ResMut<Session>, Res<crate::music::Settings>),
+    (mut split, progress): (ResMut<views::Views>, Res<Progress>),
     old: Query<Entity, With<SceneRoot>>,
 ) {
     *split = default();
@@ -307,10 +345,15 @@ fn enter(
     if game.drill.is_none() {
         Lobby::fit(&mut lobby.reborrow(), &mut seats.reborrow());
         *session = session.again(&lobby, &seats);
+        session.help(&settings);
         game.champion = game.champion.and_then(|_| session.crown(game.id.sport()));
     }
     // Una revancha empieza de cero, sin repetir el tutorial.
-    let phase = if game.again { Phase::Center } else { Phase::Tutorial };
+    // El tutorial solo sale si hay alguien que no lo conoce, o si se pide. En un relevo, nunca: ya salió.
+    let known = tutorial::known(&game, &session, &seats, &progress);
+    let phase = if !game.lesson && (known || !game.relay.done.is_empty()) { Phase::Center } else { Phase::Tutorial };
+    // «¡Listo!» empieza de cero: el de la sala no vale para el tutorial.
+    seats.0.iter_mut().filter(|s| s.ready).for_each(|s| s.ready = false);
     *game = Match { phase, intro: !game.again, champion: game.champion, drill: game.drill, relay: std::mem::take(&mut game.relay), ..Match::new(game.id, game.option) };
     *hud = default();
     commands.insert_resource(court::Turns::default());
@@ -401,7 +444,7 @@ fn phones(game: Res<Match>, session: Res<Session>, seats: Res<Seats>, trackers: 
             continue;
         }
         match game.phase {
-            Phase::Tutorial => views.0[i] = Some(tutorial::phone(&game, i, host == Some(i))),
+            Phase::Tutorial => views.0[i] = Some(tutorial::phone(&game, &seats.0[i], tutorial::waited(&session, &seats).len() > 1, host == Some(i))),
             Phase::Center => {
                 views.0[i] = Some(if must_center(i, &game, &session, &seats, &trackers) {
                     PhoneView::Center { title: "Centra tu mando".into(), text: "Apunta a la tele y toca el botón.".into() }
@@ -451,6 +494,17 @@ mod tests {
         let r = rank(&[Some(10.0), None, Some(30.0)], true, |_| String::new());
         assert_eq!(r.iter().map(|r| r.place).collect::<Vec<_>>(), [1, 3, 2]);
         assert_eq!(ranking(&r), [0, 2, 1]);
+    }
+
+    #[test]
+    fn a_second_rule_splits_ties_and_says_so() {
+        let mut r = rank(&[Some(5.0), Some(7.0), Some(7.0), Some(7.0), Some(5.0)], false, |_| "x".into());
+        let second = [1, 4, 9, 4, 1];
+        untie(&mut r, |i| second[i], |i| format!("{} plenos", second[i]));
+        assert_eq!(r.iter().map(|r| r.place).collect::<Vec<_>>(), [4, 2, 1, 2, 4]);
+        assert_eq!(leaders(&r), [2]);
+        assert_eq!(r[1].detail, "x · 4 plenos");
+        assert_eq!(r[0].detail, "x", "siguen empatados: no hay nada que explicar");
     }
 
     #[test]

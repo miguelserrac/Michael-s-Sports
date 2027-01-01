@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::ai;
 use super::field::{self, CATCHER, HOMES, Moment, PITCHER, Play, base};
-use super::flight::{self, HAND, Hit, Kind, Pitch, ZONE, contact, deliver, fly, haste, margin};
+use super::flight::{self, HAND, HASTE, Hit, Kind, MARGIN, Pitch, ZONE, contact, deliver, fly};
 use super::rules::{Call, Game, INNINGS, MERCY, Next, Verdict};
 use super::scene::{self, DYES, Digit, Prop, TEAMS};
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
@@ -212,7 +212,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     }
     kit.adopt(root, &kids);
     cams.join();
-    cams.main.fly(vec![(Vec3::new(-30.0, 9.0, -52.0), Vec3::new(0.0, 2.0, -10.0), 0.80), (Vec3::new(-19.0, 5.0, -20.0), Vec3::new(0.0, 1.4, -8.0), 0.76), (Vec3::new(-0.42, 2.75, 6.1), Vec3::new(0.05, 0.75, -6.0), 0.60)], 7.0);
+    cams.main.fly(vec![(Vec3::new(-30.0, 9.0, -52.0), Vec3::new(0.0, 2.0, -10.0), 0.80), (Vec3::new(-19.0, 5.0, -20.0), Vec3::new(0.0, 1.4, -8.0), 0.76), at_bat(false)], 7.0);
     gaze.0 = Some(Vec3::new(0.0, 1.0, -MOUND));
     mood.0 = 0.0;
     let lineup = [lineup(0, &teams, &human), lineup(1, &teams, &human)];
@@ -347,6 +347,12 @@ fn head(p: Vec3) -> Vec3 {
     p + Vec3::Y * 2.35
 }
 
+/// Lo que tarda una recta: a quien batea con ayuda, más.
+fn pace(court: &Court, batter: usize) -> f32 {
+    let [a, b, c] = HASTE;
+    court.ease(batter, a, b, c)
+}
+
 /// Lo que hace una persona.
 fn gesture(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, i: usize, act: Act) {
     if i == p.pitcher && p.step == Step::Ready {
@@ -356,8 +362,8 @@ fn gesture(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, i:
                 sfx_with(&mut kit.commands, Sfx::Move, 0.5, 1.0);
             },
             Act::Throw(g) if p.t > 0.35 => {
-                let level = court.level();
-                p.pitch = deliver(&g, p.kind, haste(level), ai::aim_help(level), &mut |sd| gauss(0.0, sd));
+                let [a, b, c] = ai::AIM_HELP;
+                p.pitch = deliver(&g, p.kind, pace(court, p.batter), court.ease(i, a, b, c), &mut |sd| gauss(0.0, sd));
                 windup(p, s, 0.42);
             }
             _ => {}
@@ -372,7 +378,8 @@ fn gesture(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, i:
         Step::Windup(_) => fx::pop_text(kit, head(STANCE), "Espera la bola", 26.0, hex(0x3f6f8a), 0.8),
         Step::Flight => {
             let late = p.air - g.ago - (p.pitch.time - LEAD);
-            swing(p, court.level(), g, late, margin(court.level()));
+            let [a, b, c] = MARGIN;
+            swing(p, court.level(), g, late, court.ease(i, a, b, c));
         }
         _ => {}
     }
@@ -420,7 +427,7 @@ fn advance(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, ca
             if robot && p.t > p.pause || p.t > limit && !court.control(p.pitcher).grip || p.t > LIMIT {
                 let form = if robot { p.form[p.pitcher] } else { 0.35 };
                 court.lapse(p.pitcher);
-                p.pitch = ai::pitch(form, &p.game, p.last, haste(court.level()), &mut noise);
+                p.pitch = ai::pitch(form, &p.game, p.last, pace(court, p.batter), &mut noise);
                 windup(p, s, ARM + if p.pitch.kind == Kind::Slow { 0.12 } else { 0.0 });
             }
         }
@@ -462,7 +469,7 @@ fn advance(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, ca
                         cams.main.aim(Vec3::new(9.0, 5.0, -22.0), Vec3::new(-1.0, 1.2, -4.0), 0.75);
                         cams.main.speed = 0.9;
                     }
-                    Next::Over => over(p, kit, cams, mood),
+                    Next::Over => over(p, kit, court, cams, mood),
                     _ => {
                         p.cast();
                         p.go(Step::Ready);
@@ -743,13 +750,9 @@ fn live(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, cams:
     p.t = 0.45;
 }
 
-fn over(p: &mut Ballpark, kit: &mut Kit, cams: &mut Cameras, mood: &mut Mood) {
+fn over(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, cams: &mut Cameras, mood: &mut Mood) {
     p.go(Step::Over);
-    let (text, c) = match p.game.winner() {
-        Some(t) => (format!("¡Ganan {}!", ["las Olas", "los Soles"][t]), DYES[t]),
-        None => ("¡Empate!".into(), hex(0x3a9bd0)),
-    };
-    fx::shout(&mut kit.commands, &text, c, 3.0);
+    court.hail((0..court.n()).filter(|i| p.game.winner().is_none_or(|t| p.teams[*i] == t)).collect());
     sfx(&mut kit.commands, Sfx::Fanfare);
     sfx_with(&mut kit.commands, Sfx::Cheer, 1.0, 1.0);
     mood.cheer(1.0);
@@ -976,14 +979,8 @@ fn props(p: &Ballpark, s: &mut Stuff, level: Difficulty, t: f32) {
         match prop {
             Prop::Ball => {
                 tr.translation = p.ball;
-                // De lejos se dibuja mayor: desde el sofá hay que verla.
-                let far = if p.step == Step::Live { (p.ball.xz().length() / 45.0).clamp(0.0, 1.0) } else { 0.12 };
-                tr.scale = Vec3::splat(2.5 + 4.2 * far);
+                tr.scale = Vec3::splat(if p.step == Step::Live { swell(p.ball) } else { 1.0 });
                 tr.rotate_x(-0.35);
-            }
-            Prop::Shadow => {
-                tr.translation = Vec3::new(p.ball.x, if p.ball.y < -5.0 { -50.0 } else { 0.045 }, p.ball.z);
-                tr.scale = Vec3::splat(0.10 + 0.030 * p.ball.y.clamp(0.0, 14.0));
             }
             Prop::Zone => tr.scale = Vec3::splat(if duel { 1.0 } else { 1e-3 }),
             Prop::Print => {
@@ -1047,12 +1044,24 @@ fn hud(p: &mut Ballpark, court: &mut Court) {
 
 /// Detrás del plato: quien batea a la izquierda, y enfrente quien lanza.
 pub fn at_bat(narrow: bool) -> (Vec3, Vec3, f32) {
-    if narrow { (Vec3::new(-0.42, 2.75, 6.1), Vec3::new(-0.10, 0.80, -6.0), 0.72) } else { (Vec3::new(-0.42, 2.75, 6.1), Vec3::new(0.05, 0.75, -6.0), 0.60) }
+    if narrow { (Vec3::new(-0.42, 2.70, 5.6), Vec3::new(-0.10, 0.80, -6.0), 0.70) } else { (Vec3::new(-0.42, 2.70, 5.6), Vec3::new(0.05, 0.75, -6.0), 0.57) }
 }
 
 /// Detrás de quien lanza: la zona, al fondo, y quien batea.
 pub fn on_mound(narrow: bool) -> (Vec3, Vec3, f32) {
     if narrow { (Vec3::new(1.15, 2.95, -18.6), Vec3::new(-0.10, 1.05, 0.0), 0.42) } else { (Vec3::new(1.7, 2.9, -18.8), Vec3::new(-0.35, 1.05, 0.0), 0.36) }
+}
+
+/// Siguiendo a la bola por el campo: cuanto más lejos la jugada, más se adentra y más cierra el plano.
+pub fn chase(focus: Vec3) -> (Vec3, Vec3, f32) {
+    let far = focus.xz().length();
+    let eye = Vec3::new(focus.x * 0.36, 7.8 + focus.y * 0.12, 8.0 - far * 0.48);
+    (eye, Vec3::new(focus.x, focus.y * 0.7 + 0.4, focus.z.min(-3.0)), 0.60 - 0.25 * ((far - 14.0) / 45.0).clamp(0.0, 1.0))
+}
+
+/// Cuánto se agranda la bola bateada según se aleja: en un estadio, de las gradas al plato, se pierde.
+pub fn swell(ball: Vec3) -> f32 {
+    1.0 + 1.7 * (ball.xz().length() / 45.0).min(1.0)
 }
 
 /// ¿Se está en el duelo entre quien lanza y quien batea, o ya en la jugada?
@@ -1114,11 +1123,7 @@ fn film(p: &mut Ballpark, cams: &mut Cameras, dt: f32) {
         cams.main.speed = 3.0;
         return;
     }
-    let far = p.focus.xz().length();
-    let eye = Vec3::new(p.focus.x * 0.32, 8.2 + p.focus.y * 0.12, 9.0 - far * 0.42);
-    let look = Vec3::new(p.focus.x, p.focus.y * 0.7 + 0.4, p.focus.z.min(-3.0));
-    // Cuanto más lejos la jugada, más cerrado el plano.
-    let fov = 0.62 - 0.24 * ((far - 14.0) / 45.0).clamp(0.0, 1.0);
+    let (eye, look, fov) = chase(p.focus);
     // Desde detrás de quien lanza no se cruza el campo volando: se corta.
     if first && (cams.main.eye.z < -5.0 || !p.views.is_empty()) { cams.main.cut_to(eye, look, 0.66) } else { cams.main.aim(eye, look, fov) }
     cams.main.speed = 4.5;
@@ -1127,6 +1132,21 @@ fn film(p: &mut Ballpark, cams: &mut Cameras, dt: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::play::ball;
+
+    /// La bola se ve desde el sofá cuando importa, a pantalla entera y en media.
+    #[test]
+    fn the_ball_can_be_seen() {
+        let radius = 2.5 * flight::R;
+        let pitch = [("en la mano", HAND), ("a medio camino", Vec3::new(-0.1, 1.9, -9.0)), ("sobre el plato", ZONE.extend(0.0))];
+        for (pane, narrow) in [(Vec2::ONE, false), (Vec2::new(0.5, 1.0), true)] {
+            ball::check(at_bat(narrow), pane, radius, &pitch);
+            ball::check(on_mound(narrow), pane, radius, &pitch[1..]);
+        }
+        for (name, at) in [("batazo", Vec3::new(4.0, 5.0, -18.0)), ("al fondo", Vec3::new(-18.0, 9.0, -50.0)), ("jonrón", Vec3::new(12.0, 14.0, -78.0))] {
+            ball::check(chase(at), Vec2::ONE, radius * swell(at), &[(name, at)]);
+        }
+    }
 
     /// Gesto a la derecha, bola a la derecha de quien lanza y de su pantalla, con cualquier bola y
     /// también con el dedo; quien batea la ve venir por su otro lado.

@@ -420,8 +420,17 @@ pub enum PhoneView {
     /// Sala, para quien no es el anfitrión.
     Lobby { title: String, text: String, ready: bool },
     /// Tutorial. Cada paso: con sensores y tocando la pantalla. Se puede practicar el gesto; solo
-    /// el anfitrión lleva el botón de empezar.
-    Lesson { title: String, steps: Vec<[&'static str; 2]>, gesture: Gesture, strap: bool, buttons: Vec<Button> },
+    /// el anfitrión lleva el botón de empezar. `ready`: si ha dicho que está listo; `None`, no hace
+    /// falta decirlo.
+    Lesson {
+        title: String,
+        steps: Vec<[&'static str; 2]>,
+        gesture: Gesture,
+        strap: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ready: Option<bool>,
+        buttons: Vec<Button>,
+    },
     /// Apuntar a la tele y tocar «Centrar».
     Center { title: String, text: String },
     /// Mando de un deporte. Con `enabled` a falso se ve, pero lo que haga no cuenta.

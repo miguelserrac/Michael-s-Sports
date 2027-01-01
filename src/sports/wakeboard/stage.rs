@@ -21,7 +21,7 @@ use crate::play::hud::{Corner, Gauge, Piece};
 use crate::play::replay::Recorded;
 use crate::play::views::Cameras;
 use crate::play::wake::{self, Shape, Spray, Wake};
-use crate::play::{Actor, Court, Match, crowd, fx, intro::Skip, rank};
+use crate::play::{Actor, Court, Match, Report, crowd, fx, intro::Skip, leaders, rank, untie};
 use crate::progress::Progress;
 use crate::state::*;
 
@@ -179,7 +179,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         }
         Part::Finale => {
             if st.t > 3.6 {
-                finish(&mut court, st);
+                court.finish(reports(&st.riders));
             }
         }
     }
@@ -251,7 +251,7 @@ fn ride(court: &mut Court, st: &mut Stage, dt: f32, out: &mut Vec<Event>) {
     let c = court.control(i);
     if c.lean.length() > 0.25 { st.idle = 0.0 } else { st.idle += dt }
     let bot = court.bot(i);
-    let help = if bot { 0.0 } else { court.level().pick(1.0, 0.45, 0.0) };
+    let help = if bot { 0.0 } else { court.ease(i, 1.0, 0.45, 0.0) };
     st.rest += dt;
     while st.rest >= STEP {
         st.rest -= STEP;
@@ -379,7 +379,9 @@ fn bow(kit: &mut Kit, court: &mut Court, st: &mut Stage, w: &mut Around, actors:
 }
 
 fn finale(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w: &mut Around, actors: &mut Query<(&mut Transform, &mut AvatarAnim), With<Actor>>) {
-    let win = (0..court.n()).max_by_key(|k| (st.riders[*k].score, usize::MAX - k)).unwrap_or(0);
+    let won = leaders(&reports(&st.riders));
+    let win = won.first().copied().unwrap_or(0);
+    court.hail(won);
     (st.part, st.t, st.win) = (Part::Finale, 0.0, win);
     for (k, e) in st.avatars.iter().enumerate() {
         if let Ok((mut at, mut a)) = actors.get_mut(*e) {
@@ -394,7 +396,9 @@ fn finale(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, 
     for (k, x) in [-8.0f32, 0.0, 8.0].into_iter().enumerate() {
         fx::firework(kit, p + dir * 34.0 + right(dir) * x + Vec3::Y * (10.0 + 2.0 * k as f32), PLAYER_COLORS[(win + k) % 8], 1.6);
     }
-    fx::shout(&mut kit.commands, &if court.n() > 1 { format!("¡Gana {}!", court.session.name(win)) } else { "¡Menuda pasada!".into() }, PLAYER_COLORS[win], 2.8);
+    if court.n() == 1 {
+        fx::shout(&mut kit.commands, "¡Menuda pasada!", PLAYER_COLORS[win], 2.8);
+    }
     sfx(&mut kit.commands, Sfx::Cheer);
     w.crowd.cheer(1.0);
 }
@@ -571,14 +575,16 @@ fn pads(court: &mut Court, st: &Stage) {
     court.pad(i, title, text, st.part == Part::Ride, Pad::new(Gesture::Board).keys(keys).gauge((near * 12.0).round() / 12.0));
 }
 
-fn finish(court: &mut Court, st: &Stage) {
-    let marks: Vec<Option<f32>> = st.riders.iter().map(|r| Some(r.score as f32)).collect();
-    let reports = rank(&marks, false, |i| {
-        let r = &st.riders[i];
+/// Con los mismos puntos, gana la racha más larga.
+fn reports(riders: &[Rider]) -> Vec<Report> {
+    let marks: Vec<Option<f32>> = riders.iter().map(|r| Some(r.score as f32)).collect();
+    let mut v = rank(&marks, false, |i| {
+        let r = &riders[i];
         let tricks: u32 = r.made.iter().sum();
         format!("{} puntos, {tricks} {} y racha de {}", r.score, if tricks == 1 { "truco" } else { "trucos" }, r.best_combo)
     });
-    court.finish(reports);
+    untie(&mut v, |i| riders[i].best_combo, |_| "desempata la racha".into());
+    v
 }
 
 #[cfg(test)]

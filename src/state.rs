@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use crate::avatar::{AvatarLibrary, AvatarSpec};
 use crate::catalog::{ActivityId, Sport};
 use crate::geo::hex;
+use crate::music::Settings;
 use crate::training::Drill;
 
 pub const MAX_PLAYERS: usize = 8;
@@ -396,6 +397,8 @@ pub fn fit_lobby(screen: Res<State<Screen>>, mut lobby: ResMut<Lobby>, mut seats
 pub struct Player {
     pub spec: AvatarSpec,
     pub cpu: bool,
+    /// Juega con ayuda (`Settings::helped`): se le perdona más que en fácil, y todos lo ven.
+    pub aid: bool,
 }
 
 /// Partida en curso. El índice de jugador coincide con el de su asiento.
@@ -409,7 +412,7 @@ impl Session {
         let people = if lobby.drill.is_some() { MAX_PLAYERS } else { lobby.activity.spec().humans };
         Self {
             players: (0..lobby.players)
-                .map(|i| Player { spec: seats.0[i].spec.clone(), cpu: !seats.human(i) || i >= people })
+                .map(|i| Player { spec: seats.0[i].spec.clone(), cpu: !seats.human(i) || i >= people, aid: false })
                 .collect(),
         }
     }
@@ -422,6 +425,20 @@ impl Session {
             p.cpu &= old.cpu || p.spec.id != old.spec.id;
         }
         new
+    }
+
+    /// Apunta quién juega con ayuda.
+    pub fn help(&mut self, settings: &Settings) {
+        self.players.iter_mut().for_each(|p| p.aid = !p.cpu && settings.helped(&p.spec.id));
+    }
+
+    pub fn aided(&self, i: usize) -> bool {
+        self.players.get(i).is_some_and(|p| p.aid)
+    }
+
+    /// Lo que se le perdona a una persona: lo de su nivel o, con ayuda, más que en fácil.
+    pub fn ease(&self, level: Difficulty, i: usize, easy: f32, medium: f32, hard: f32) -> f32 {
+        if self.aided(i) { easy + (easy - medium) * 0.6 } else { level.pick(easy, medium, hard) }
     }
 
     /// Sienta al campeón o la campeona del deporte en el primer sitio de CPU.

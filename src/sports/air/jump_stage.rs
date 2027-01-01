@@ -23,7 +23,7 @@ use crate::network::{Haptic, Pad};
 use crate::play::hud::{Corner, Map, Piece, small_map};
 use crate::play::rush::{self, Rush};
 use crate::play::views::{Cameras, Only, slot};
-use crate::play::{Court, Match, crowd, decimal, fx, rank};
+use crate::play::{Court, Match, crowd, decimal, fx, rank, untie};
 use crate::progress::Progress;
 use crate::props;
 use crate::state::*;
@@ -285,14 +285,13 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
             st.pull[i] = true;
         }
     }
-    let help = court.level().pick(1.0, 0.6, 0.25);
     let rules: Vec<Rule> = (0..n)
         .map(|i| {
             let hand = (!court.bot(i)).then(|| {
                 let c = court.control(i);
                 Hand { lean: c.lean, pull: st.pull[i] }
             });
-            Rule { hand, skill: court.prowess(i), help }
+            Rule { hand, skill: court.prowess(i), help: court.ease(i, 1.0, 0.6, 0.25) }
         })
         .collect();
     st.pull.fill(false);
@@ -726,7 +725,7 @@ fn finish(court: &mut Court, st: &Stage) {
         court.stat(i, "metres", TOP);
     }
     let marks: Vec<Option<f32>> = j.who[..j.seats].iter().map(|d| Some(d.score as f32)).collect();
-    let reports = rank(&marks, false, |i| {
+    let mut reports = rank(&marks, false, |i| {
         let d = &j.who[i];
         let hoops = match d.hoops.len() { 1 => "1 aro".to_string(), k => format!("{k} aros") };
         match d.mode {
@@ -735,5 +734,8 @@ fn finish(court: &mut Court, st: &Stage) {
             _ => hoops,
         }
     });
+    // Con los mismos puntos, gana quien cayó más cerca del centro.
+    let far = |i: usize| if let Mode::Down { far, wet: false, .. } = j.who[i].mode { far } else { 999.0 };
+    untie(&mut reports, |i| -far(i), |_| "desempata el aterrizaje".into());
     court.finish(reports);
 }

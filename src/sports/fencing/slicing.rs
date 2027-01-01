@@ -82,7 +82,8 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     cams.main.fly(vec![(Vec3::new(-6.0, 3.6, 5.4), Vec3::new(0.0, 1.2, 0.0), 0.72), (Vec3::new(-1.6, 2.6, -3.2), Vec3::new(0.0, 1.8, 0.4), 0.70), frame()], 7.0);
     gaze.0 = Some(Vec3::Y * 1.7);
     mood.0 = 0.0;
-    let t = Table::new(human, skill, level.pick(0.0, 0.5, 1.0), rand::random());
+    let mut t = Table::new(human, skill, level.pick(0.0, 0.5, 1.0), rand::random());
+    (0..2).for_each(|i| t.men[i].aid = session.aided(i));
     kit.commands.insert_resource(Stall { t, shown: None, leaving: None, ring: -9.0, prepared: false, joys: rand::random::<u32>() as usize % 8 });
 }
 
@@ -249,7 +250,7 @@ fn tell(e: News, s: &mut Stall, kit: &mut Kit, court: &mut Court, cams: &mut Cam
             mood.cheer(1.0);
             fx::hooray(kit, spot(who) + Vec3::Y * 2.0);
             let last = s.t.men[who].wins >= WINS;
-            fx::shout(&mut kit.commands, &if last { format!("¡Gana {}!", court.session.name(who)) } else { format!("Ronda para {}", court.session.name(who)) }, lighten(PLAYER_COLORS[who], 0.05), 1.6);
+            if last { court.hail(vec![who]) } else { fx::shout(&mut kit.commands, &format!("Ronda para {}", court.session.name(who)), lighten(PLAYER_COLORS[who], 0.05), 1.6) }
             for i in 0..2 {
                 let joys = s.joys + i;
                 stuff.act(i, |p| { p.blade = None; p.play(if i == who { anim::joy(joys) } else { anim::woe(joys) }); });

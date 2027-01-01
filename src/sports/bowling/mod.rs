@@ -32,13 +32,13 @@ pub static SPORT: SportDef = SportDef {
         Spec {
             id: ActivityId::TenFrames,
             slug: "bolos-10",
-            title: "Diez entradas",
-            text: "La partida de siempre: diez entradas, dos tiros en cada una y hasta 300 puntos. Los plenos y semiplenos suman lo que venga después.",
-            minutes: "3-14",
+            title: "La partida de siempre",
+            text: "Diez entradas, dos tiros en cada una y hasta 300 puntos. Los plenos y semiplenos suman lo que venga después. Con mucha gente se juegan menos.",
+            minutes: "3-6",
             players: (1, 8),
             humans: 8,
             pace: Pace::Turns,
-            options: Options::NONE,
+            options: Options { title: "Entradas", list: &["Según la gente", "3", "5", "10"], default: 0 },
             gesture: Gesture::Bowl,
             lesson: [
                 Step {

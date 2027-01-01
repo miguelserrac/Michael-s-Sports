@@ -132,7 +132,8 @@ pub struct Rally {
     bounces: u32,
     /// Rozó la cinta en el saque.
     cord: bool,
-    touch: Touchiness,
+    /// Lo que se le perdona a cada uno.
+    touch: [Touchiness; 4],
     ground: Surface,
     pub luck: Luck,
     pub tally: [Tally; 4],
@@ -218,7 +219,7 @@ impl Rally {
             last: first,
             bounces: 0,
             cord: false,
-            touch: Touchiness::level(level),
+            touch: [Touchiness::level(level); 4],
             ground: Surface::HARD,
             luck: Luck::new(seed),
             tally: default(),
@@ -268,7 +269,7 @@ impl Rally {
             (Stage::Live, Some(d)) if d.plan.who == i && d.armed.is_none() => d.when,
             _ => return None,
         } - LEAD + self.bodies[i].habit;
-        Some((ideal - self.clock, self.touch.early))
+        Some((ideal - self.clock, self.touch[i].early))
     }
 
     // ------------------------------------------------------------ Colocarse
@@ -403,12 +404,12 @@ impl Rally {
                 if late < -0.75 || self.due.is_some() {
                     return;
                 }
-                match timing(late, &self.touch) {
+                match timing(late, &self.touch[i]) {
                     Some(u) => {
                         self.learn(i, late);
                         let from = self.serve_point();
                         let noise = self.luck.pair();
-                        let shot = serve(s, source, u, from, self.end(i), self.side(), self.second, &self.touch, noise);
+                        let shot = serve(s, source, u, from, self.end(i), self.side(), self.second, &self.touch[i], noise);
                         self.arm(i, Stroke::Serve, at + RELEASE + TOSS, shot, s.power / 1.3, Some(u));
                     }
                     None => self.air(i, Some(late)),
@@ -424,7 +425,7 @@ impl Rally {
                             self.learn(i, late);
                             let stretch = (-d.plan.spare * 2.0).clamp(0.0, 1.0);
                             let noise = self.luck.pair() * (1.0 + stretch);
-                            let shot = hit(s, source, u, d.plan.stroke, d.plan.at, self.end(i), &self.touch, noise);
+                            let shot = hit(s, source, u, d.plan.stroke, d.plan.at, self.end(i), &self.touch[i], noise);
                             self.arm(i, d.plan.stroke, d.when, shot, s.power / 1.3, Some(u));
                         }
                         None => self.air(i, Some(late)),
@@ -452,7 +453,8 @@ impl Rally {
     fn patience(&self, d: &Due) -> Touchiness {
         let t = d.when - self.launched;
         let speed = (self.track.at(t + 0.05) - self.track.at(t)).length() / 0.05;
-        Touchiness { late: self.touch.late.min(LEAD - SOONEST + 1.3 / speed.max(1.0)), ..self.touch }
+        let touch = self.touch[d.plan.who];
+        Touchiness { late: touch.late.min(LEAD - SOONEST + 1.3 / speed.max(1.0)), ..touch }
     }
 
     /// El juego se acostumbra poco a poco a lo que tarda cada uno.
@@ -462,8 +464,13 @@ impl Rally {
     }
 
     fn air(&mut self, i: usize, late: Option<f32>) {
-        self.bodies[i].rest = self.clock + self.touch.rest;
+        self.bodies[i].rest = self.clock + self.touch[i].rest;
         self.events.push(News::Air { who: i, late });
+    }
+
+    /// Mide a una persona con otro nivel que el de la partida.
+    pub fn help(&mut self, i: usize, level: f32) {
+        self.touch[i] = Touchiness::level(level);
     }
 
     /// Lo que se espera a que saque una persona.
@@ -713,7 +720,7 @@ impl Rally {
             if self.clock >= when {
                 self.launch(shot, power, u, Stroke::Serve, who);
             }
-        } else if t > RELEASE + TOSS - LEAD + self.touch.late + self.bodies[who].habit + 0.08 {
+        } else if t > RELEASE + TOSS - LEAD + self.touch[who].late + self.bodies[who].habit + 0.08 {
             self.tosses += 1;
             self.stage = Stage::Ready(self.clock - if self.tosses >= 2 { self.limit() - 1.0 } else { 0.0 });
             self.ball.v = Vec3::ZERO;

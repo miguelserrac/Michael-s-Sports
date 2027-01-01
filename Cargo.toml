@@ -68,6 +68,8 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 rfd = { version = "0.15", default-features = false }
 # Pegar la ruta con Ctrl+V.
 arboard = { version = "3", default-features = false }
+# El icono de la ventana y de la barra de tareas, sacado del propio `.exe`. Es la misma que usa Bevy.
+winit = { version = "0.30", default-features = false }
 
 [profile.dev]
 opt-level = 1

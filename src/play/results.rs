@@ -92,7 +92,7 @@ pub fn flow(
         prefs.page = 0;
         sfx(&mut kit.commands, Sfx::Fanfare);
     }
-    if game.t < HOLD {
+    if game.t < HOLD || game.hail.pending() {
         return;
     }
     if foot.is_empty() {
@@ -191,7 +191,10 @@ fn table(p: &mut Ui, game: &Match, session: &Session, photos: &mut Photos) {
             .with_children(|p| {
                 let tall = h - 2.0 * BEVEL;
                 line(p, [2.0, 0.0, 56.0, tall], &format!("{}.º", r.place), h * 0.44, if first { hex(0x8f5600) } else { hex(0x56607c) }, JustifyContent::Center);
-                p.spawn(at(60.0, 4.0, tall - 8.0, tall - 8.0)).with_children(|p| portrait(p, tall - 8.0, c, face));
+                p.spawn(at(60.0, 4.0, tall - 8.0, tall - 8.0)).with_children(|p| {
+                    portrait(p, tall - 8.0, c, face);
+                    if session.aided(i) { help_mark(p, tall - 8.0) }
+                });
                 let gain = game.gains.iter().find(|g| g.player == i).map(|g| g.short()).unwrap_or_default();
                 let (x, w) = (64.0 + tall, 518.0 - tall - 82.0 - if gain.is_empty() { 0.0 } else { 84.0 });
                 if slim {

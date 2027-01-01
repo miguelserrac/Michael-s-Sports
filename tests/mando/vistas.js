@@ -26,6 +26,8 @@ const VISTAS = {
   dentro: { screen: "wait", title: "¡Estás dentro!", text: "Ana está en la isla de los deportes.", edit: true },
   animar: { screen: "wait", title: "¡Partida en marcha!", text: "Entrarás en la próxima. Mientras tanto, ¡anima!", edit: true, cheer: true },
   sala: { screen: "lobby", title: "¡Estás dentro!", text: "Ana está preparando la partida. 3 móviles + 2 CPU = 5 jugadores", ready: false },
+  tutorialvarios: { screen: "lesson", title: "Bolos: 10 bolos", steps: pasos, gesture: "bowl", strap: true, ready: false, buttons: [b("begin", "Empezar ya", "blanco")] },
+  tutoriallisto: { screen: "lesson", title: "Bolos: 10 bolos", steps: pasos, gesture: "bowl", strap: true, ready: true, buttons: [] },
   tutorial: { screen: "lesson", title: "Bolos: 10 bolos", steps: pasos, gesture: "bowl", strap: true, buttons: [b("begin", "¡A jugar!", "grande")] },
   centrar: { screen: "center", title: "Centra tu mando", text: "Apunta a la tele y toca el botón." },
   mirar: { screen: "watch", title: "Turno de Ana", text: "Segundo tiro. Le quedan 3 bolos." },

@@ -77,7 +77,7 @@ impl Replay {
 }
 
 #[derive(Component)]
-struct Tag;
+pub(super) struct Tag;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Replay>()
@@ -113,7 +113,7 @@ fn letterbox(p: &mut Ui) {
     p.spawn((at(740.0, 662.0, 492.0, 46.0), Spring::enter(0.5, Vec2::ZERO))).with_children(|p| line(p, [0.0, 0.0, 492.0, 46.0], "Pulsa cualquier botón para seguir", 22.0, Color::WHITE, JustifyContent::End));
 }
 
-fn play(
+pub(super) fn play(
     mut commands: Commands,
     time: Res<Time>,
     mut replay: ResMut<Replay>,

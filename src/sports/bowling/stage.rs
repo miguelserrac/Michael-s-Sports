@@ -424,7 +424,11 @@ impl Stage {
             return None;
         }
         let launch = match self.pending.take() {
-            Some(s) => throw::launch(&s, self.shift, self.feel.aim),
+            Some(s) => {
+                let l = throw::launch(&s, self.shift, self.feel.aim);
+                // Entre obstáculos no hay un rumbo bueno al que corregir.
+                if h.court.session.aided(me) && self.feel.counter == 0.0 { throw::steer(&self.lanes[self.on].world, l) } else { l }
+            }
             None => self.plan.take_if(|_| h.court.bot(me) && t > self.wait + 0.5)?,
         };
         self.step = Step::Swing(SWING, launch);

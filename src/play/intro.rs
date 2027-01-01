@@ -96,9 +96,12 @@ fn draw(p: &mut Ui, game: &Match, session: &Session, photos: &mut Photos) {
     let left = 640.0 - step * who.len() as f32 / 2.0;
     for (k, &i) in who.iter().enumerate() {
         let c = PLAYER_COLORS[i];
-        let face = photos.portrait(&session.players[i].spec);
+        let (face, aid) = (photos.portrait(&session.players[i].spec), session.aided(i));
         p.spawn((at(left + step * k as f32, 76.0, step, side + 50.0), Spring::enter(0.12 + 0.07 * k as f32, vec2(0.0, -120.0)))).with_children(|p| {
-            p.spawn(at((step - side) / 2.0, 0.0, side, side)).with_children(|p| portrait(p, side, c, face));
+            p.spawn(at((step - side) / 2.0, 0.0, side, side)).with_children(|p| {
+                portrait(p, side, c, face);
+                if aid { help_mark(p, side) }
+            });
             let (name, size) = fit(session.name(i), step - 26.0, 24.0);
             p.spawn(centered(at(0.0, side + 6.0, step, 40.0))).with_children(|p| chip(p, name, size, c, on(c)));
         });
