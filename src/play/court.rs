@@ -24,6 +24,8 @@ pub struct Turns {
     touched: [bool; MAX_PLAYERS],
     /// El turno en marcha ya se ha contado con `lapse`.
     counted: bool,
+    /// A quién hay que decirle en grande que le toca (`call`).
+    pub call: Option<usize>,
     /// A quién se espera poco en este fotograma, porque se ha ido.
     rushed: Option<usize>,
 }
@@ -124,6 +126,10 @@ impl Court<'_, '_> {
         }
         self.turns.counted = false;
         self.turns.touched[i] = false;
+        // Jugando sin nadie más, o con otra bola del mismo turno, ya se sabe a quién le toca.
+        if self.game.turn != Some(i) {
+            self.turns.call = Some(i).filter(|i| self.n() > 1 && !self.bot(*i));
+        }
         self.game.turn = Some(i);
         self.game.centered[i] = false;
         self.game.waiting = 0.0;

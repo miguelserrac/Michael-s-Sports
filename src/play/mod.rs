@@ -7,6 +7,7 @@
 //! `Screen::Match` y `play` la mueve mientras `Match::phase == Play` y no hay repetición. Hablan
 //! con el marco por `Court`: gestos, mandos, turnos, marcador, datos y final.
 
+pub mod call;
 pub mod cheers;
 pub mod court;
 pub mod crowd;
@@ -278,6 +279,7 @@ pub fn plugin(app: &mut App) {
     movers::plugin(app);
     hud::plugin(app);
     cheers::plugin(app);
+    call::plugin(app);
     replay::plugin(app);
     intro::plugin(app);
     results::plugin(app);

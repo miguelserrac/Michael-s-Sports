@@ -622,6 +622,43 @@ fn bowlers_take_turns() {
     }
 }
 
+/// Al empezar el turno de una persona se dice en grande a quién le toca, y una sola vez; a la CPU no se
+/// le dice, ni a quien juega sin nadie más. Nunca a la vez que otro rótulo, y se quita al coger la bola.
+#[test]
+fn whose_turn_it_is_is_said_out_loud() {
+    use crate::motion::Controls;
+    use crate::play::call::Call;
+    use crate::play::fx::Shout;
+    use crate::ui::anim::Leaving;
+    let mut g = Playtest::new();
+    let calls = |g: &mut Playtest| g.app.world_mut().query_filtered::<(Entity, &Call), Without<Leaving>>().iter(g.app.world()).map(|(e, c)| (e, c.who)).next();
+    for (total, people) in [(1, 1), (3, 2)] {
+        g.play(ActivityId::HundredPins, 0, people, total);
+        g.until(20.0, "juego", |g| g.phase() == Phase::Play);
+        let (mut told, mut last, end) = (vec![], None, g.seconds + 70.0);
+        while g.seconds < end && told.len() < 4 {
+            g.step();
+            if let Some((e, who)) = calls(&mut g) {
+                assert_eq!(g.game().turn, Some(who));
+                if last != Some(e) {
+                    last = Some(e);
+                    told.push(who);
+                    assert_eq!(g.count::<Shout>(), 0);
+                    if told.len() == 2 {
+                        g.run(0.3);
+                        g.app.world_mut().resource_mut::<Controls>().0[who].grip = true;
+                        g.step();
+                        g.step();
+                        assert_eq!(calls(&mut g), None, "tapa a quien ya está tirando");
+                    }
+                }
+            }
+        }
+        assert_eq!(told, if total == 1 { vec![] } else { vec![0, 1, 0, 1] });
+        g.act(UiAction::ExitToMenu);
+    }
+}
+
 /// En todo lo que va por turnos, los tres primeros han jugado ya en minuto y medio.
 #[test]
 fn everyone_gets_a_turn_soon() {

@@ -346,13 +346,36 @@ fn signs(s: &mut Studio) {
             s.act(UiAction::ExitToMenu);
             s.run(0.3);
         }
-        for n in [2, 4] {
+        for n in [2, 4].into_iter().filter(|n| s.wants(&format!("sign-cheers-split-{n}"))).collect::<Vec<_>>() {
             split(s, n);
             cheer(s, &[0, 1, 2, 3]);
             s.snap(&format!("sign-cheers-split-{n}"));
             s.act(UiAction::ExitToMenu);
             s.run(0.3);
         }
+    }
+    // El rótulo de turno, en cada deporte que los tiene: el juego empieza y le toca a una persona.
+    for (k, slug) in ["bolos-10", "golf", "arco", "basket-triples", "disco-perro", "wakeboard"].into_iter().enumerate() {
+        let name = format!("sign-turn-{slug}");
+        if !s.wants(&name) {
+            continue;
+        }
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::ALL.into_iter().find(|a| a.spec().slug == slug).unwrap_or_else(|| panic!("{slug}")));
+        s.app.world_mut().resource_mut::<Lobby>().players = 4;
+        let long = ["Ana", "Maximiliano"][k % 2];
+        let mut seats = s.app.world_mut().resource_mut::<Seats>();
+        (seats.0[0].keyboard, seats.0[0].spec.name) = (true, long.into());
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        for _ in 0..400 {
+            if s.app.world_mut().query::<&crate::play::call::Call>().iter(s.app.world()).next().is_some() { break }
+            s.run(0.05);
+        }
+        s.run(0.7);
+        s.snap(&name);
+        s.act(UiAction::ExitToMenu);
+        s.app.world_mut().resource_mut::<Seats>().0[0].keyboard = false;
+        s.run(0.3);
     }
 }
 
