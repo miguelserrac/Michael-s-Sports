@@ -24,6 +24,7 @@ const VISTAS = {
   estudio: { screen: "menu", title: "Estudio de avatares", text: "", nav: true, groups: [{ title: "", buttons: [b("back", "Volver", "gris")] }] },
   espera: { screen: "wait", title: "¡Preparados!", text: "Mira la tele", edit: false },
   dentro: { screen: "wait", title: "¡Estás dentro!", text: "Ana está en la isla de los deportes.", edit: true },
+  animar: { screen: "wait", title: "¡Partida en marcha!", text: "Entrarás en la próxima. Mientras tanto, ¡anima!", edit: true, cheer: true },
   sala: { screen: "lobby", title: "¡Estás dentro!", text: "Ana está preparando la partida. 3 móviles + 2 CPU = 5 jugadores", ready: false },
   tutorial: { screen: "lesson", title: "Bolos: 10 bolos", steps: pasos, gesture: "bowl", strap: true, buttons: [b("begin", "¡A jugar!", "grande")] },
   centrar: { screen: "center", title: "Centra tu mando", text: "Apunta a la tele y toca el botón." },

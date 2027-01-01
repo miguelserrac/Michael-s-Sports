@@ -32,7 +32,7 @@ const HUMS: usize = 10;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Sfx {
     // ---- Menús y marco
-    /// Botones y emotes.
+    /// Botones.
     Pop,
     /// El foco pasa a otro botón.
     Move,
@@ -142,6 +142,8 @@ pub enum Sfx {
     Aww,
     /// «¡Uuuh!», cuando casi entra.
     Gasp,
+    /// Reacción mandada desde un móvil, en el orden de `EMOTES`: risa, susto, aplauso y fuego.
+    React(u8),
 }
 
 /// Sonidos que duran mientras se pidan (`Loops::hum`).
@@ -247,13 +249,13 @@ impl Loop {
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 60] = [
+    pub const ALL: [Sfx; 64] = [
         Sfx::Pop, Sfx::Move, Sfx::Slide, Sfx::Tick, Sfx::Go, Sfx::Good, Sfx::Bad, Sfx::Fanfare, Sfx::Badge, Sfx::Record, Sfx::RankUp, Sfx::Challenge,
         Sfx::Gate, Sfx::Whistle, Sfx::Whoosh, Sfx::Splash, Sfx::Dive, Sfx::Bonk, Sfx::Quake, Sfx::Burst, Sfx::Canopy, Sfx::Pins(0), Sfx::Pins(1),
         Sfx::Pins(2), Sfx::BallDown, Sfx::Gutter, Sfx::Racket, Sfx::Paddle, Sfx::Bounce, Sfx::TableBounce, Sfx::NetHit, Sfx::BowDraw, Sfx::BowString,
         Sfx::ArrowHit, Sfx::Clash, Sfx::Slash, Sfx::Slice, Sfx::Club, Sfx::Putt, Sfx::Hole, Sfx::Sand, Sfx::Catch, Sfx::Chains, Sfx::Bark, Sfx::Dribble,
         Sfx::Swish, Sfx::Rim, Sfx::Board, Sfx::Bat, Sfx::Glove, Sfx::Punch, Sfx::Block, Sfx::Bell, Sfx::Oar, Sfx::BikeBell, Sfx::Clap, Sfx::Cheer,
-        Sfx::Aww, Sfx::Gasp, Sfx::Pins(3),
+        Sfx::Aww, Sfx::Gasp, Sfx::Pins(3), Sfx::React(0), Sfx::React(1), Sfx::React(2), Sfx::React(3),
     ];
 
     /// Volumen propio: lo que se repite mucho suena más flojo.
@@ -263,7 +265,7 @@ impl Sfx {
             Sfx::Slide => 0.22,
             Sfx::Pop | Sfx::Gate | Sfx::BikeBell | Sfx::Slash | Sfx::Putt | Sfx::BowDraw => 0.42,
             Sfx::Bounce | Sfx::TableBounce | Sfx::Dribble | Sfx::Oar | Sfx::Whistle | Sfx::Clap | Sfx::Paddle => 0.48,
-            Sfx::Quake | Sfx::Tick | Sfx::Whoosh | Sfx::Bad | Sfx::Cheer | Sfx::Aww | Sfx::Gasp | Sfx::Bark | Sfx::Clash => 0.56,
+            Sfx::Quake | Sfx::Tick | Sfx::Whoosh | Sfx::Bad | Sfx::Cheer | Sfx::Aww | Sfx::Gasp | Sfx::Bark | Sfx::Clash | Sfx::React(_) => 0.56,
             _ => 0.68,
         }
     }
@@ -273,7 +275,7 @@ impl Sfx {
         use Sfx::*;
         match self {
             Move | Tick | Go | Good | Bad | Fanfare | Badge | Record | RankUp | Challenge | Gate | Whistle | Bell | BikeBell => 0.0,
-            Pop | Slide | Clap | Cheer | Aww | Gasp => 0.03,
+            Pop | Slide | Clap | Cheer | Aww | Gasp | React(_) => 0.03,
             Clash | Slash | Slice | Punch | Block | Bark | Splash | Oar | Whoosh => 0.11,
             _ => 0.06,
         }
@@ -626,6 +628,44 @@ impl Sfx {
             }
             Sfx::Aww => crowd(1.6, 14, 151, |t, k| 1.35 - 0.36 * t + 0.02 * k.sin(), [430.0, 820.0], |t, k| ((t - 0.015 * k) * 8.0).clamp(0.0, 1.0) * hold(t, 1.6, 0.06, 0.9)),
             Sfx::Gasp => crowd(1.0, 14, 161, |t, k| 1.2 + 0.5 * swell(t, 1.0) + 0.02 * k.sin(), [360.0, 780.0], |t, k| ((t - 0.01 * k) * 12.0).clamp(0.0, 1.0) * hold(t, 1.0, 0.04, 0.55)),
+            // -------------------------------------------------- Reacciones de los móviles: una sola voz
+            // y corta, para que no se confundan con el público.
+            Sfx::React(0) => {
+                // «Ja, ja, ja, ja», cada vez más abajo.
+                let mut w = Wave::silence(0.82);
+                for k in 0..4 {
+                    let f = 430.0 - 42.0 * k as f32;
+                    let mut ha = tone(0.13, move |t| f * (1.0 + 0.25 * swell(t, 0.13)), |t| swell(t, 0.13), saw);
+                    ha.add(0.0, &hiss(0.07, |t| decay(t, 0.02), 171 + k), 0.7);
+                    let raw = Wave(ha.0.clone());
+                    let mut ja = ha.band(|_| 880.0, 2.6);
+                    ja.add(0.0, &raw.band(|_| 1_650.0, 3.2), 0.7);
+                    w.add(0.01 + 0.19 * k as f32, &ja, 1.0 - 0.13 * k as f32);
+                }
+                w
+            }
+            Sfx::React(1) => {
+                // «¡Aaah!» que salta hacia arriba y tiembla.
+                let f = |t: f32| 420.0 + 520.0 * (t * 7.0).min(1.0) * (1.0 + 0.05 * (t * TAU * 8.0).sin());
+                let voice = tone(0.8, f, |t| hold(t, 0.8, 0.02, 0.4), saw);
+                let raw = Wave(voice.0.clone());
+                let mut w = voice.band(|_| 980.0, 2.4);
+                w.add(0.0, &raw.band(|_| 2_100.0, 3.0), 0.5);
+                w
+            }
+            Sfx::React(2) => claps(1.0, 34, 175, |t| hold(t, 1.0, 0.04, 0.35)),
+            Sfx::React(_) => {
+                // Una llamarada que prende y chisporrotea.
+                let mut w = hiss(0.9, |t| (t * 9.0).min(1.0) * decay(t, 0.3), 176).band(|t| 320.0 + 1_500.0 * swell(t.min(0.4), 0.4), 0.8);
+                w.level(0.8);
+                w.add(0.0, &tone(0.5, |t| 70.0 + 120.0 * t, |t| swell(t, 0.5), triangle), 0.4);
+                let mut d = Dice(177);
+                for _ in 0..16 {
+                    let (at, cut) = (0.12 + 0.68 * d.next(), 2_500.0 + 3_500.0 * d.next());
+                    w.add(at, &noise(0.03, move |_| cut, |t| decay(t, 0.005), 178), 0.3 + 0.5 * d.next());
+                }
+                w
+            }
         }
     }
 
