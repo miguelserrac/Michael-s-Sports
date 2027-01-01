@@ -7,10 +7,32 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 | Fase | Qué | Estado |
 | --- | --- | --- |
 | 0. Verde | Esperas del mando con su error de verdad (20 de 20 en `caminos.js ocho` y en `prueba.js ws`); el `.exe` solo sale si pasan clippy, las pruebas y el mando | Hecha |
-| 1. Salón | Retos de campeones que siempre se pueden jugar; reacciones en la tele; una sola copia; pantalla completa recordada, salir, pantalla encendida y registro anterior; entrada con sensores o tocando; límites en la red de casa | En marcha |
-| 2. Jugar mejor | Pelota visible, «¡Te toca!», ganador y desempates, tutorial que no se repite, bolos según la gente, ayuda por persona, pistas legibles y más repeticiones | Pendiente |
-| 3. Gestos | Trazas con fuerza, dirección y momento; golf y bolos que no se tragan un gesto; deriva; disco con dos dedos | Pendiente |
-| 4. Novedades | «Tarde en la isla», carreras con todos a la vista, icono y versión del `.exe`, Actions más corto y tamaño del `.exe` | Pendiente |
+| 1. Salón | Retos de campeones que siempre se pueden jugar; reacciones en la tele; una sola copia; pantalla completa recordada, salir, pantalla encendida y registro anterior; entrada con sensores o tocando; límites en la red de casa | Hecha |
+| **Tenis con el móvil** (prioridad) | La raqueta de la tele copia el móvil y la bola va hacia donde se lleva el golpe. Ver «El movimiento del tenis» | Hecha; a la espera de que el autor la pruebe. Hasta entonces no se lleva a otros deportes |
+| 2. Jugar mejor | Hecho: pelota visible, «¡Te toca!», ganador y desempates, tutorial que no se repite, bolos a 3, 5 o 10 entradas y ayuda por persona. Falta: pistas por encima de los personajes y las repeticiones que no hay | En marcha |
+| 3. Gestos | Trazas con fuerza, dirección y momento; golf y bolos que no se tragan un gesto; deriva; disco con dos dedos | Hecha con trazas sintéticas |
+| 4. Novedades | Hecho: «Tarde en la isla», icono y versión del `.exe`, capturas de Actions repartidas y tamaño del `.exe`. Falta: carreras con todos a la vista | En marcha |
+
+## El movimiento del tenis
+
+Antes, el móvil solo decía «ahora» y «con cuánta fuerza»: la raqueta hacía una animación fija y el lado lo decidía llegar pronto o tarde. Ahora, para quien juega moviendo el móvil:
+
+- **La raqueta está siempre como el móvil**, en el mismo fotograma en que llega el dato, sin filtros. Se adelanta con la velocidad de giro lo que ha tardado la red (hasta 0,06 s). La mano, el brazo y el tronco la acompañan; cerca de la bola, el brazo se estira y el tenista da un paso para que el cordaje pase por ella.
+- **La dirección la da el golpe**: por dónde iba el barrido en lo más rápido, comparado con un golpe recto (`SQUARE` y `CORNER`, en `motion/detect.rs`). El momento solo la desvía un poco.
+- **Derecha o revés**, según el lado al que se lleve la raqueta, si al tenista le da tiempo a colocarse. Armar el brazo no cuenta como golpe.
+- El aro se cierra casi con la bola encima (`QUICK`, 0,07 s), y la web manda cada muestra en cuanto la tiene.
+- Con el dedo, el teclado y la CPU, todo sigue como estaba.
+
+Medido aquí, **con un brazo simulado y sin dibujar**; en un móvil y una tele de verdad está por ver:
+
+| Qué | Cuánto |
+| --- | --- |
+| De llegar el dato al PC a moverse la raqueta, con la tele a 60 | 12,8 ms de media; el 95 %, en menos de 22,3 ms (3,2 ms son cálculo; el resto, esperar al fotograma) |
+| Cuánto se aparta la raqueta de la mano en pleno golpe, con 8, 20 y 40 ms de red | 1,2, 2,6 y 6,3 grados (sin adelantarla, 7,9, 11,7 y 19,3) |
+| Dirección, en 480 golpes sintéticos variados | 458 aciertos; los 22 fallos son golpes rectos que salen algo ladeados, y ninguno va al lado contrario |
+| Dirección, en un partido entero simulado | 25 de 25 (los 4 saques cuentan por el lado que pide el brazo, no por dónde bota la bola) |
+
+Los aciertos dicen que el cálculo hace lo que se pretendía, no que acierte con una persona: qué es un golpe «recto» es una suposición, y lo tienen que decir las trazas del autor. Al retraso hay que sumar lo que tarden el móvil, la Wi-Fi, la tarjeta gráfica y la tele (su modo juego se nota mucho). En el salón, `F3` enseña los milisegundos de la raqueta y `michaels-plus.log` los va apuntando. Para ver la dirección de cada traza grabada: `cargo test recorded_traces -- --nocapture`.
 
 ## Plan de la v0.1.0
 
@@ -36,11 +58,12 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 - Interfaz: menús con cabecera de olas sobre la isla, iconos por código, prueba de mando, perfiles, récords, resultados con gráfica, presentación y repeticiones, piezas del marcador y sonidos de los quince deportes.
 - Material deportivo (`gear`): 39 piezas con acabado normal, PRO y Leyenda.
 - Isla Brisa entera, con 80 lugares por descubrir, los menús sobre ella y la entrega de premios al aire libre.
-- **Bolos**: diez entradas, cien bolos, y efecto y obstáculos con diez pistas; física propia.
+- **Bolos**: 3, 5 o 10 entradas según la gente, cien bolos, y efecto y obstáculos con diez pistas; física propia.
 - **Tenis**: dobles a 1, 3 o 5 juegos, con opción «3, cara a cara» para dos personas en pantalla partida.
 - **Tiro con arco**: tres recorridos de cuatro puestos, con viento.
 - **Resto de los 15 deportes**: las 24 actividades se juegan, con 1 y con el máximo de personas en `playtest.rs`.
 - **Entrenamiento**: 15 retos con medallas, y Test de forma diario.
+- **«Tarde en la isla»** (`tour.rs`): 3, 5 o 7 pruebas elegidas o al azar, con puntos por puesto, clasificación tras cada una y ceremonia final. Todo desde el móvil 1.
 - **Calidad automática** (`pulse.rs`): mide los fotogramas y ajusta la imagen; `F3` los enseña y quedan en `michaels-plus.log`. En los menús no sube, para no dar vaivenes al entrar en la partida. Jugadores, público y piezas con mucho detalle proyectan la sombra de una malla sencilla.
 - **Auditoría de código**: nada se queda esperando aunque nadie toque nada (24 actividades y 15 retos), los archivos dañados o bloqueados no se pisan, y una tarde entera de partidas no acumula memoria.
 - **Auditoría de jugabilidad**, con personas simuladas (niño, normal y bueno): los turnos rotan bien, los golpes flojos responden al momento, a quien no hace nada en dos turnos se le espera poco, y los campeones se dejan ganar una de cada tres o cuatro por alguien bueno.
@@ -48,11 +71,12 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 
 ## Pendiente
 
-- **De fácil a medio hay un salto grande para un niño** en Cortes, Asalto y boxeo (de ganar siempre a ganar poco o nada, con personas simuladas). Si se confirma en el salón, haría falta un nivel intermedio o una ayuda por jugador.
+- **Umbrales que esperan trazas de verdad** (no se han tocado a ciegas): los *putts* de menos de 0,28 rad, el golf que se arma de golpe y se para, y el meneo del palo, que se parece a un *putt* suave. En el tenis, qué es un golpe «recto».
+- En el tenis no hay opción para zurdos: la raqueta va siempre en la mano derecha del avatar. La dirección vale igual con las dos manos.
+- Bolos a ocho acabó empatado en 1 de 6 partidas simuladas: a 3 entradas solo desempatan los plenos.
 - En difícil, un adulto normal gana poco en el primer recorrido de moto de agua y en el descenso de piragua.
 - Un tiro de baloncesto muy exagerado puede contar dos veces; un tirón de tabla muy brusco, no saltar; y un pedaleo muy corto, no contar. Se afina con trazas de verdad.
 - Wakeboard de noche: se nota una línea recta en el borde de la estela de la lancha.
-- Bolos a diez entradas con ocho personas dura unos 13 o 14 minutos.
 - Con el modo «Solo táctil» (HTTP) el navegador no deja mantener la pantalla encendida: puede apagarse entre turnos.
 - Sin medir en una gráfica de verdad: los 60 FPS a 1080p.
 - Sin escuchar: los sonidos, que solo tienen tests numéricos.
@@ -74,6 +98,8 @@ En `tests/mando/`, con el servidor de verdad: `prueba.js ws|sse|rescate` (una pa
 8. **Sin CA local en la v0.1.0.** El certificado se conserva entre arranques y, si Safari rechaza el WebSocket, el mando pasa solo a POST + SSE por HTTPS. Instalar una CA añade riesgo y pasos; se hará solo si un iPhone real demuestra que hace falta.
 9. **Ejes de `rotationRate`**: alpha, beta y gamma giran sobre x, y, z (W3C, WebKit y Chromium). El iPhone da la aceleración con el signo contrario y la web lo iguala.
 10. **Dos personas no llevan el mismo avatar**, porque sus partidas irían al mismo perfil: si alguien elige el de otro, se los cambian.
+11. **`lto = "fat"` y una sola unidad de código.** Medido en Actions: el `.exe` baja de 71,9 a 64,6 MB (un 10 %), las partidas de prueba van un 7 % más rápidas y arranca igual; a cambio, compilar en Windows pasa de 12 a 24 minutos.
+12. **Las partidas de bolos cortas y las marcas con ayuda no son récord de la casa**, y la ayuda no actúa en los retos ni en las pistas con obstáculos.
 
 ## Qué debe probar el autor en el salón
 
@@ -87,7 +113,8 @@ Primero, la conexión:
 
 Luego, jugar:
 
-6. **Bolos y tenis con sensores**: ¿va a la derecha o a la izquierda como se espera?, ¿se nota la fuerza?, ¿responde a un golpe flojo?
+6. **Tenis con sensores, lo primero**: ¿la raqueta hace lo que hace la mano?, ¿va la bola hacia donde se lleva el golpe?, ¿cuenta alguna vez el gesto de armar el brazo?, ¿elige bien derecha o revés? Con `F3`, apuntar los milisegundos de la raqueta.
+   **Bolos con sensores**: ¿se nota la fuerza?, ¿responde a un lanzamiento flojo?
 7. **Boxeo**: ¿salen puñetazos sin querer al volver a la guardia?
 8. **Lluvia de jonrones** con un golpe plano: ¿sale alguno?
 9. **Un niño** contra la CPU fácil en tenis, piragua y moto, y en medio en Cortes y boxeo: ¿se divierte o se frustra?
@@ -101,7 +128,7 @@ En el móvil, con los sensores activados: mantener pulsado «Conectado» 2 segun
 
 | Gesto | Qué grabar |
 | --- | --- |
-| Raqueta de tenis | 10 flojos y 10 normales, con cada mano |
+| Raqueta de tenis | En «Golpe de tenis» y en «Hacia» (adónde se quiere mandar la bola): 5 derechas y 5 reveses a cada sitio (izquierda, recto y derecha), 5 saques, y 5 derechas flojas |
 | Puñetazo | 10 cortos y 10 fuertes, con cada mano |
 | Bate | 10 planos y 10 hacia arriba |
 | Bolos | 10 suaves y 10 fuertes, con cada mano |
