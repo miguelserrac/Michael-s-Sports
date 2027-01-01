@@ -13,7 +13,7 @@ pub const LENGTHS: [usize; 3] = [3, 5, 7];
 /// Puntos de cada puesto. Quien queda el último también suma: nadie se va de vacío.
 pub const POINTS: [u32; MAX_PLAYERS] = [10, 7, 5, 4, 3, 2, 1, 1];
 
-#[derive(Resource, Clone, Debug)]
+#[derive(Resource, Clone, Debug, Default)]
 pub struct Tour {
     /// Se está jugando.
     pub on: bool,
@@ -29,12 +29,6 @@ pub struct Tour {
     pub places: Vec<[usize; MAX_PLAYERS]>,
     /// Momento del día que había elegido, para devolverlo al acabar.
     sky: Option<Daytime>,
-}
-
-impl Default for Tour {
-    fn default() -> Self {
-        Self { on: false, stops: vec![], cursor: 0, at: 0, players: 0, places: vec![], sky: None }
-    }
 }
 
 /// Uno de la clasificación.

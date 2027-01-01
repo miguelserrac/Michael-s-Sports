@@ -276,11 +276,6 @@ impl Arm {
         Quat::from_scaled_axis(a.1.lerp(b.1, x * x * x * (10.0 - 15.0 * x + 6.0 * x * x)))
     }
 
-    /// Lo que gira el móvil, en grados, entre su postura y la que se le dé.
-    pub fn off(&self, hold: Quat) -> f32 {
-        (self.turn(self.clock) * Vec3::NEG_Z).angle_between(hold * Vec3::NEG_Z).to_degrees()
-    }
-
     fn then(&mut self, keys: &[(f64, Vec3)]) {
         let now = self.turn(self.clock).to_scaled_axis();
         self.keys.truncate(0);
