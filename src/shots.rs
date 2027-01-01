@@ -699,7 +699,7 @@ fn menus(s: &mut Studio) {
         s.run(3.0);
         s.snap("menu-fitness2");
     }
-    for (name, overlay) in [("qr", Overlay::Qr), ("music", Overlay::Music), ("ask", Overlay::MusicPrompt), ("soon", Overlay::Soon), ("avatar", Overlay::PickAvatar(0)), ("pause", Overlay::Pause)] {
+    for (name, overlay) in [("qr", Overlay::Qr), ("music", Overlay::Music), ("ask", Overlay::MusicPrompt), ("soon", Overlay::Soon), ("quit", Overlay::Quit), ("avatar", Overlay::PickAvatar(0)), ("pause", Overlay::Pause)] {
         let name = format!("win-{name}");
         if s.wants(&name) {
             s.act(UiAction::Goto(Screen::Sports));
@@ -724,7 +724,7 @@ fn finales(s: &mut Studio) {
     (1..=3).for_each(|k| { s.app.world_mut().resource_mut::<Seats>().join(k, &format!("t{k}")); });
     history(s.app.world_mut());
     let id = ActivityId::TenFrames;
-    let gain = |player: usize, before: f32, after: f32| Gain { player, sport: id.sport(), before, after, badges: vec![], activity: id, record: false, personal: false, drill: None };
+    let gain = |player: usize, before: f32, after: f32| Gain { player, sport: id.sport(), before, after, badges: vec![], activity: id, record: false, personal: false, drill: None, dare: (before < 1500.0 && after >= 1500.0).then_some(id) };
     let results = |s: &mut Studio, n: usize, gains: Vec<Gain>, drill: Option<Drill>| {
         {
             let world = s.app.world_mut();

@@ -63,6 +63,8 @@ pub enum Overlay {
     Music,
     /// La primera vez: ¿quieres añadir música?
     MusicPrompt,
+    /// ¿Salir del juego?
+    Quit,
 }
 
 /// Ventana superpuesta activa, si la hay.

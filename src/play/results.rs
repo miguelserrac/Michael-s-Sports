@@ -283,7 +283,7 @@ const DARE: f32 = 142.0;
 
 /// Lo que ocupan los carteles de una persona.
 fn fuss(g: &Gain) -> f32 {
-    RISE * f32::from(g.promotion().is_some()) + DARE * f32::from(g.challenged())
+    RISE * f32::from(g.promotion().is_some()) + DARE * f32::from(g.dare.is_some())
 }
 
 /// Ascensos y retos, a la izquierda y apoyados abajo, sobre los cajones del podio: encima, a la vista,
@@ -311,7 +311,7 @@ fn party(p: &mut Ui, g: &Gain, y: &mut f32, session: &Session, photos: &mut Phot
         chime(p, wait, Sfx::RankUp);
         *y += RISE;
     }
-    if g.challenged() {
+    if g.dare.is_some() {
         let who = &g.sport.def().champion;
         let face = photos.portrait(&(who.look)());
         p.spawn((at(36.0, *y, 630.0, DARE - 8.0), Spring::enter(wait + 0.9, vec2(-600.0, 0.0)))).with_children(|p| {
@@ -430,7 +430,7 @@ pub fn phone(game: &Match, i: usize, host: bool) -> PhoneView {
         buttons.push(Button::new("exit", "Dejarlo", UiAction::ExitToMenu).style("gris"));
     } else if host {
         buttons.push(Button::new("again", "Revancha", UiAction::Again).style("grande"));
-        if game.gains.iter().any(|g| g.challenged()) {
+        if game.gains.iter().any(|g| g.dare.is_some()) {
             buttons.push(Button::new("challenge", "Aceptar el reto", UiAction::Challenge).style("verde"));
         }
         let (text, to) = if game.drill.is_some() { ("Otro reto", Screen::Training) } else { ("Cambiar ajustes", Screen::Setup) };
@@ -455,7 +455,7 @@ mod tests {
     use crate::catalog::{ActivityId, Sport};
 
     fn gain(player: usize, before: f32, after: f32) -> Gain {
-        Gain { player, sport: Sport::Bowling, before, after, badges: vec![], activity: ActivityId::TenFrames, record: false, personal: false, drill: None }
+        Gain { player, sport: Sport::Bowling, before, after, badges: vec![], activity: ActivityId::TenFrames, record: false, personal: false, drill: None, dare: (before < 1500.0 && after >= 1500.0).then_some(ActivityId::TenFrames) }
     }
 
     #[test]

@@ -152,7 +152,7 @@ fn every_menu_screen_draws() {
         assert_eq!(g.screen(), s);
         assert!(g.count::<Text>() > 0, "{s:?} está vacía");
     }
-    for o in [Overlay::Qr, Overlay::PickAvatar(0), Overlay::Pause, Overlay::Soon, Overlay::Music, Overlay::MusicPrompt] {
+    for o in [Overlay::Qr, Overlay::PickAvatar(0), Overlay::Pause, Overlay::Soon, Overlay::Music, Overlay::MusicPrompt, Overlay::Quit] {
         g.act(UiAction::Open(o));
         assert!(g.count::<crate::ui::nav::ModalRoot>() == 1, "{o:?}");
         g.act(UiAction::CloseOverlay);

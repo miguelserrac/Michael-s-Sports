@@ -53,6 +53,7 @@ pub fn draw(commands: &mut Commands, o: Overlay, in_game: bool, qr: Option<Handl
             Overlay::Soon => soon(p, d),
             Overlay::Music => music(p, d),
             Overlay::MusicPrompt => music_prompt(p, d),
+            Overlay::Quit => quit(p, d),
         }
     });
     commands.entity(root).insert(ModalRoot).id()
@@ -201,6 +202,17 @@ fn soon(p: &mut Ui, d: &mut Data) {
         line(p, [276.0, 34.0, 430.0, 60.0], "Próximamente", 42.0, INK, JustifyContent::Start);
         p.spawn(at(276.0, 108.0, 430.0, 110.0)).with_children(|p| paragraph(p, "Aún estamos preparando la pista. ¡Prueba otra cosa mientras tanto!", 24.0, INK, 430.0));
         btn("¡Vale!", CORAL, UiAction::CloseOverlay, at(486.0, 236.0, 210.0, 60.0)).size(27.0).round().spawn(p);
+    });
+}
+
+fn quit(p: &mut Ui, d: &mut Data) {
+    let face = d.photos.portrait(&AvatarSpec::michael());
+    window(p, 270.0, 190.0, 740.0, 320.0, |p| {
+        p.spawn(at(34.0, 44.0, 210.0, 210.0)).with_children(|p| portrait(p, 210.0, TEAL, face));
+        line(p, [276.0, 34.0, 430.0, 60.0], "¿Salir del juego?", 40.0, INK, JustifyContent::Start);
+        p.spawn(at(276.0, 108.0, 430.0, 110.0)).with_children(|p| paragraph(p, "Todo lo conseguido está guardado. ¡La isla os espera!", 24.0, INK, 430.0));
+        btn("Salir", GREY, UiAction::Quit, at(276.0, 236.0, 170.0, 60.0)).size(27.0).round().spawn(p);
+        btn("Seguir jugando", CORAL, UiAction::CloseOverlay, at(462.0, 236.0, 244.0, 60.0)).size(26.0).round().spawn(p);
     });
 }
 

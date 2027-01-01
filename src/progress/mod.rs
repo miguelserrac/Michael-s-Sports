@@ -223,6 +223,9 @@ pub struct Gain {
     pub personal: bool,
     /// Reto de entrenamiento, con su medalla (0 ninguna, 4 platino) y si es mejor que la que tenía.
     pub drill: Option<(Drill, u8, bool)>,
+    /// Acaba de ganarse que el campeón lo rete, y dónde se le puede aceptar. Si con la gente que hay
+    /// no cabe en ninguna actividad, no se anuncia.
+    pub dare: Option<ActivityId>,
 }
 
 /// Nombre de cada medalla de entrenamiento.
@@ -232,11 +235,6 @@ impl Gain {
     /// Rango nuevo, si ha subido.
     pub fn promotion(&self) -> Option<skill::Rank> {
         (skill::rank(self.after) > skill::rank(self.before)).then(|| skill::rank(self.after))
-    }
-
-    /// ¿Acaba de ganarse que aparezca el campeón de su deporte?
-    pub fn challenged(&self) -> bool {
-        self.before < skill::RIVAL && self.after >= skill::RIVAL
     }
 
     /// Para la tabla de la tele.
@@ -262,7 +260,7 @@ impl Gain {
         if let Some(r) = self.promotion() {
             v.push(format!("¡Ahora eres {}!", r.label()));
         }
-        if self.challenged() {
+        if self.dare.is_some() {
             v.push(format!("¡{} te reta!", self.sport.def().champion.name));
         }
         if self.record {
@@ -301,7 +299,7 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
                     me.mark(slug, m, false, when);
                 }
                 let skill = me.skill(sport);
-                Gain { player, sport, before: skill, after: skill, badges: vec![], activity: id, record: false, personal: me.bests.get(slug).copied() != before, drill: Some((d, medal, medal > old)) }
+                Gain { player, sport, before: skill, after: skill, badges: vec![], activity: id, record: false, personal: me.bests.get(slug).copied() != before, drill: Some((d, medal, medal > old)), dare: None }
             })
             .collect();
     }
@@ -312,6 +310,7 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
             p => progress.skill(&p.spec.id, sport),
         })
         .collect();
+    let people = session.players.iter().filter(|p| !p.cpu).count();
     let mut gains = vec![];
     for (i, r) in game.reports.iter().enumerate() {
         let p = &session.players[i];
@@ -338,6 +337,7 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
         if line.len() > HISTORY {
             line.remove(0);
         }
+        let dare = (before < skill::RIVAL && after >= skill::RIVAL).then(|| sport.arena(id, i, people)).flatten();
         let old = me.best(id);
         if let Some(m) = r.mark {
             me.mark(spec.slug, m, spec.mark.lower, when);
@@ -349,7 +349,7 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
         }
         let new: Vec<usize> = (0..spec.badges.len()).filter(|b| !me.has(id, *b) && badges::earned(&spec.badges[*b].test, spec, r, beat, |s| me.total(id, s))).collect();
         me.badges.extend(new.iter().map(|b| badge_key(id, *b)));
-        gains.push(Gain { player: i, sport, before, after, badges: new, activity: id, record, personal, drill: None });
+        gains.push(Gain { player: i, sport, before, after, badges: new, activity: id, record, personal, drill: None, dare });
     }
     gains
 }

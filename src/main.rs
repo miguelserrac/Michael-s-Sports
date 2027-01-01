@@ -8,14 +8,13 @@
 // largos; y aquí el índice de jugador recorre varias listas a la vez.
 #![allow(clippy::too_many_arguments, clippy::type_complexity, clippy::needless_range_loop)]
 
-// Mientras se construyen los deportes hay piezas del marco que aún no usa nadie.
-
 mod audio;
 mod avatar;
 mod booth;
 mod catalog;
 mod deck;
 mod decor;
+mod desktop;
 mod gear;
 mod geo;
 mod input;
@@ -42,38 +41,35 @@ mod textures;
 mod training;
 mod ui;
 
-use std::fs::File;
 use std::path::PathBuf;
-use std::sync::Mutex;
 
-use bevy::log::tracing_subscriber::{self, Layer};
-use bevy::log::{BoxedLayer, LogPlugin};
+use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
-use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
+use bevy::window::{PresentMode, WindowResolution};
 
 use avatar::AvatarLibrary;
 use state::*;
 
-const LOG_FILE: &str = "michaels-plus.log";
-
-/// Copia del registro en `michaels-plus.log`, junto al ejecutable.
-fn file_log(_: &mut App) -> Option<BoxedLayer> {
-    let file = File::create(storage::data_dir().join(LOG_FILE)).ok()?;
-    Some(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(Mutex::new(file)).boxed())
+fn main() -> AppExit {
+    // Hasta que se cierre el juego, ninguna otra copia.
+    let Some(_only) = desktop::claim() else { return AppExit::Success };
+    desktop::run(game)
 }
 
-fn main() {
+fn game() -> AppExit {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
-            .set(LogPlugin { custom_layer: file_log, ..default() })
+            .set(LogPlugin { custom_layer: desktop::file_log, ..default() })
             .set(WindowPlugin {
                 primary_window: Some(Window {
                     title: "Michael's Plus".into(),
                     name: Some("michaels-plus".into()),
                     resolution: WindowResolution::new(1280, 720),
                     present_mode: PresentMode::AutoVsync,
+                    // Como se dejó la última vez, sin verla antes en pequeño.
+                    mode: desktop::mode(storage::peek_settings(&storage::data_dir()).fullscreen),
                     ..default()
                 }),
                 ..default()
@@ -84,7 +80,7 @@ fn main() {
     );
     log_panics();
     build(&mut app, Some(storage::data_dir()));
-    app.run();
+    app.run()
 }
 
 /// Monta el juego sobre los plugins de Bevy. Sin carpeta de datos no guarda nada.
@@ -106,7 +102,7 @@ fn build(app: &mut App, data: Option<PathBuf>) {
             booth::BoothPlugin,
             ui::UiPlugin,
             motion::plugin,
-            (training::plugin, play::plugin),
+            (training::plugin, play::plugin, desktop::plugin),
             sports::plugin,
             island::plugin,
             podium::plugin,
@@ -114,8 +110,7 @@ fn build(app: &mut App, data: Option<PathBuf>) {
             sky::plugin,
             audio::plugin,
             music::MusicPlugin(data.and_then(|_| storage::beside())),
-        ))
-        .add_systems(Update, fullscreen);
+        ));
 }
 
 /// Sin consola, un fallo solo se puede diagnosticar si queda en el archivo.
@@ -125,13 +120,4 @@ fn log_panics() {
         error!("Error fatal: {info}");
         previous(info);
     }));
-}
-
-fn fullscreen(keys: Res<ButtonInput<KeyCode>>, mut window: Single<&mut Window>) {
-    if keys.just_pressed(KeyCode::F11) {
-        window.mode = match window.mode {
-            WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
-            _ => WindowMode::Windowed,
-        };
-    }
 }

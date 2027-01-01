@@ -183,6 +183,11 @@ fn save<T: Serialize>(path: &Path, value: &T) -> bool {
 /// Segundos entre un intento y otro de guardar lo pendiente.
 const RETRY: f32 = 5.0;
 
+/// Los ajustes guardados, sin tocar nada: hay que saber alguno antes de abrir la ventana.
+pub fn peek_settings(dir: &Path) -> Settings {
+    std::fs::read_to_string(dir.join("settings.json")).ok().and_then(|s| Settings::parse(s.trim_start_matches('\u{feff}')).ok()).unwrap_or_default()
+}
+
 /// Carga y guarda en la carpeta indicada; con `None` (pruebas) todo queda en memoria.
 pub struct StoragePlugin(pub Option<PathBuf>);
 

@@ -11,7 +11,7 @@ use crate::training::Drill;
 use crate::training::checkup::Checkup;
 use crate::ui::padtest::TRIES;
 use crate::ui::people::{TABS, record_pages, strongest};
-use crate::ui::{UiAction, UiPrefs, champion_open};
+use crate::ui::{UiAction, UiPrefs, champion_on, champion_open};
 
 /// Lo que hace falta para saber qué botones hay.
 pub struct Menu<'a> {
@@ -81,6 +81,10 @@ impl Menu<'_> {
         Button::new("qr", "Mostrar QR", UiAction::Open(Overlay::Qr)).style("azul")
     }
 
+    fn leave(&self) -> Button {
+        Button::new("leave", "Salir del juego", UiAction::Open(Overlay::Quit)).style("gris")
+    }
+
     pub fn view(&self) -> PhoneView {
         let (title, text, groups) = match self.overlay {
             Some(o) => self.overlay(o),
@@ -136,6 +140,7 @@ impl Menu<'_> {
                 "Puedes elegir una carpeta con tus canciones en el PC, ahora o más tarde.".into(),
                 vec![group("", vec![Button::new("folder", "Seleccionar carpeta…", UiAction::PickMusicFolder).style("grande"), close("Jugar sin música")])],
             ),
+            Overlay::Quit => ("¿Salir del juego?".into(), "Todo lo conseguido está guardado.".into(), vec![group("", vec![Button::new("resume", "Seguir jugando", UiAction::CloseOverlay).style("grande"), Button::new("exit", "Salir del juego", UiAction::Quit).style("gris")])]),
             Overlay::Soon => ("Próximamente".into(), "Aún estamos preparando la pista.".into(), vec![group("", vec![close("¡Vale!")])]),
         }
     }
@@ -150,7 +155,7 @@ impl Menu<'_> {
             Screen::Title => (
                 "¡Hola! Esto es Isla Brisa".into(),
                 "Llevas el mando de los menús.".into(),
-                vec![group("", vec![go(Screen::Room, "enter", "Empezar").style("grande"), Button::avatar("Mi avatar"), self.qr()])],
+                vec![group("", vec![go(Screen::Room, "enter", "Empezar").style("grande"), Button::avatar("Mi avatar"), self.qr(), self.leave()])],
             ),
             Screen::Room => (
                 "¿Quién juega hoy?".into(),
@@ -231,7 +236,8 @@ impl Menu<'_> {
                     groups.push(group(format!("Sensibilidad de {}: {} %", s.name, (v * 100.0).round()), b.into()));
                 }
                 groups.push(group("Calidad de la imagen", Choice::ALL.map(|q| Button::new(format!("quality:{q:?}"), q.label(), UiAction::SetQuality(q)).style("azul").on(self.settings.quality == q)).into()));
-                groups.push(group("", vec![go(Screen::Studio, "studio", "Estudio en la tele").style("morado"), back()]));
+                groups.push(group("Pantalla completa", [(true, "Sí"), (false, "No")].map(|(on, t)| Button::new(format!("full:{on}"), t, UiAction::SetFullscreen(on)).style("azul").on(self.settings.fullscreen == on)).into()));
+                groups.push(group("", vec![go(Screen::Studio, "studio", "Estudio en la tele").style("morado"), self.leave(), back()]));
                 ("Opciones".into(), "Si no nota tus golpes, sube la sensibilidad.".into(), groups)
             }
             Screen::PadTest => ("Prueba de mando".into(), "Mira la tele.".into(), vec![group("Qué gesto", tries(self.prefs))]),
@@ -282,11 +288,13 @@ impl Menu<'_> {
         if !spec.options.list.is_empty() {
             groups.push(group(spec.options.title, spec.options.list.iter().enumerate().map(|(k, t)| Button::new(format!("option:{k}"), *t, UiAction::SetOption(k)).style("azul").on(k == l.option)).collect()));
         }
-        if l.players > l.people(self.seats) {
-            let open = self.progress.is_some_and(|p| champion_open(l, self.seats, p));
-            let mut levels: Vec<_> = Difficulty::ALL.map(|d| Button::new(format!("level:{d:?}"), d.label(), UiAction::SetDifficulty(d)).style("azul").on(d == l.difficulty && !(open && self.prefs.champion))).into();
+        let open = self.progress.is_some_and(|p| champion_open(l, self.seats, p));
+        let cpu = l.players > l.people(self.seats);
+        if cpu || open {
+            let on = self.progress.is_some_and(|p| champion_on(l, self.seats, p, self.prefs));
+            let mut levels: Vec<_> = Difficulty::ALL.map(|d| Button::new(format!("level:{d:?}"), d.label(), UiAction::SetDifficulty(d)).style("azul").on(cpu && d == l.difficulty && !on).off(!cpu)).into();
             if open {
-                levels.push(Button::new("champion", l.sport.def().champion.name, UiAction::SetChampion(!self.prefs.champion)).style("oro").on(self.prefs.champion));
+                levels.push(Button::new("champion", l.sport.def().champion.name, UiAction::SetChampion(!on)).style("oro").on(on));
             }
             groups.push(group("Nivel de la CPU", levels));
         }
@@ -345,7 +353,7 @@ mod tests {
         assert!(!t.iter().any(|b| b.starts_with("players:")), "en dobles son siempre cuatro");
         assert_eq!(ids(Screen::Training, None, &l).len(), 17);
         has(&ids(Screen::Fitness, None, &l), &["checkup", "back"]);
-        has(&ids(Screen::Options, None, &l), &["music", "padtest", "sense:0:1", "sense:0:-1", "quality:Auto", "quality:High", "studio", "back"]);
+        has(&ids(Screen::Options, None, &l), &["music", "padtest", "sense:0:1", "sense:0:-1", "quality:Auto", "quality:High", "full:true", "leave", "studio", "back"]);
         has(&ids(Screen::Profile, None, &l), &["tab:0", "tab:2", "sport:golf", "back"]);
         has(&ids(Screen::Records, None, &l), &["page:prev", "page:next"]);
         has(&ids(Screen::PadTest, None, &l), &["try:0", "try:2", "back"]);
@@ -354,6 +362,7 @@ mod tests {
         }
         has(&ids(Screen::Match, Some(Overlay::Pause), &l), &["resume", "qr", "music", "lesson", "again", "volume", "quit"]);
         has(&ids(Screen::Options, Some(Overlay::Music), &l), &["folder", "rescan", "forget", "music:1", "music:-1", "sfx:1", "sfx:-1", "close"]);
+        has(&ids(Screen::Title, Some(Overlay::Quit), &l), &["resume", "exit"]);
         has(&ids(Screen::Title, Some(Overlay::MusicPrompt), &l), &["folder", "close"]);
         ids(Screen::Avatars, Some(Overlay::PickAvatar(0)), &l);
         has(&ids(Screen::Room, Some(Overlay::Qr), &l), &["secure:false", "secure:true", "close"]);

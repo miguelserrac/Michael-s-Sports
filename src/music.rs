@@ -54,11 +54,13 @@ pub struct Settings {
     pub quality: Choice,
     /// En «Automática», el escalón al que se llegó la última vez: a pantalla entera y dividida.
     pub rungs: Option<[u8; 2]>,
+    /// A pantalla completa.
+    pub fullscreen: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { music_folder: None, music_prompt_shown: false, music_volume: 0.65, sfx_volume: 0.85, sound: Volume::High, sensitivity: BTreeMap::new(), quality: default(), rungs: None }
+        Self { music_folder: None, music_prompt_shown: false, music_volume: 0.65, sfx_volume: 0.85, sound: Volume::High, sensitivity: BTreeMap::new(), quality: default(), rungs: None, fullscreen: false }
     }
 }
 

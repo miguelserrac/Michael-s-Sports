@@ -40,6 +40,13 @@ impl Sport {
     pub fn def(self) -> &'static SportDef {
         sports::ALL[self as usize]
     }
+
+    /// Dónde puede medirse con el campeón el jugador `who`, con `people` personas en la sala: en la
+    /// actividad `from` si queda sitio para él y, si no, en la primera del deporte que lo tenga.
+    pub fn arena(self, from: ActivityId, who: usize, people: usize) -> Option<ActivityId> {
+        let fits = |s: &Spec| s.ready && who < s.humans && s.champion_fits(people);
+        std::iter::once(from.spec()).chain(self.def().activities).find(|s| s.id.sport() == self && fits(s)).map(|s| s.id)
+    }
 }
 
 /// Las 24 actividades.
@@ -184,6 +191,11 @@ impl Spec {
         }
     }
 
+    /// ¿Queda un sitio para el campeón con esa gente? Donde solo juega uno no lo hay nunca.
+    pub fn champion_fits(&self, people: usize) -> bool {
+        people.min(self.humans) < self.players.1
+    }
+
     /// Opción que toca, aunque venga de otra actividad.
     pub fn option(&self, k: usize) -> usize {
         if k < self.options.list.len() { k } else { self.options.default }
@@ -248,6 +260,22 @@ impl Badge {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    /// Los quince campeones tienen dónde jugar, también los de arco y wakeboard, que no llevan insignia.
+    #[test]
+    fn every_champion_has_somewhere_to_play() {
+        for s in Sport::ALL {
+            assert!(s.arena(s.def().activities[0].id, 0, 1).is_some(), "{}", s.def().slug);
+        }
+        let arena = |from: ActivityId, who, people| from.sport().arena(from, who, people);
+        assert_eq!(arena(ActivityId::Archery, 0, 7), Some(ActivityId::Archery));
+        assert_eq!(arena(ActivityId::Archery, 0, 8), None, "con ocho personas no cabe");
+        assert_eq!(arena(ActivityId::Boxing, 0, 2), None);
+        // El asalto es para uno solo: se le reta en el duelo.
+        assert_eq!(arena(ActivityId::Onslaught, 0, 1), Some(ActivityId::Duel));
+        assert_eq!(arena(ActivityId::ThreePoint, 1, 8), Some(ActivityId::Streetball));
+        assert_eq!(arena(ActivityId::ThreePoint, 5, 8), None, "a ese no le tocaría jugar");
+    }
 
     #[test]
     fn the_catalog_is_whole() {

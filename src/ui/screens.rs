@@ -98,6 +98,11 @@ fn title(p: &mut Ui, d: &mut Data) {
     });
     let image = d.photos.icon(Icon::Phone);
     btn(phones_label(d), LAGOON, UiAction::Open(Overlay::Qr), at(480.0, 516.0, 320.0, 56.0)).size(24.0).round().icon(image).spawn(p);
+    btn("Salir", GREY, UiAction::Open(Overlay::Quit), at(816.0, 516.0, 124.0, 56.0)).size(24.0).round().spawn(p);
+    if let Some(log) = d.crashed.as_ref().map(|c| c.0.clone()) {
+        let (text, size) = fit(&format!("La última vez el juego no se cerró bien. El registro es {log}"), 1180.0, 20.0);
+        note(p, [30.0, 12.0, 1220.0, 36.0], &text, size);
+    }
     note(p, [370.0, 670.0, 540.0, 36.0], &format!("v{} · Software libre, licencia MIT", env!("CARGO_PKG_VERSION")), 20.0);
 }
 
@@ -223,13 +228,15 @@ fn setup(p: &mut Ui, d: &mut Data) {
     header(p, &mut d.photos, Icon::Sport(d.lobby.sport), spec.title, "Preparar la partida");
     let image = d.photos.activity(spec.id);
     let (medal, crown) = (d.photos.icon(Icon::Medal), d.photos.icon(Icon::Crown));
-    let open = d.champion_open();
+    let (open, champion) = (d.champion_open(), d.champion_on());
+    // Con la sala llena, o donde solo juega uno, no hay reto que anunciar.
+    let fits = spec.champion_fits(d.lobby.people(&d.seats));
     window(p, 52.0, 114.0, 370.0, 498.0, |p| {
         p.spawn((Node { border_radius: BorderRadius::all(px(16.0)), ..at(12.0, 12.0, 340.0, 212.0) }, cover(image, 340.0, 212.0)));
         p.spawn(at(18.0, 234.0, 330.0, 130.0)).with_children(|p| paragraph(p, spec.text, 20.0, INK, 328.0));
         let best = d.records.best(spec.id).map_or("Récord: ¡estrénalo!".into(), |b| format!("{} {}, {}", decimal(b.value, spec.mark.digits), spec.mark.unit, b.name));
         let rival = if open { format!("{} te reta", def.champion.name) } else { format!("{}, desde {}", def.champion.name, skill::RIVAL) };
-        for (k, (icon, c, text)) in [(medal, AMBER, best), (crown, if open { CORAL } else { GREY }, rival)].into_iter().enumerate() {
+        for (k, (icon, c, text)) in [Some((medal, AMBER, best)), fits.then_some((crown, if open { CORAL } else { GREY }, rival))].into_iter().flatten().enumerate() {
             let y = 384.0 + 52.0 * k as f32;
             p.spawn((Node { border: UiRect::all(px(1.5)), border_radius: BorderRadius::all(px(14.0)), ..at(12.0, y, 340.0, 46.0) }, well(hex(0xeaf4f6)))).with_children(|p| {
                 p.spawn(at(8.0, 6.0, 32.0, 32.0)).with_children(|p| glyph(p, 32.0, icon, c));
@@ -264,9 +271,9 @@ fn setup(p: &mut Ui, d: &mut Data) {
         if !spec.options.list.is_empty() {
             row(p, spec.options.title, spec.options.list.iter().enumerate().map(|(k, t)| (t.to_string(), k == d.lobby.option, true, UiAction::SetOption(k), None)).collect());
         }
-        let mut levels: Vec<Choice> = Difficulty::ALL.map(|x| (x.label().to_string(), d.lobby.difficulty == x && !(open && d.prefs.champion), cpu, UiAction::SetDifficulty(x), None)).into();
+        let mut levels: Vec<Choice> = Difficulty::ALL.map(|x| (x.label().to_string(), d.lobby.difficulty == x && !champion, cpu, UiAction::SetDifficulty(x), None)).into();
         if open {
-            levels.push((def.champion.name.into(), d.prefs.champion, true, UiAction::SetChampion(!d.prefs.champion), None));
+            levels.push((def.champion.name.into(), champion, true, UiAction::SetChampion(!champion), None));
         }
         row(p, if cpu { "Nivel de la CPU" } else { "Nivel de la CPU (no juega ninguna)" }, levels);
         row(p, "Momento del día", Daytime::ALL.into_iter().zip(skies).map(|(t, i)| (t.label().into(), d.lobby.daytime == t, true, UiAction::SetDaytime(t), Some(i))).collect());
@@ -310,14 +317,19 @@ fn options(p: &mut Ui, d: &mut Data) {
     window(p, 52.0, 114.0, 520.0, 498.0, |p| {
         line(p, [0.0, 12.0, 514.0, 38.0], "El juego", 28.0, darken(LAGOON, 0.35), JustifyContent::Center);
         for (k, (text, icon, c, a)) in list.into_iter().enumerate() {
-            btn(text, c, a, at(32.0, 60.0 + 80.0 * k as f32, 450.0, 70.0)).size(27.0).round().icon(icon).spawn(p);
+            btn(text, c, a, at(32.0, 56.0 + 68.0 * k as f32, 450.0, 60.0)).size(26.0).round().icon(icon).spawn(p);
         }
-        line(p, [32.0, 384.0, 450.0, 32.0], "Calidad de la imagen", 24.0, INK, JustifyContent::Start);
+        line(p, [32.0, 330.0, 450.0, 32.0], "Calidad de la imagen", 24.0, INK, JustifyContent::Start);
         let mut x = 32.0;
         for q in Choice::ALL {
             let (on, w) = (d.settings.quality == q, if q == Choice::Auto { 156.0 } else { 91.0 });
-            btn(q.label(), if on { CORAL } else { TEAL }, UiAction::SetQuality(q), at(x, 420.0, w, 56.0)).size(22.0).round().selected(on).spawn(p);
+            btn(q.label(), if on { CORAL } else { TEAL }, UiAction::SetQuality(q), at(x, 364.0, w, 52.0)).size(22.0).round().selected(on).spawn(p);
             x += w + 7.0;
+        }
+        line(p, [32.0, 430.0, 250.0, 52.0], "Pantalla completa", 24.0, INK, JustifyContent::Start);
+        for (k, (on, text)) in [(true, "Sí"), (false, "No")].into_iter().enumerate() {
+            let chosen = d.settings.fullscreen == on;
+            btn(text, if chosen { CORAL } else { TEAL }, UiAction::SetFullscreen(on), at(286.0 + 101.0 * k as f32, 430.0, 94.0, 52.0)).size(22.0).round().selected(chosen).spawn(p);
         }
     });
     window(p, 588.0, 114.0, 640.0, 498.0, |p| {
@@ -354,7 +366,8 @@ fn options(p: &mut Ui, d: &mut Data) {
         }
     });
     back(p);
-    note(p, [230.0, 636.0, 998.0, 66.0], "¿No nota tus golpes? Sube la sensibilidad. ¿Salta con cualquier gesto? Bájala.", 22.0);
+    btn("Salir del juego", GREY, UiAction::Open(Overlay::Quit), at(974.0, 636.0, 254.0, 66.0)).size(25.0).round().spawn(p);
+    note(p, [230.0, 636.0, 728.0, 66.0], "¿No nota tus golpes? Sube la sensibilidad. ¿Salta con cualquier gesto? Bájala.", 22.0);
 }
 
 pub(super) fn arrow_button(p: &mut Ui, x: f32, y: f32, left: bool, action: UiAction) {

@@ -96,6 +96,9 @@ pub enum UiAction {
     Lesson,
     /// Dejar la partida y volver a elegir.
     ExitToMenu,
+    SetFullscreen(bool),
+    /// Cerrar el juego, ya preguntado.
+    Quit,
     /// Volumen de todo: alto, medio o silencio.
     CycleVolume,
     /// Elegir la carpeta de música con el selector de Windows.
@@ -200,12 +203,18 @@ pub struct Data<'w> {
     pub bench: Res<'w, padtest::Bench>,
     pub checkup: Res<'w, Checkup>,
     pub photos: Photos<'w>,
+    /// La última vez el juego se cayó.
+    pub crashed: Option<Res<'w, crate::desktop::Crashed>>,
 }
 
 impl Data<'_> {
     /// ¿Puede alguien de la sala retar al campeón del deporte elegido?
     pub fn champion_open(&self) -> bool {
         champion_open(&self.lobby, &self.seats, &self.progress)
+    }
+
+    pub fn champion_on(&self) -> bool {
+        champion_on(&self.lobby, &self.seats, &self.progress, &self.prefs)
     }
 
     /// El código QR de ahora. Solo se vuelve a dibujar si cambia la dirección.
@@ -358,6 +367,7 @@ struct Flow<'w> {
     settings: ResMut<'w, Settings>,
     progress: Res<'w, Progress>,
     checkup: ResMut<'w, Checkup>,
+    exit: MessageWriter<'w, AppExit>,
 }
 
 impl Flow<'_> {
@@ -385,6 +395,17 @@ impl Flow<'_> {
         Lobby::fit(&mut self.lobby.reborrow(), &mut self.seats.reborrow());
     }
 
+    /// Un sitio para el campeón, si se le ha elegido y no lo hay.
+    fn seat_champion(&mut self) {
+        if self.prefs.champion && champion_open(&self.lobby, &self.seats, &self.progress) {
+            let (_, most) = self.lobby.range(&self.seats);
+            let n = self.lobby.players.max(self.lobby.people(&self.seats) + 1).min(most);
+            if n != self.lobby.players {
+                self.lobby.players = n;
+            }
+        }
+    }
+
     /// De dónde se viene al preparar una partida.
     fn origin(&self) -> Screen {
         match self.lobby.drill {
@@ -401,7 +422,7 @@ impl Flow<'_> {
             return;
         }
         match s {
-            Screen::Title => {}
+            Screen::Title => self.modal.0 = Some(Overlay::Quit),
             Screen::Room => self.go(Screen::Title),
             Screen::Avatars => self.go(Screen::Room),
             Screen::Sports => self.go(Screen::Avatars),
@@ -420,11 +441,15 @@ impl Flow<'_> {
     }
 }
 
-/// ¿Hay alguien con nivel para retar al campeón del deporte elegido?
+/// ¿Hay alguien con nivel para retar al campeón del deporte elegido, y sitio para él en la actividad?
 pub fn champion_open(lobby: &Lobby, seats: &Seats, progress: &Progress) -> bool {
-    let spec = lobby.activity.spec();
-    let duel = lobby.drill.is_none() && lobby.players > lobby.people(seats);
-    duel && spec.badges.iter().any(|b| matches!(b.test, crate::catalog::Test::Champion)) && (0..MAX_PLAYERS).any(|i| seats.human(i) && progress.skill(&seats.0[i].spec.id, lobby.sport) >= skill::RIVAL)
+    let fits = lobby.drill.is_none() && lobby.activity.spec().champion_fits(lobby.people(seats));
+    fits && (0..MAX_PLAYERS).any(|i| seats.human(i) && progress.skill(&seats.0[i].spec.id, lobby.sport) >= skill::RIVAL)
+}
+
+/// Se va a jugar contra el campeón: se ha elegido, se puede y tiene un asiento de CPU.
+pub fn champion_on(lobby: &Lobby, seats: &Seats, progress: &Progress, prefs: &UiPrefs) -> bool {
+    prefs.champion && lobby.players > lobby.people(seats) && champion_open(lobby, seats, progress)
 }
 
 fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
@@ -523,7 +548,10 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
                 f.prefs.champion = false;
             }
             UiAction::SetDaytime(d) => f.lobby.daytime = d,
-            UiAction::SetChampion(on) => f.prefs.champion = on,
+            UiAction::SetChampion(on) => {
+                f.prefs.champion = on;
+                f.seat_champion();
+            }
             UiAction::Start => start(&mut f),
             UiAction::NextNetwork => {
                 f.net.selected = (f.net.selected + 1) % f.net.ips.len().max(1);
@@ -537,10 +565,10 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
             UiAction::ShowSport(s) => (f.prefs.sport, f.prefs.activity) = (Some(s), 0),
             UiAction::ShowActivity(k) => f.prefs.activity = k,
             UiAction::Challenge if screen.in_game() => {
+                let Some(arena) = f.game.gains.iter().find_map(|g| g.dare) else { continue };
+                f.lobby.choose(arena);
                 f.prefs.champion = true;
-                // Hace falta un sitio para el campeón.
-                let (_, most) = f.lobby.range(&f.seats);
-                f.lobby.players = f.lobby.players.max(f.lobby.people(&f.seats) + 1).min(most);
+                f.seat_champion();
                 start(&mut f);
             }
             UiAction::Challenge => {}
@@ -590,6 +618,11 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
                     f.studio.draft = f.library.avatars[0].clone();
                     f.studio.message = "Avatar borrado";
                 }
+            }
+            UiAction::SetFullscreen(on) => f.settings.fullscreen = on,
+            UiAction::Quit => {
+                info!("Se cierra el juego desde su botón");
+                f.exit.write(AppExit::Success);
             }
             UiAction::CycleVolume => f.settings.sound = f.settings.sound.next(),
             UiAction::ExitToMenu => {
@@ -651,7 +684,7 @@ fn start(f: &mut Flow) {
     *f.session = Session::start(&f.lobby, &f.seats);
     let mut game = Match::new(f.lobby.activity, f.lobby.option);
     game.drill = f.lobby.drill;
-    if f.prefs.champion && champion_open(&f.lobby, &f.seats, &f.progress) {
+    if champion_on(&f.lobby, &f.seats, &f.progress, &f.prefs) {
         game.champion = f.session.crown(f.lobby.sport);
     }
     *f.game = game;
@@ -744,5 +777,42 @@ mod tests {
         go(&mut app, UiAction::Start, Screen::Match);
         assert_eq!(app.world().resource::<Match>().champion, Some(1));
         assert_eq!(app.world().resource::<Session>().name(1), Sport::Bowling.def().champion.name);
+    }
+
+    /// Todo reto que se anuncia al acabar se puede aceptar, con una persona y con la sala llena.
+    #[test]
+    fn every_dare_that_is_announced_can_be_taken() {
+        for from in ActivityId::ALL {
+            for people in 1..=MAX_PLAYERS {
+                let mut app = app();
+                let w = app.world_mut();
+                (1..people).for_each(|i| w.resource_mut::<Seats>().0[i].keyboard = true);
+                let id = w.resource::<Seats>().0[0].spec.id.clone();
+                w.resource_mut::<Lobby>().choose(from);
+                go(&mut app, UiAction::Start, Screen::Match);
+                // Gana a todos con 1499 puntos: cruza el listón.
+                let w = app.world_mut();
+                let mut profile = crate::progress::Profile::default();
+                profile.skill.insert(from.sport().def().slug.into(), vec![1499.0]);
+                w.resource_mut::<Progress>().profiles.insert(id, profile);
+                let (session, mut lobby) = (w.resource::<Session>().clone(), w.resource::<Lobby>().clone());
+                lobby.difficulty = Difficulty::Hard;
+                let mark = if from.spec().mark.lower { 1.0 } else { 9999.0 };
+                let reports = (0..session.len()).map(|i| crate::play::Report { place: if i == 0 { 1 } else { 2 }, mark: Some(mark), ..default() }).collect();
+                w.resource_mut::<Match>().finish(reports);
+                let gains = w.resource_scope(|w, mut p: Mut<Progress>| crate::progress::settle(w.resource::<Match>(), &session, &lobby, &mut p, &mut Records::default()));
+                assert!(gains[0].after >= skill::RIVAL, "{from:?}");
+                let dare = gains[0].dare;
+                assert_eq!(dare.is_some(), from.sport().arena(from, 0, session.players.iter().filter(|p| !p.cpu).count()).is_some());
+                w.resource_mut::<Match>().gains = gains;
+                go(&mut app, UiAction::Challenge, Screen::Match);
+                let game = app.world().resource::<Match>();
+                assert_eq!(game.champion.is_some(), dare.is_some(), "{from:?} con {people}");
+                if let (Some(c), Some(id)) = (game.champion, dare) {
+                    let s = app.world().resource::<Session>();
+                    assert!(game.id == id && s.players[c].cpu && !s.players[0].cpu && s.name(c) == id.sport().def().champion.name, "{from:?} con {people}");
+                }
+            }
+        }
     }
 }
