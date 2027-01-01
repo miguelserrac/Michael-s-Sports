@@ -1,10 +1,9 @@
 // Lo que les pasa a los móviles de una casa: ocho a la vez y un noveno, uno que se bloquea, uno que
 // se va y vuelve, el WebSocket que deja de ir a media partida y el juego que se cierra y se abre.
 // Uso: node tests/mando/caminos.js [ocho] [vaiven] [reinicio]
-const { juego, navegador, exige, TELEFONO } = require("./comun");
+const { juego, navegador, espera, exige, TELEFONO } = require("./comun");
 
-const espera = async (p, f, que, arg, timeout = 20000) => { await p.waitForFunction(f, arg, { timeout, polling: 50 }).catch(async () => { throw new Error(`No llega: ${que}. En pantalla: ${(await p.evaluate(() => document.body.innerText)).slice(0, 300)}`) }); if (que) console.log("  ✓ " + que) };
-const conectado = (p, que, timeout) => espera(p, () => document.querySelector("#pildora").textContent.includes("Conectado"), que, null, timeout);
+const conectado = (p, que, timeout) => espera(p, () => document.querySelector("#pildora")?.textContent.includes("Conectado"), que, null, timeout);
 const sitio = p => p.evaluate(() => seat);
 /// Cambia lo que cree la página de si se la ve: es lo que pasa al bloquear el móvil.
 const vista = (p, si) => p.evaluate(si => { Object.defineProperty(document, "hidden", { configurable: true, value: !si }); document.dispatchEvent(new Event("visibilitychange")) }, si);
@@ -26,7 +25,7 @@ async function ocho(n) {
   for (let i = 0; i < 8; i++) { l.push(await movil(n, `${j.https}/?via=${i % 2 ? "sse" : "ws"}`, malos)); await conectado(l[i]) }
   exige((await Promise.all(l.map(sitio))).join() === "0,1,2,3,4,5,6,7", "cada uno, en su sitio");
   const extra = await movil(n, `${j.https}/`, malos);
-  await espera(extra, () => document.querySelector("#red.ver #redt").textContent.includes("llena"), "al noveno se le dice que no cabe");
+  await espera(extra, () => document.querySelector("#red.ver #redt")?.textContent.includes("llena"), "al noveno se le dice que no cabe");
   j.orden("bolos-10");
   await Promise.all(l.map(p => espera(p, () => document.querySelector("#vista.lesson"), "", null, 30000)));
   await empieza(l[0]);

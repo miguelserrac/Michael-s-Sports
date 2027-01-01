@@ -32,6 +32,16 @@ function exige(vale, que) {
   console.log("  ✓ " + que);
 }
 
+/// Espera a que algo se cumpla en la página. Si no llega, cuenta qué se esperaba, qué se ve y el error
+/// de verdad: un fallo de la propia condición no puede hacerse pasar por una espera agotada.
+async function espera(p, f, que, arg, timeout = 20000) {
+  try { await p.waitForFunction(f, arg, { timeout, polling: 50 }) } catch (e) {
+    const ve = await p.evaluate(() => document.body.innerText).catch(x => `(no se puede leer: ${x.message})`);
+    throw new Error(`No llega: ${que || f}. En pantalla: ${ve.slice(0, 300)}\n  ${e.name}: ${e.message}`, { cause: e });
+  }
+  if (que) console.log("  ✓ " + que);
+}
+
 /// Lo que está mal en la pantalla de ahora mismo.
 function defectos() {
   const mal = [], W = innerWidth, H = innerHeight, d = document.documentElement;
@@ -63,4 +73,4 @@ function defectos() {
   return mal;
 }
 
-module.exports = { juego, navegador, exige, defectos, TELEFONO, RAIZ };
+module.exports = { juego, navegador, espera, exige, defectos, TELEFONO, RAIZ };

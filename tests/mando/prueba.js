@@ -3,11 +3,10 @@
 // quedarse sin red. Uso: node tests/mando/prueba.js [ws] [sse] [rescate]
 const fs = require("fs");
 const path = require("path");
-const { juego, navegador, exige, TELEFONO, RAIZ } = require("./comun");
+const { juego, navegador, espera, exige, TELEFONO, RAIZ } = require("./comun");
 
 const texto = (p, s) => p.evaluate(s => (document.querySelector(s) || {}).textContent || "", s);
-const espera = async (p, f, que, arg, timeout = 20000) => { await p.waitForFunction(f, arg, { timeout, polling: 50 }).catch(async () => { throw new Error(`No llega: ${que}. En pantalla: ${(await p.evaluate(() => document.body.innerText)).slice(0, 300)}`) }); console.log("  ✓ " + que) };
-const conectado = (p, que = "conectado") => espera(p, () => document.querySelector("#pildora").textContent.includes("Conectado"), que);
+const conectado = (p, que = "conectado") => espera(p, () => document.querySelector("#pildora")?.textContent.includes("Conectado"), que);
 
 /// Lo que daría el navegador de un móvil que hiciera el movimiento de una traza. `iphone`: con
 /// la aceleración al revés, como Safari.
@@ -71,11 +70,11 @@ async function transporte(n, via) {
   const bola = sucesos("sintetica-bowl.json", iphone);
   await p.evaluate(l => window.quieto(l), bola.samples);
   if (iphone) {
-    exige(await p.evaluate(() => !document.querySelector("#sens").hidden), "ofrece activar los sensores");
+    exige(await p.evaluate(() => document.querySelector("#sens")?.hidden === false), "ofrece activar los sensores");
     await p.click("#sens");
     exige(await p.evaluate(() => pedidos.length === 2 && pedidos.every(x => x)), "pide movimiento y orientación en el mismo toque");
   }
-  await espera(p, () => document.querySelector("#sens").hidden, "la web nota los sensores");
+  await espera(p, () => document.querySelector("#sens")?.hidden, "la web nota los sensores");
   await p.waitForTimeout(600);
   await p.click("[data-do=begin]");
   await espera(p, () => document.querySelector("#vista.center"), "pide centrar el mando", null, 30000);
@@ -111,14 +110,14 @@ async function transporte(n, via) {
   const q = await c.newPage();
   await q.goto(`${j.https}/?via=${via}`); await conectado(q, "otra pestaña coge el mando");
   exige(await texto(q, "#hjug") === sitio, "y el sitio");
-  await espera(p, () => document.querySelector("#red.ver #redt").textContent.includes("otra pestaña"), "la primera sabe por qué se ha quedado sin él");
+  await espera(p, () => document.querySelector("#red.ver #redt")?.textContent.includes("otra pestaña"), "la primera sabe por qué se ha quedado sin él");
   await p.bringToFront(); await p.click("#redb"); await conectado(p, "y lo recupera al pedirlo");
   await espera(q, () => document.querySelector("#red.ver"), "la segunda lo suelta");
   await q.close();
   // Sin red: lo dice y vuelve solo.
   await c.setOffline(true);
   await p.evaluate(() => renueva());
-  await espera(p, () => !document.querySelector("#pildora").textContent.includes("Conectado"), "nota que no hay red");
+  await espera(p, () => document.querySelector("#pildora")?.textContent.includes("Conectado") === false, "nota que no hay red");
   await c.setOffline(false);
   await conectado(p, "vuelve solo al volver la red");
   exige(await texto(p, "#hjug") === sitio, "con el mismo sitio");

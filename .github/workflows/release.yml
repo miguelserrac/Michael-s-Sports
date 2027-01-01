@@ -30,7 +30,11 @@ jobs:
       - name: Dependencias del sistema
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Pruebas
         run: cargo test --locked
 
@@ -114,7 +118,9 @@ jobs:
           pattern: capturas-parte-*
           delete-merged: true
 
+  # El `.exe` solo se adjunta a una Release si todo lo demás está en verde.
   windows:
+    needs: [pruebas, mando]
     runs-on: windows-latest
     defaults:
       run:
