@@ -451,7 +451,8 @@ fn board(court: &mut Court, st: &Stage, people: &[usize]) {
     for i in 0..court.n() {
         court.hud.scores[i] = if run.ended(i) { clock(run.race.time(i)) } else { format!("{}.º", run.race.place(i)) };
         court.hud.notes[i] = if run.riders[i].legs.blown {
-            "Sin fuerzas".into()
+            // Más largo no cabe al lado del puesto.
+            if people.len() > 4 { "Sin aire" } else { "Sin fuerzas" }.into()
         } else if run.riders[i].draft > 0.5 && !run.ended(i) {
             "A rueda".into()
         } else if people.len() > 2 && people.contains(&i) && !run.ended(i) {
