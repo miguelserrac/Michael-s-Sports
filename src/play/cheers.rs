@@ -33,6 +33,7 @@ const ROOM: (f32, f32) = (84.0, 618.0);
 #[derive(Component)]
 pub struct Balloon {
     pub seat: usize,
+    #[cfg(test)]
     pub kind: usize,
     at: Rect,
     left: f32,
@@ -98,7 +99,7 @@ fn show(
         let face = photos.portrait(spec);
         let icon = photos.icon(drawing(kind).0);
         let e = canvas(&mut commands, 19, |p| draw(p, at, seat, kind, &spec.name, face, icon));
-        commands.entity(e).insert((Balloon { seat, kind, at, left: STAY }, SceneRoot, DespawnOnExit(Screen::Match)));
+        commands.entity(e).insert((Balloon { seat, #[cfg(test)] kind, at, left: STAY }, SceneRoot, DespawnOnExit(Screen::Match)));
     }
 }
 

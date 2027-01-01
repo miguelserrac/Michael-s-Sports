@@ -26,6 +26,7 @@ use super::views::{Views, panes};
 use super::{Match, Phase, decimal};
 use crate::booth::Photos;
 use crate::geo::*;
+use crate::network::ByTouch;
 use crate::state::*;
 use crate::ui::icons::Icon;
 use crate::ui::nav::{Beat, Spring};
@@ -449,14 +450,14 @@ fn draw(
     seats: Res<Seats>,
     views: Res<Views>,
     replay: Res<Replay>,
-    mut photos: Photos,
+    (mut photos, touch): (Photos, Res<ByTouch>),
     alive: Query<(), With<HudPiece>>,
     mut shown: Local<Shown>,
     mut taken: ResMut<Taken>,
     mut was: Local<bool>,
 ) {
     let on = matches!(game.phase, Phase::Play | Phase::Countdown) && !replay.active();
-    if on && *was && !(hud.is_changed() || views.is_changed() || seats.is_changed()) {
+    if on && *was && !(hud.is_changed() || views.is_changed() || seats.is_changed() || touch.is_changed()) {
         return;
     }
     *was = on;
@@ -476,10 +477,10 @@ fn draw(
         }
         keep
     });
-    let mut cast = Cast { session: &session, photos: &mut photos };
+    let mut cast = Cast { session: &session, photos: &mut photos, touch: &touch };
     for (key, r, piece) in want {
         let old = shown.get(&key);
-        if old.is_some_and(|o| o.1 == r && o.2 == piece) {
+        if old.is_some_and(|o| o.1 == r && o.2 == piece) && !touch.is_changed() {
             continue;
         }
         let new = canvas(&mut commands, 8, |p| piece.draw(p, r, &mut cast));
@@ -495,6 +496,7 @@ fn draw(
 pub struct Cast<'a, 'w> {
     pub session: &'a Session,
     pub photos: &'a mut Photos<'w>,
+    pub touch: &'a ByTouch,
 }
 
 impl Cast<'_, '_> {
@@ -505,7 +507,15 @@ impl Cast<'_, '_> {
     fn face(&mut self, p: &mut Ui, i: usize, s: f32) {
         if let Some(q) = self.session.players.get(i) {
             let face = self.photos.portrait(&q.spec);
-            portrait(p, s, PLAYER_COLORS[i], face);
+            if q.cpu || !self.touch.0[i] {
+                return portrait(p, s, PLAYER_COLORS[i], face);
+            }
+            // Una mano en la esquina de la cara: juega sin sensores.
+            let (hand, b) = (self.photos.icon(Icon::Hand), (s * 0.44).max(18.0));
+            p.spawn(Node { width: px(s), height: px(s), flex_shrink: 0.0, ..default() }).with_children(|p| {
+                portrait(p, s, PLAYER_COLORS[i], face);
+                touch_badge(p, s - b * 0.8, s - b * 0.8, b, hand);
+            });
         }
     }
 }

@@ -28,6 +28,7 @@ async function ocho(n) {
   await espera(extra, () => document.querySelector("#red.ver #redt")?.textContent.includes("llena"), "al noveno se le dice que no cabe");
   j.orden("bolos-10");
   await Promise.all(l.map(p => espera(p, () => document.querySelector("#vista.lesson"), "", null, 30000)));
+  exige(!(await Promise.all(l.map(p => p.evaluate(() => !!document.querySelector("#entrada.ver"))))).some(x => x), "nadie ha elegido cómo jugar, y la pregunta no tapa la partida");
   // Cada uno dice que está listo; con el último empieza, sin que nadie más toque nada.
   await l[0].evaluate(() => new Promise(f => setTimeout(f, 400)));
   for (const p of l.slice(1)) await p.click("[data-act=listo]");

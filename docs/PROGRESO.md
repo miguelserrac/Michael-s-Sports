@@ -1,8 +1,18 @@
-# Progreso de la v0.1.0
+# Progreso
 
 Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas y la arquitectura, en `../CLAUDE.md`.
 
-## Plan
+## v0.2.0, por fases
+
+| Fase | Qué | Estado |
+| --- | --- | --- |
+| 0. Verde | Esperas del mando con su error de verdad (20 de 20 en `caminos.js ocho` y en `prueba.js ws`); el `.exe` solo sale si pasan clippy, las pruebas y el mando | Hecha |
+| 1. Salón | Retos de campeones que siempre se pueden jugar; reacciones en la tele; una sola copia; pantalla completa recordada, salir, pantalla encendida y registro anterior; entrada con sensores o tocando; límites en la red de casa | En marcha |
+| 2. Jugar mejor | Pelota visible, «¡Te toca!», ganador y desempates, tutorial que no se repite, bolos según la gente, ayuda por persona, pistas legibles y más repeticiones | Pendiente |
+| 3. Gestos | Trazas con fuerza, dirección y momento; golf y bolos que no se tragan un gesto; deriva; disco con dos dedos | Pendiente |
+| 4. Novedades | «Tarde en la isla», carreras con todos a la vista, icono y versión del `.exe`, Actions más corto y tamaño del `.exe` | Pendiente |
+
+## Plan de la v0.1.0
 
 | Ola | Qué | Estado |
 | --- | --- | --- |

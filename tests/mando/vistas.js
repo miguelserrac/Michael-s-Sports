@@ -2,7 +2,7 @@
 // Uso: node tests/mando/vistas.js [carpeta de capturas]. Las vistas se inyectan en la conexión.
 const fs = require("fs");
 const path = require("path");
-const { juego, navegador, exige, defectos, TELEFONO } = require("./comun");
+const { juego, navegador, exige, elige, defectos, TELEFONO } = require("./comun");
 
 const CAPTURAS = process.argv[2], SOLO = process.env.SOLO;
 // Alto, bajo, apaisado; el iPhone con sus barras puestas y con la muesca a los lados; y una letra
@@ -56,6 +56,19 @@ for (const [gesture, p] of Object.entries(MANDOS)) VISTAS["mando-" + gesture] = 
       mal.forEach(m => console.log(`  ✗ ${nombre} a ${width}×${height}: ${m}`));
       if (CAPTURAS) await p.screenshot({ path: path.join(CAPTURAS, `${nombre}-${width}x${height}.png`) });
     };
+    // Por HTTP, la pregunta de entrada sale sin esperar; después ya no estorba a las demás.
+    await p.evaluate(() => Object.defineProperty(window, "isSecureContext", { value: false }));
+    movil.send(JSON.stringify({ t: "view", view: VISTAS.sala, tools: [] }));
+    await p.waitForFunction(() => document.querySelector("#entrada.ver"));
+    if (!SOLO || SOLO === "sensores") await mira("entrada-sensores");
+    // Si empieza la partida sin haber contestado, se aparta; ni en la pausa vuelve, solo en los menús.
+    const pausa = { screen: "menu", title: "Pausa", text: "", nav: false, groups: [{ title: "", buttons: [b("resume", "Seguir jugando", "grande")] }] };
+    for (const [view, sale] of [[VISTAS["mando-golf"], false], [pausa, false], [VISTAS.menu, true], [VISTAS.mirar, false], [VISTAS.sala, true]]) {
+      movil.send(JSON.stringify({ t: "view", view, tools: [] }));
+      await p.waitForFunction(t => view.title === t, view.title);
+      if (await p.evaluate(() => !!document.querySelector("#entrada.ver")) !== sale) { malas++; console.log(`  ✗ la pregunta de entrada ${sale ? "no sale" : "tapa"} en «${view.title}»`) }
+    }
+    await elige(p, "dedo");
     for (const [nombre, view] of Object.entries(VISTAS)) {
       if (SOLO && !nombre.includes(SOLO)) continue;
       movil.send(JSON.stringify({ t: "view", view, tools: ["menu", "estudio", "resultado", "tutorial", "prueba"].includes(nombre) ? [] : ANFITRION }));
@@ -67,8 +80,7 @@ for (const [gesture, p] of Object.entries(MANDOS)) VISTAS["mando-" + gesture] = 
       await p.click("#editor [data-act=cierra]");
     }
     if (!SOLO || SOLO === "sensores") {
-      // Por HTTP, la explicación para pasar a la página segura.
-      await p.evaluate(() => Object.defineProperty(window, "isSecureContext", { value: false }));
+      // La explicación para pasar a la página segura.
       await p.click("#sens"); await mira("aviso-sensores");
     }
     await c.close();
