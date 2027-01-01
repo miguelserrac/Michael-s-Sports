@@ -290,8 +290,9 @@ function reflejo(){
 }
 function empieza(e){
   const z=e.target.closest("[data-zona]");if(!z||!view||e.button>0)return;
-  e.preventDefault();const tipo=z.dataset.zona,uno=tipo!=="golpe"&&[...dedos.values()].some(d=>d.z===z);
-  if(uno||dedos.has(e.pointerId))return;
+  e.preventDefault();const tipo=z.dataset.zona,ya=[...dedos.values()].filter(d=>d.z===z).length;
+  // Solo los golpes y el disco usan más de un dedo.
+  if((tipo!=="golpe"&&ya>=(mandoDe==="disc"?2:1))||dedos.has(e.pointerId))return;
   // Con la captura, el dedo es suyo aunque se salga del dibujo o de la pantalla.
   try{z.setPointerCapture(e.pointerId)}catch{}
   const d={z,tipo,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),t:performance.now(),p:[{x:e.clientX,y:e.clientY,t:performance.now()}]};
