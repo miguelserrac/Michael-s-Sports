@@ -278,7 +278,7 @@ impl Arm {
 
     fn then(&mut self, keys: &[(f64, Vec3)]) {
         let now = self.turn(self.clock).to_scaled_axis();
-        self.keys.truncate(0);
+        self.keys.clear();
         self.keys.push((self.clock, now));
         self.keys.extend(keys.iter().map(|k| (self.clock + k.0, k.1)));
     }
