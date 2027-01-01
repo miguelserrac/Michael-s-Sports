@@ -802,10 +802,10 @@ mod tests {
                 let mark = if from.spec().mark.lower { 1.0 } else { 9999.0 };
                 let reports = (0..session.len()).map(|i| crate::play::Report { place: if i == 0 { 1 } else { 2 }, mark: Some(mark), ..default() }).collect();
                 w.resource_mut::<Match>().finish(reports);
-                let gains = w.resource_scope(|w, mut p: Mut<Progress>| crate::progress::settle(w.resource::<Match>(), &session, &lobby, &mut p, &mut Records::default()));
+                let gains = w.resource_scope(|w, mut p: Mut<Progress>| crate::progress::settle(w.resource::<Match>(), &session, &lobby, people, &mut p, &mut Records::default()));
                 assert!(gains[0].after >= skill::RIVAL, "{from:?}");
                 let dare = gains[0].dare;
-                assert_eq!(dare.is_some(), from.sport().arena(from, 0, session.players.iter().filter(|p| !p.cpu).count()).is_some());
+                assert_eq!(dare.is_some(), from.sport().arena(from, 0, people).is_some());
                 w.resource_mut::<Match>().gains = gains;
                 go(&mut app, UiAction::Challenge, Screen::Match);
                 let game = app.world().resource::<Match>();
