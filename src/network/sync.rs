@@ -730,7 +730,7 @@ mod tests {
         enter(&mut app, Screen::Match, 2);
         for i in 0..2 {
             let buttons = if i == 0 { vec![Button::new("begin", "¡Comenzar!", UiAction::Begin).style("grande")] } else { vec![] };
-            app.world_mut().resource_mut::<PhoneViews>().0[i] = Some(PhoneView::Lesson { title: "Bolos".into(), steps: vec![], gesture: Gesture::Bowl, strap: true, buttons });
+            app.world_mut().resource_mut::<PhoneViews>().0[i] = Some(PhoneView::Lesson { title: "Bolos".into(), steps: vec![], gesture: Gesture::Bowl, strap: true, ready: Some(false), buttons });
         }
         app.update();
         let v = last_view(&drain(&mut b));
@@ -741,6 +741,13 @@ mod tests {
         app.update();
         let acts: Vec<_> = app.world_mut().resource_mut::<Messages<Activate>>().drain().map(|a| a.0).collect();
         assert_eq!(acts, [UiAction::Begin], "solo cuenta el del anfitrión");
+        // Pero cada uno dice cuándo está listo, y puede desdecirse.
+        assert_eq!(v["view"]["ready"].as_bool(), Some(false));
+        for ready in [true, false] {
+            msg(&tx, 2, ClientMsg::Ready { ready });
+            app.update();
+            assert_eq!([0, 1].map(|i| app.world().resource::<Seats>().0[i].ready), [false, ready]);
+        }
     }
 
     #[test]

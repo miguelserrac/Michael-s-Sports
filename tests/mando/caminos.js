@@ -29,7 +29,12 @@ async function ocho(n) {
   j.orden("bolos-10");
   await Promise.all(l.map(p => espera(p, () => document.querySelector("#vista.lesson"), "", null, 30000)));
   exige(!(await Promise.all(l.map(p => p.evaluate(() => !!document.querySelector("#entrada.ver"))))).some(x => x), "nadie ha elegido cómo jugar, y la pregunta no tapa la partida");
-  await empieza(l[0]);
+  // Cada uno dice que está listo; con el último empieza, sin que nadie más toque nada.
+  await l[0].evaluate(() => new Promise(f => setTimeout(f, 400)));
+  for (const p of l.slice(1)) await p.click("[data-act=listo]");
+  await espera(l[7], () => view.ready === true, "el botón se queda en «¡Listo!»");
+  exige(await l[0].evaluate(() => view.screen === "lesson"), "se espera al que falta");
+  await l[0].click("[data-act=listo]");
   await Promise.race(l.map(p => espera(p, () => document.querySelector("#vista.pad .mando:not(.espera)"), "", null, 60000)));
   await Promise.all(l.map(p => espera(p, () => ["pad", "watch"].includes(view.screen), "", null, 20000)));
   exige((await Promise.all(l.map(p => p.evaluate(() => view.screen)))).filter(v => v === "pad").length === 1, "los ocho en la partida: uno tira y siete miran");

@@ -26,6 +26,8 @@ pub struct Turns {
     touched: [bool; MAX_PLAYERS],
     /// El turno en marcha ya se ha contado con `lapse`.
     counted: bool,
+    /// A quién hay que decirle en grande que le toca (`call`).
+    pub call: Option<usize>,
     /// Segundos que queda en el mando el aviso de que un lanzamiento no ha salido.
     missed: [f32; MAX_PLAYERS],
     /// A quién se espera poco en este fotograma, porque se ha ido.
@@ -146,6 +148,10 @@ impl Court<'_, '_> {
         }
         self.turns.counted = false;
         self.turns.touched[i] = false;
+        // Jugando sin nadie más, o con otra bola del mismo turno, ya se sabe a quién le toca.
+        if self.game.turn != Some(i) {
+            self.turns.call = Some(i).filter(|i| self.n() > 1 && !self.bot(*i));
+        }
         self.game.turn = Some(i);
         self.game.centered[i] = false;
         self.game.waiting = 0.0;
@@ -241,6 +247,14 @@ impl Court<'_, '_> {
     pub fn best(&mut self, i: usize, name: &'static str, value: f32) {
         let v = self.game.stats[i].entry(name).or_insert(value);
         *v = v.max(value);
+    }
+
+    /// Anuncia ya quién gana, a lo grande. Solo hace falta si la actividad celebra el final antes de
+    /// `finish`; si no, sale solo.
+    pub fn hail(&mut self, winners: Vec<usize>) {
+        if self.n() > 1 && self.game.drill.is_none() {
+            self.game.hail.who = Some(winners);
+        }
     }
 
     pub fn finish(&mut self, reports: Vec<Report>) {

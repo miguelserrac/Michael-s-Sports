@@ -53,6 +53,28 @@ impl Card {
     }
 }
 
+/// Rondas de desempate como mucho: si ni así, comparten el puesto.
+pub const EXTRAS: usize = 3;
+/// En el desempate se tira un solo carro, el de enfrente del aro, contra un reloj corto.
+pub const EXTRA_CART: usize = 2;
+pub const EXTRA_SECONDS: f32 = 16.0;
+
+/// Las marcas de alguien: los puntos del minuto y los de cada desempate que ha jugado.
+pub type Marks = Vec<u32>;
+
+/// Quiénes siguen empatados en cabeza y tienen que tirar otra ronda. Vacío si ya hay ganador o se
+/// han jugado todas.
+pub fn playoff(marks: &[Marks]) -> Vec<usize> {
+    let Some(top) = marks.iter().max() else { return vec![] };
+    let tied: Vec<usize> = (0..marks.len()).filter(|i| marks[*i] == *top).collect();
+    if tied.len() < 2 || top.len() > EXTRAS { vec![] } else { tied }
+}
+
+/// Puestos: mandan los puntos del minuto y, entre iguales, cada desempate por orden.
+pub fn standings(marks: &[Marks]) -> Vec<usize> {
+    marks.iter().map(|m| 1 + marks.iter().filter(|o| *o > m).count()).collect()
+}
+
 /// Puntos que le faltan a `i` para ponerse solo en cabeza.
 pub fn needs(cards: &[Card], i: usize) -> Option<u32> {
     let best = cards.iter().enumerate().filter(|(k, c)| *k != i && !c.shots.is_empty()).map(|(_, c)| c.points()).max()?;
@@ -70,6 +92,21 @@ mod tests {
         assert_eq!((c.points(), c.made(), c.streak()), (30, 25, (0, 25)));
         assert_eq!((Card::default().points(), Card::default().most()), (0, 30));
         assert_eq!((0..BALLS).filter(|k| is_money(*k)).collect::<Vec<_>>(), [4, 9, 14, 19, 24]);
+    }
+
+    #[test]
+    fn a_tie_at_the_top_is_played_off_with_an_end() {
+        let mut m = vec![vec![14], vec![9], vec![14], vec![9]];
+        assert_eq!(playoff(&m), [0, 2], "solo quienes van en cabeza");
+        (m[0], m[2]) = (vec![14, 3], vec![14, 3]);
+        assert_eq!((playoff(&m), standings(&m)), (vec![0, 2], vec![1, 3, 1, 3]));
+        m[2] = vec![14, 3, 4];
+        m[0] = vec![14, 3, 1];
+        assert_eq!((playoff(&m), standings(&m)), (vec![], vec![2, 3, 1, 3]));
+        // Clavados hasta el final: se acaba igual y comparten el puesto.
+        let m = vec![[vec![5], vec![2; EXTRAS]].concat(); 2];
+        assert_eq!((playoff(&m), standings(&m)), (vec![], vec![1, 1]));
+        assert!(playoff(&[vec![12]]).is_empty());
     }
 
     #[test]

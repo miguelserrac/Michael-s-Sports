@@ -21,7 +21,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Piece};
 use crate::play::intro::Skip;
 use crate::play::replay::{Recorded, Replay};
-use crate::play::{Actor, Court, crowd, fx, gauss, rank};
+use crate::play::{Actor, Court, Report, crowd, fx, gauss, leaders, rank, untie};
 use crate::progress::Progress;
 use crate::sky;
 use crate::state::*;
@@ -146,6 +146,18 @@ impl Round {
     /// Lo de cada uno contra el par, contando solo hoyos acabados.
     pub fn over(&self) -> Vec<i32> {
         self.cards.iter().map(|c| c.over(&self.pars)).collect()
+    }
+
+    /// Con los mismos golpes, decide el mejor último hoyo; si no, el anterior, y así hacia atrás.
+    fn reports(&self) -> Vec<Report> {
+        let (over, n, word) = (self.over(), self.cards.len(), self.craft.stroke());
+        let marks: Vec<Option<f32>> = over.iter().map(|o| Some(*o as f32)).collect();
+        let mut v = rank(&marks, true, |i| {
+            let under = if over[i] == 0 { "Al par".to_string() } else { signed(over[i]) };
+            if n < 5 { format!("{under}, {} {word}s", self.cards[i].strokes()) } else { under }
+        });
+        untie(&mut v, |i| self.cards[i].countback(), |i| rules::explain(&self.cards, &self.holes, &over, i));
+        v
     }
 
     fn last_hole(&self) -> bool {
@@ -425,13 +437,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
         }
         Step::Finale => {
             if r.t > 3.0 {
-                let over = r.over();
-                let marks: Vec<Option<f32>> = over.iter().map(|o| Some(*o as f32)).collect();
-                let (cards, word) = (r.cards.clone(), r.craft.stroke());
-                court.finish(rank(&marks, true, |i| {
-                    let under = if over[i] == 0 { "Al par".to_string() } else { signed(over[i]) };
-                    if n < 5 { format!("{under}, {} {word}s", cards[i].strokes()) } else { under }
-                }));
+                court.finish(r.reports());
             }
         }
     }
@@ -1088,12 +1094,13 @@ pub fn names(r: Option<Res<Round>>, mut labels: Query<&mut WorldLabel>) {
 fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, actors: &mut Actors) {
     let n = court.n();
     let over = r.over();
-    let places = rules::places(&over);
-    let first = places.iter().position(|p| *p == 1).unwrap_or(0);
-    let tie = places.iter().filter(|p| **p == 1).count() > 1;
-    let text = if n == 1 { if over[0] == 0 { "¡Al par!".into() } else { format!("{} al par", signed(over[0])) } } else if tie { "¡Empate!".into() } else { format!("¡Gana {}!", court.session.name(first)) };
+    let reports = r.reports();
+    let places: Vec<usize> = reports.iter().map(|r| r.place).collect();
+    court.hail(leaders(&reports));
     let c = &mut kit.commands;
-    fx::shout(c, &text, PLAYER_COLORS[first], 2.8);
+    if n == 1 {
+        fx::shout(c, &if over[0] == 0 { "¡Al par!".into() } else { format!("{} al par", signed(over[0])) }, PLAYER_COLORS[0], 2.8);
+    }
     sfx(c, Sfx::Fanfare);
     sfx(c, Sfx::Cheer);
     w.crowd.cheer(1.0);

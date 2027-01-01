@@ -1,5 +1,6 @@
 //! Tutorial: un avatar repite el gesto en bucle con un móvil enorme al lado, los tres pasos de la
-//! ficha van al compás y cada uno puede practicar. Se salta y se repite desde la pausa.
+//! ficha van al compás y cada uno puede practicar. No sale si quienes juegan ya lo han visto, y se
+//! repite desde la pausa. Con varios móviles, empieza cuando todos han dicho «¡Listo!».
 //!
 //! La demostración está en `demo.rs` y sale sola del `Gesture` de la ficha: un deporte no tiene que
 //! hacer nada. Enseña por turnos las formas de jugar que haya en la sala: movimiento, dedo y teclado.
@@ -19,8 +20,10 @@ use crate::input::KEYS;
 use crate::kit::Kit;
 use crate::motion::{Act, Controls, Gesture, Move, Source};
 use crate::network::{Button, PhoneView};
+use crate::progress::Progress;
 use crate::state::*;
 use crate::ui::icons::Icon;
+use crate::ui::nav::Spring;
 use crate::ui::scenery::SceneRoot;
 use crate::ui::widgets::*;
 use crate::ui::{Activate, UiAction, canvas, swap};
@@ -96,12 +99,38 @@ fn teach(mut kit: Kit, game: Res<Match>, session: Res<Session>, seats: Res<Seats
     class.root = Some(root);
 }
 
-/// «¡A jugar!» cierra el tutorial.
-pub fn flow(mut events: MessageReader<Activate>, mut game: ResMut<Match>) {
-    for Activate(a) in events.read() {
-        if *a == UiAction::Begin && game.phase == Phase::Tutorial {
-            game.enter(Phase::Center);
-        }
+/// ¿Lo conocen ya todas las personas que juegan? Sin ninguna, no hay quien lo sepa.
+pub fn known(game: &Match, session: &Session, seats: &Seats, progress: &Progress) -> bool {
+    let people = pupils(game, session, seats);
+    !people.is_empty() && people.iter().all(|i| progress.knows(&session.players[*i].spec.id, game.lesson_slug()))
+}
+
+/// A quién se le enseña: en un reto, a quienes lo van a hacer.
+fn pupils(game: &Match, session: &Session, seats: &Seats) -> Vec<usize> {
+    session.people(seats).into_iter().filter(|i| game.drill.is_none() || game.relay.queue.contains(i)).collect()
+}
+
+/// A quién se espera: a quienes tienen un móvil conectado. Quien se va deja de contar.
+pub fn waited(session: &Session, seats: &Seats) -> Vec<usize> {
+    session.people(seats).into_iter().filter(|i| seats.0[*i].online()).collect()
+}
+
+/// Lo que se deja ver el último «¡Listo!» antes de empezar.
+const BEAT: f32 = 0.7;
+
+/// Se cierra con «¡A jugar!», o solo cuando todos han dicho que están listos.
+pub fn flow(mut events: MessageReader<Activate>, time: Res<Time>, mut game: ResMut<Match>, session: Res<Session>, seats: Res<Seats>, mut progress: ResMut<Progress>, mut all: Local<f32>) {
+    let asked = events.read().filter(|a| a.0 == UiAction::Begin).count() > 0;
+    if game.phase != Phase::Tutorial {
+        *all = 0.0;
+        return;
+    }
+    let people = waited(&session, &seats);
+    let ready = !people.is_empty() && people.iter().all(|i| seats.0[*i].ready);
+    *all = if ready { *all + time.delta_secs() } else { 0.0 };
+    if asked || *all > BEAT {
+        pupils(&game, &session, &seats).into_iter().for_each(|i| progress.learn(&session.players[i].spec, game.lesson_slug()));
+        game.enter(Phase::Center);
     }
 }
 
@@ -180,6 +209,8 @@ struct Look {
     way: Source,
     step: usize,
     note: &'static str,
+    /// Quién ha dicho «¡Listo!», si se espera a alguien.
+    ready: [Option<bool>; MAX_PLAYERS],
 }
 
 fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, class: Res<Class>, session: Res<Session>, seats: Res<Seats>, demos: Query<&Demo>, mut photos: Photos, old: Query<Entity, With<Lesson>>, mut last: Local<Option<Look>>) {
@@ -192,7 +223,9 @@ fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, class
     let clock = class.root.and_then(|e| demos.get(e).ok()).map_or(0.0, |d| d.clock);
     let how = if way == Source::Sensors { How::Sensors } else { How::Touch };
     let note_ = if way == Source::Keys { "" } else { demo::note(game.gesture(), how, clock) };
-    let now = Look { tries: practice.clone(), way, step: demo::step(clock), note: note_ };
+    let people = waited(&session, &seats);
+    let ready = std::array::from_fn(|i| (people.len() > 1 && people.contains(&i)).then(|| seats.0[i].ready));
+    let now = Look { tries: practice.clone(), way, step: demo::step(clock), note: note_, ready };
     if last.as_ref() == Some(&now) {
         return;
     }
@@ -211,7 +244,7 @@ fn draw(mut commands: Commands, game: Res<Match>, practice: Res<Practice>, class
             note(p, [x + 150.0, y + h - 62.0, w - 300.0, 50.0], note_, 26.0);
         }
         steps(p, &mut photos, &game, way, now.step);
-        tryouts(p, &mut photos, &session, &seats, &practice);
+        tryouts(p, &mut photos, &session, &seats, &practice, &now.ready);
         btn("¡A jugar!", CORAL, UiAction::Begin, at(906.0, 578.0, 334.0, 104.0)).size(42.0).round().spawn(p);
     });
     commands.entity(e).insert((Lesson, SceneRoot, DespawnOnExit(Screen::Match)));
@@ -241,12 +274,18 @@ fn steps(p: &mut Ui, photos: &mut Photos, game: &Match, way: Source, now: usize)
     });
 }
 
-/// Cada jugador, con la fuerza de su último intento.
-fn tryouts(p: &mut Ui, photos: &mut Photos, session: &Session, seats: &Seats, practice: &Practice) {
+/// Cada jugador, con la fuerza de su último intento y si ya está listo.
+fn tryouts(p: &mut Ui, photos: &mut Photos, session: &Session, seats: &Seats, practice: &Practice, ready: &[Option<bool>; MAX_PLAYERS]) {
     p.spawn((Node { border: UiRect::all(px(3.0)), border_radius: BorderRadius::all(px(26.0)), ..at(20.0, 552.0, 862.0, 152.0) }, pearl(0.95), BorderColor::all(Color::WHITE), soft_shadow(0.3)));
     let people = (0..session.len()).any(|i| !session.automatic(seats, i));
     let last = (0..session.len()).filter(|&i| !session.automatic(seats, i) && practice.0[i].1 > 0).max_by_key(|&i| practice.0[i].1);
+    let missing: Vec<&str> = ready.iter().enumerate().filter(|(_, r)| **r == Some(false)).map(|(i, _)| session.name(i)).collect();
     let text = match last {
+        _ if ready.contains(&Some(true)) => match missing[..] {
+            [] => "¡Todo el mundo listo!".into(),
+            [one] => format!("Falta {one} por darle a «Listo»."),
+            _ => format!("Faltan {} por darle a «Listo».", missing.len()),
+        },
         Some(i) => format!("{} {}", verdict(practice.0[i].0), if practice.0[i].1 > 2 { "Ya lo tienes." } else { "La tele te ha visto." }),
         None if people => "Pruébalo ahora, sin prisa: la tele te reconoce.".into(),
         None => "La CPU calienta. ¡Únete cuando quieras!".into(),
@@ -265,6 +304,11 @@ fn tryouts(p: &mut Ui, photos: &mut Photos, session: &Session, seats: &Seats, pr
         if n > 0 {
             check(p, mid + 14.0, 628.0, 26.0);
         }
+        if ready[i] == Some(true) {
+            // En el sitio de la fuerza: ya ha practicado lo que quería.
+            p.spawn((centered(at(mid - slot.min(130.0) / 2.0, 659.0, slot.min(130.0), 36.0)), Spring::pop(0.0))).with_children(|p| chip(p, "¡Listo!", 21.0, hex(0x12855f), Color::WHITE));
+            continue;
+        }
         meter(p, [mid - slot.min(130.0) / 2.0 + 8.0, 664.0, slot.min(130.0) - 16.0, 24.0], if n > 0 { power.min(1.0) } else { 0.0 }, c);
     }
 }
@@ -276,13 +320,15 @@ impl Source {
     }
 }
 
-/// Qué ve cada móvil durante el tutorial.
-pub fn phone(game: &Match, _i: usize, host: bool) -> PhoneView {
+/// Qué ve cada móvil durante el tutorial. Jugando varios, cada uno dice cuándo está listo; el
+/// móvil 1 puede empezar sin esperar a nadie.
+pub fn phone(game: &Match, seat: &Seat, many: bool, host: bool) -> PhoneView {
     PhoneView::Lesson {
         title: game.title().into(),
         steps: game.steps().map(|s| [s.sensors, s.touch]).into(),
         gesture: game.gesture(),
         strap: game.gesture().needs_strap(),
-        buttons: if host { vec![Button::new("begin", "¡A jugar!", UiAction::Begin).style("grande")] } else { vec![] },
+        ready: many.then_some(seat.ready),
+        buttons: if host { vec![Button::new("begin", if many { "Empezar ya" } else { "¡A jugar!" }, UiAction::Begin).style(if many { "blanco" } else { "grande" })] } else { vec![] },
     }
 }

@@ -19,7 +19,7 @@ use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Map, Piece};
 use crate::play::rush::Rush;
 use crate::play::views::{Cameras, Only, slot};
-use crate::play::{Court, Match, crowd, fx, rank};
+use crate::play::{Court, Match, crowd, fx, rank, untie};
 use crate::progress::Progress;
 use crate::state::*;
 use crate::textures::Tex;
@@ -422,10 +422,13 @@ fn finish(court: &mut Court, st: &Stage) {
         court.stat(i, "seconds", TIME);
     }
     let cpu: Vec<bool> = (0..court.n()).map(|i| court.bot(i)).collect();
-    let reports = rank(&marks, false, |i| {
+    let mut reports = rank(&marks, false, |i| {
         let f = &t.flyers[i];
         let rest = if cpu[i] { String::new() } else { format!(", {} de 80 en el cuaderno", f.total()) };
         format!("{}{rest}", if f.count() == 1 { "1 rincón".into() } else { format!("{} rincones", f.count()) })
     });
+    // Con los mismos rincones, gana quien llegó antes al último.
+    let at = |i: usize| t.flyers[i].last.map_or(TIME, |l| l.1);
+    untie(&mut reports, |i| -at(i), |i| format!("el último, a los {} s", at(i).round()));
     court.finish(reports);
 }

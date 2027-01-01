@@ -92,7 +92,7 @@ pub fn flow(
         prefs.page = 0;
         sfx(&mut kit.commands, Sfx::Fanfare);
     }
-    if game.t < HOLD {
+    if game.t < HOLD || game.hail.pending() {
         return;
     }
     if foot.is_empty() {

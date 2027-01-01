@@ -370,7 +370,7 @@ pub fn play(
         Step::Finale => {
             if r.t > 2.8 {
                 let places = rules::places(&r.cards);
-                let reports = r.cards.iter().zip(places).map(|(c, place)| Report { place, mark: Some(c.total() as f32), detail: detail(c, n), stats: default() }).collect();
+                let reports = r.cards.iter().zip(places).map(|(c, place)| Report { place, mark: Some(c.total() as f32), detail: if shared(&r.cards, c) { detail(c, 1) } else { detail(c, n) }, stats: default() }).collect();
                 w.sight.0.at = None;
                 court.finish(reports);
             }
@@ -410,6 +410,11 @@ fn arrive(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
         w.sky.want = later(w.lobby.daytime);
     }
     fx::shout(&mut kit.commands, s.name, if r.stage == STAGES - 1 { hex(0xff6a3c) } else { hex(0x17a3a8) }, 2.0);
+}
+
+/// ¿Hay alguien con los mismos puntos? Entonces deciden los dieces, y se dicen.
+fn shared(cards: &[Card], c: &Card) -> bool {
+    cards.iter().filter(|o| o.total() == c.total()).count() > 1
 }
 
 /// Lo que se lee en la tabla: con mucha gente solo caben los puntos.
@@ -839,10 +844,10 @@ fn look(court: &mut Court, r: &mut Round, w: &mut Stagecraft, wait: f32) {
 
 fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, actors: &mut Query<(&Actor, &mut Transform, &mut AvatarAnim)>) {
     let places = rules::places(&r.cards);
-    let first = places.iter().position(|p| *p == 1).unwrap_or(0);
-    let tie = places.iter().filter(|p| **p == 1).count() > 1;
-    let text = if court.n() == 1 { format!("{} puntos", r.cards[0].total()) } else if tie { "¡Empate!".into() } else { format!("¡Gana {}!", court.session.name(first)) };
-    fx::shout(&mut kit.commands, &text, PLAYER_COLORS[first], 2.6);
+    court.hail((0..places.len()).filter(|i| places[*i] == 1).collect());
+    if court.n() == 1 {
+        fx::shout(&mut kit.commands, &format!("{} puntos", r.cards[0].total()), PLAYER_COLORS[0], 2.6);
+    }
     sfx(&mut kit.commands, Sfx::Fanfare);
     sfx(&mut kit.commands, Sfx::Cheer);
     w.crowd.cheer(1.0);

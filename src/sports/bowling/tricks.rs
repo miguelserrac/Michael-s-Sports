@@ -11,7 +11,7 @@ use super::{ten, throw};
 use crate::audio::{Sfx, sfx};
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::play::{fx, gauss, rank};
+use crate::play::{Report, fx, gauss, leaders, rank, untie};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
@@ -49,6 +49,16 @@ pub struct Tricks {
 impl Tricks {
     fn sum(&self, i: usize) -> u32 {
         self.marks[i].iter().sum()
+    }
+
+    /// Con los mismos puntos, gana quien ha hecho más plenos.
+    fn reports(&self) -> Vec<Report> {
+        let n = self.marks.len();
+        let full = |i: usize| self.marks[i].iter().filter(|m| **m == 20).count();
+        let marks: Vec<_> = (0..n).map(|i| Some(self.sum(i) as f32)).collect();
+        let mut v = rank(&marks, false, |i| ten::brief(n, format!("{} puntos, {}", self.sum(i), ten::fulls(full(i)))));
+        untie(&mut v, full, |i| format!("desempata con {}", ten::fulls(full(i))));
+        v
     }
 
     fn course(&self) -> Course {
@@ -109,11 +119,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>) {
         b.end = Some(t - dt);
         stage.run(&mut h, "");
         if t <= 0.0 {
-            let marks: Vec<_> = (0..n).map(|i| Some(b.sum(i) as f32)).collect();
-            h.court.finish(rank(&marks, false, |i| {
-                let full = b.marks[i].iter().filter(|m| **m == 20).count();
-                ten::brief(n, format!("{} puntos, {}", b.sum(i), if full == 1 { "1 pleno".into() } else { format!("{full} plenos") }))
-            }));
+            h.court.finish(b.reports());
         }
         return;
     }
@@ -179,8 +185,9 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Tricks>) {
     b.at += 1;
     if b.at == Course::ALL.len() {
         b.end = Some(2.6);
-        let best = (0..n).max_by_key(|i| b.sum(*i)).unwrap_or(0);
-        stage.farewell(&mut h, best);
+        let won = leaders(&b.reports());
+        stage.farewell(&mut h, won[0]);
+        h.court.hail(won);
         return;
     }
     for e in std::mem::take(&mut b.scenery) {
