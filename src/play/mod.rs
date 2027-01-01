@@ -7,6 +7,7 @@
 //! `Screen::Match` y `play` la mueve mientras `Match::phase == Play` y no hay repetición. Hablan
 //! con el marco por `Court`: gestos, mandos, turnos, marcador, datos y final.
 
+pub mod cheers;
 pub mod court;
 pub mod crowd;
 pub mod fx;
@@ -279,6 +280,7 @@ pub fn plugin(app: &mut App) {
     fx::plugin(app);
     movers::plugin(app);
     hud::plugin(app);
+    cheers::plugin(app);
     replay::plugin(app);
     intro::plugin(app);
     results::plugin(app);
@@ -408,10 +410,10 @@ fn phones(game: Res<Match>, session: Res<Session>, seats: Res<Seats>, trackers: 
                 views.0[i] = Some(if must_center(i, &game, &session, &seats, &trackers) {
                     PhoneView::Center { title: "Centra tu mando".into(), text: "Apunta a la tele y toca el botón.".into() }
                 } else {
-                    PhoneView::Wait { title: "¡Listo!".into(), text: "Esperando a los demás…".into(), edit: false }
+                    PhoneView::Wait { title: "¡Listo!".into(), text: "Esperando a los demás…".into(), edit: false, cheer: false }
                 });
             }
-            Phase::Countdown => views.0[i] = Some(PhoneView::Wait { title: "¡Preparados!".into(), text: "Mira la tele".into(), edit: false }),
+            Phase::Countdown => views.0[i] = Some(PhoneView::Wait { title: "¡Preparados!".into(), text: "Mira la tele".into(), edit: false, cheer: false }),
             Phase::Results => views.0[i] = Some(results::phone(&game, i, host == Some(i))),
             Phase::Play => {}
         }

@@ -627,6 +627,17 @@ pub fn check(p: &mut Ui, x: f32, y: f32, s: f32) {
     });
 }
 
+/// Esta persona juega con el dedo, sin sensores: una mano en su redondel.
+pub fn touch_badge(p: &mut Ui, x: f32, y: f32, s: f32, hand: Handle<Image>) {
+    p.spawn((
+        Node { border: UiRect::all(px((s * 0.07).max(1.5))), border_radius: BorderRadius::MAX, ..centered(at(x, y, s, s)) },
+        BackgroundColor(Color::WHITE),
+        BorderColor::all(SKY),
+        soft_shadow(0.2),
+    ))
+    .with_children(|p| glyph(p, s * 0.8, hand, darken(SKY, 0.35)));
+}
+
 /// Retrato redondo de un avatar con aro de color.
 pub fn portrait(p: &mut Ui, s: f32, color: Color, image: Handle<Image>) {
     p.spawn((

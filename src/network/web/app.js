@@ -220,7 +220,7 @@ function recibe(m){
     if(caduca(m.version))return;
     seat=m.seat;fields=m.fields;look=m.look;seguro=m.secure||0;guarda.set("player_token",m.token);
     document.documentElement.style.setProperty("--c",m.color);
-    $("#hjug").textContent="Jugador "+(seat+1);conRed();ofreceSensores();vuelveAgarrar();tantea();
+    $("#hjug").textContent="Jugador "+(seat+1);conRed();ofreceSensores();setTimeout(ofreceSensores,DUDA+50);vuelveAgarrar();tantea();
   }else if(m.t==="avatars"){mine=m.mine;library=m.library;cabecera();if(modo==="lib")biblioteca();else if(!modo)pinta()}
   else if(m.t==="full"){lleno=true;estadoRed()}
   else if(m.t==="view"){view=m.view;tools=m.tools||[];pinta()}
@@ -248,6 +248,7 @@ const texto=v=>`<div class="txt"><h1 id="tit">${esc(v.title)}</h1><p id="tex">${
 const botones=l=>l&&l.length?`<div class="pila">${l.map(b=>boton(b)).join("")}</div>`:"";
 const figura=()=>mine?`<div class="figura">${dibuja(mine,"todo")}</div>`:"";
 const RISAS=["😂","😱","👏","🔥"],NOMBRES=["Risa","Susto","Aplauso","Fuego"];
+const risas=()=>`<div class="risas">${RISAS.map((r,i)=>`<button data-emote="${i}" aria-label="${NOMBRES[i]}">${r}</button>`).join("")}</div>`;
 const MOVIL=`<svg viewBox="0 0 120 120" class="apuntando"><g class="tele"><rect x="18" y="8" width="84" height="46" rx="7" fill="#242a45"/><rect x="23" y="13" width="74" height="36" rx="3" fill="#7fe0d8"/><circle cx="60" cy="31" r="10" fill="none" stroke="#fff" stroke-width="3"/><circle cx="60" cy="31" r="3" fill="#fa6a63"/></g><g class="ondas" fill="none" stroke="#fa6a63" stroke-width="3" stroke-linecap="round"><path d="M52 66q8-7 16 0"/><path d="M47 60q13-11 26 0"/></g><g class="movil"><path d="M44 74h32l8 40H36z" fill="#fff" stroke="#242a45" stroke-width="3" stroke-linejoin="round"/><path d="M47 79h26l5 27H42z" fill="#14b5ac"/></g></svg>`;
 /* Con sensores se lee la primera frase de cada paso; sin ellos, la del dedo. */
 const pasos=l=>`<ol class="pasos">${l.map(p=>`<li>${esc(p[vivo()?0:1])}</li>`).join("")}</ol>`;
@@ -255,12 +256,12 @@ const CORREA=`<div class="correa"><svg viewBox="0 0 24 24"><path d="M9 2h6a3 3 0
 const AGARRE={bowl:"Coger la bola",bow:"Tensar",disc:"Coger el disco",hoop:"Coger el balón",pitch:"Coger la bola",blade:"Bloquear",punch:"Cubrirse",handlebar:"Gas",fly_plane:"Acelerar"};
 const PANTALLAS={
   menu:v=>`${texto(v)}${v.nav?cruz():""}${v.groups.map(grupo).join("")}${v.nav?"":`<details class="masnav"><summary>Mover el foco de la tele</summary>${cruz()}</details>`}`,
-  wait:v=>`${v.edit?figura():`<div class="espera"><i></i><i></i><i></i></div>`}<div class="pila">${texto(v)}${v.edit?`<button class="btn blanco" data-act="lib">Cambiar de avatar</button>`:""}</div>`,
+  wait:v=>`${v.cheer?risas():v.edit?figura():`<div class="espera"><i></i><i></i><i></i></div>`}<div class="pila">${texto(v)}${v.edit?`<button class="btn blanco" data-act="lib">Cambiar de avatar</button>`:""}</div>`,
   lobby:v=>`${figura()}<div class="pila">${texto(v)}<button class="btn grande ${v.ready?"verde":"coral"}" data-act="listo">${v.ready?"¡Listo!":"Estoy listo"}</button><div class="fila"><button class="btn blanco" data-act="lib">Elegir avatar</button><button class="btn blanco" data-act="nuevo">Crear el mío</button></div></div>`,
   lesson:v=>`<div class="lado"><div class="txt"><h1 id="tit">${esc(v.title)}</h1></div>${v.strap&&vivo()?CORREA:""}${pasos(v.steps)}${botones(v.buttons)}</div><div class="juego practica">${mando({gesture:v.gesture,grip:/ Disparar/.test(v.steps.join())?"Disparar":AGARRE[v.gesture]||""})}</div>`,
   center:v=>`${texto(v)}${MOVIL}<button class="btn coral grande" data-act="centra">Centrar</button><p class="nota">El borde de arriba del móvil, hacia la tele.</p>`,
   pad:v=>`<div class="lado">${texto(v)}<div class="deposito" hidden><i></i></div><div class="teclas"></div><p class="nota" id="ayuda"></p></div><div class="juego">${mando(v.pad)}</div>`,
-  watch:v=>`${texto(v)}<div class="risas">${RISAS.map((r,i)=>`<button data-emote="${i}" aria-label="${NOMBRES[i]}">${r}</button>`).join("")}</div>`,
+  watch:v=>`${texto(v)}${risas()}`,
   test:v=>`${texto(v)}<div class="prueba"><div class="mesa"><div class="cubo" id="cubo"><b>▲</b></div></div><div class="datos">${[["w","Giro"],["a","Impulso"]].map(([k,n])=>`<div>${n}<span class="barra"><i id="b${k}"></i></span></div>`).join("")}<dl><dt>Muestras</dt><dd id="dhz">—</dd><dt>Ida y vuelta</dt><dd id="dms">—</dd><dt>Conexión</dt><dd id="dvia">—</dd></dl></div></div><button class="btn coral" data-act="centra">Centrar</button>${botones(v.buttons)}`,
   result:v=>`${v.place?`<div class="medalla p${Math.min(+v.place,4)}"><b>${+v.place}</b><span>º</span></div>`:""}${texto(v)}${v.gains.length?`<ul class="premios">${v.gains.map((g,i)=>`<li style="--i:${i}">${esc(g)}</li>`).join("")}</ul>`:""}${botones(v.buttons)}`
 };
@@ -268,7 +269,7 @@ let pintado="",herramientas="";
 /* Se rehace solo lo que cambia de forma: un marcador que corre no le quita el mando al dedo. */
 function pinta(){
   if(!view)return;const v=view,p=v.pad;
-  const clase=JSON.stringify(v.screen==="pad"?[p.gesture,p.grip||""]:["watch","wait","test"].includes(v.screen)?[v.edit,v.buttons,v.edit&&mine]:[v,["lobby","menu"].includes(v.screen)&&[mine,library.length]])+v.screen+(v.screen==="lesson"?vivo():"");
+  const clase=JSON.stringify(v.screen==="pad"?[p.gesture,p.grip||""]:["watch","wait","test"].includes(v.screen)?[v.edit,v.cheer,v.buttons,v.edit&&mine]:[v,["lobby","menu"].includes(v.screen)&&[mine,library.length]])+v.screen+(v.screen==="lesson"?vivo():"");
   if(clase!==pintado){
     const y=pintado.endsWith("menu")&&v.screen==="menu"?vista.scrollTop:0;
     if(!clase.endsWith("lesson"+vivo())||!pintado.includes('"lesson"'))sueltaTodo();
@@ -355,14 +356,37 @@ function escucha(){
   removeEventListener("devicemotion",oyeMovimiento);removeEventListener("deviceorientation",oyeOrientacion);
   addEventListener("devicemotion",oyeMovimiento);addEventListener("deviceorientation",oyeOrientacion);
 }
+/* La pregunta de entrada: con sensores o con el dedo. Sale si este móvil puede darlos y aún no los da:
+   el iPhone, que pide permiso, y la página sin cifrar, que puede pasar a la segura. En Android suelen
+   llegar solos, y se les da un momento. Lo de tocar se recuerda; el botón de arriba sigue ahí. */
+const DUDA=1500,GIRA=`<svg viewBox="0 0 90 90"><g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"><path d="M15 30a34 34 0 0 1 14-15"/><path d="M75 60a34 34 0 0 1-14 15"/></g><g transform="rotate(24 45 45)"><rect x="29" y="16" width="32" height="58" rx="8" fill="#fff" stroke="#242a45" stroke-width="4"/><rect x="35" y="24" width="20" height="38" rx="3" fill="#14b5ac"/></g></svg>`,TOCA=`<svg viewBox="0 0 90 90"><rect x="20" y="8" width="42" height="74" rx="10" fill="#fff" stroke="#242a45" stroke-width="4"/><rect x="27" y="17" width="28" height="51" rx="4" fill="#d9f4f1"/><circle cx="41" cy="38" r="11" fill="none" stroke="#e14d46" stroke-width="4"/><path d="M36 42a5.500 5.500 0 0 1 11 0v14l17 4a8 8 0 0 1 6 9l-2 13H47L33 66a5.500 5.500 0 0 1 3-9z" fill="#ffcf9f" stroke="#242a45" stroke-width="4" stroke-linejoin="round"/></svg>`;
+let elegido=false,jugando=false;
+const puede=()=>window.isSecureContext?pidePermiso().length>0&&(IOS||performance.now()>DUDA):seguro>0;
+/* En la partida manda el mando: la pregunta se aparta sola y vuelve, si acaso, en los menús. La pausa
+   también es un menú, pero sin «Volver». */
+function enMenus(){
+  if(!view)return false;
+  const s=view.screen;
+  if(s==="lobby"||s==="wait"&&view.edit||s==="menu"&&(!jugando||view.groups.some(g=>g.buttons.some(b=>b.id==="back"))))jugando=false;
+  else jugando=true;
+  return!jugando;
+}
 function ofreceSensores(){
-  const b=$("#sens"),falta=sensor!=="si"&&sensor!=="nada";b.hidden=!falta||!dentro;
+  const falta=sensor!=="si",menus=enMenus(),e=$("#entrada"),sale=falta&&(dentro||e.className==="ver")&&menus&&!elegido&&guarda.get("dedo")!=="1"&&puede();
+  $("#sens").hidden=!falta||!dentro;
+  if(sale===(e.className==="ver"))return;
+  if(sale){
+    quieto=Date.now()+280;
+    e.innerHTML=`<h1>¿Cómo quieres jugar?</h1><div class="modos"><button class="btn coral" data-act="sensores">${GIRA}<span>Activar sensores<small>Mueves el brazo y el móvil es la raqueta, la bola o la espada.</small></span></button><button class="btn blanco" data-act="dedo">${TOCA}<span>Jugar tocando<small>Juegas con el dedo en la pantalla, sin mover el brazo.</small></span></button></div><p class="nota">Si cambias de idea, tienes «Activar sensores» arriba.</p>`;
+  }
+  e.className=sale?"ver":"";
 }
 const abreHoja=h=>{const e=$("#hoja");e.innerHTML=`<div class="carta">${h}</div>`;e.className="ver"},cierraHoja=()=>{$("#hoja").className=""};
 async function activaSensores(){
+  elegido=true;guarda.set("dedo","");ofreceSensores();
   if(!window.isSecureContext){
     if(!seguro)return sinSensores("Hoy el PC no puede abrir la página segura que hace falta para usarlos.");
-    return abreHoja(`<h1>Activar sensores</h1><p>El navegador solo los da en la página segura del juego. No sale de tu Wi-Fi.</p><ol class="pasos"><li>Toca <b>Continuar</b>.</li><li>Verás un aviso de certificado: es el de tu propio PC.</li><li>${IOS?"Toca <b>Mostrar detalles</b> y luego <b>visitar este sitio web</b>.":"Toca <b>Avanzado</b> y luego <b>Continuar</b> (o <b>Acceder al sitio</b>)."}</li></ol><p class="nota">El aviso puede volver a salir si el PC cambia de red.</p><button class="btn coral" data-act="salta">Continuar</button><button class="btn blanco" data-act="hoja">Jugar tocando</button>`);
+    return abreHoja(`<h1>Activar sensores</h1><p>El navegador solo los da en la página segura del juego. No sale de tu Wi-Fi.</p><ol class="pasos"><li>Toca <b>Continuar</b>.</li><li>Verás un aviso de certificado: es el de tu propio PC.</li><li>${IOS?"Toca <b>Mostrar detalles</b> y luego <b>visitar este sitio web</b>.":"Toca <b>Avanzado</b> y luego <b>Continuar</b> (o <b>Acceder al sitio</b>)."}</li></ol><p class="nota">El aviso puede volver a salir si el PC cambia de red.</p><button class="btn coral" data-act="salta">Continuar</button><button class="btn blanco" data-act="dedo">Jugar tocando</button>`);
   }
   // Los dos permisos se piden desde el mismo toque: Safari no deja pedir el segundo más tarde.
   const l=pidePermiso();
@@ -440,6 +464,7 @@ async function comparte(){
 const HACE={
   reconecta,recarga,centra,graba,baja,comparte,sensores:activaSensores,lib:biblioteca,nuevo:()=>editor(),cierra:cierraEditor,
   hoja(){grabando=null;cierraHoja()},
+  dedo(){elegido=true;guarda.set("dedo","1");vibra(20);cierraHoja();ofreceSensores()},
   salta(){location.href=`https://${location.hostname}:${seguro}/${FORZADA?"?via="+FORZADA:""}#t=${token()}`},
   listo(){vibra(30);send({t:"ready",ready:!view.ready})},
   azar(){fields.forEach(f=>draft[f.key]=Math.floor(Math.random()*(f.names||f.colors).length));encaja();pintaEditor()},
@@ -460,7 +485,7 @@ function toque(e){
   else if(a.sexo){draft[SEXO]=+a.sexo;encaja();vibra(15);pintaEditor()}
   else if(a.op){draft[tab]=+a.op;pintaEditor()}
   else if(a.id){send({t:"choose",id:a.id});vibra(20);cierraEditor()}
-  else if(HACE[a.act]&&(Date.now()>=quieto||!vista.contains(b)))HACE[a.act]();
+  else if(HACE[a.act]&&(Date.now()>=quieto||!b.closest("#vista,#entrada")))HACE[a.act]();
 }
 let aguanta=0,mantuvo=false;
 function baja0(e){

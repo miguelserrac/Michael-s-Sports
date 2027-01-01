@@ -5,6 +5,7 @@ progress.json
 records.json
 settings.json
 michaels-plus.log
+michaels-plus.anterior.log
 # La música la pone cada cual: aquí no entra ninguna canción.
 music/
 *.mp3

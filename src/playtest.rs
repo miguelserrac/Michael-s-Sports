@@ -345,6 +345,38 @@ fn who_comes_late_plays_the_rematch() {
     assert!(!auto(&g));
 }
 
+/// Una reacción de un móvil se ve y se oye en la tele en menos de medio segundo, y se va sola.
+#[test]
+fn a_reaction_reaches_the_tv_at_once() {
+    use crate::audio::{Play, Sfx};
+    use crate::play::cheers::Balloon;
+    let mut g = Playtest::new();
+    g.play(ActivityId::TenFrames, 0, 1, 2);
+    let phone = Dummy::connect(&mut g.app, false);
+    g.until(20.0, "juego", |g| g.phase() == Phase::Play);
+    let seat = 0;
+    g.until(60.0, "el turno de la CPU", |g| g.game().turn == Some(1));
+    g.run(0.3);
+    for kind in 0..4u8 {
+        let mut heard = g.app.world().resource::<Messages<Play>>().get_cursor_current();
+        phone.cheer(kind);
+        let from = g.seconds;
+        let (mut seen, mut sounds) = (false, false);
+        while !(seen && sounds) {
+            assert!(g.seconds - from < 0.5, "{kind}: se ve {seen}, se oye {sounds}");
+            g.step();
+            sounds |= heard.read(g.app.world().resource::<Messages<Play>>()).any(|p| p.sound == Sfx::React(kind));
+            seen |= g.app.world_mut().query::<(&Balloon, &ComputedNode)>().iter(g.app.world()).any(|(b, n)| (b.seat, b.kind) == (seat, usize::from(kind)) && n.size().x > 0.0);
+        }
+        assert!(g.seconds - from < 0.2, "{kind}: {}", g.seconds - from);
+        // La pausa entre dos de la misma persona.
+        g.until(60.0, "el turno de la CPU", |g| g.seconds - from > 2.1 && g.game().turn == Some(1));
+        g.run(0.2);
+    }
+    g.run(3.0);
+    assert_eq!(g.count::<Balloon>(), 0);
+}
+
 /// Cuándo se tocó por última vez cada recurso que redibuja los menús.
 fn touched(g: &Playtest) -> Vec<(&'static str, bevy::ecs::change_detection::Tick)> {
     let w = g.app.world();

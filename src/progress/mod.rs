@@ -273,8 +273,9 @@ impl Gain {
     }
 }
 
-/// Anota una partida acabada. Los entrenamientos no tocan la habilidad: dan medallas.
-pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Progress, records: &mut Records) -> Vec<Gain> {
+/// Anota una partida acabada. Los entrenamientos no tocan la habilidad: dan medallas. `room`: las
+/// personas que hay en la sala, también las que solo miraban.
+pub fn settle(game: &Match, session: &Session, lobby: &Lobby, room: usize, progress: &mut Progress, records: &mut Records) -> Vec<Gain> {
     let (id, spec) = (game.id, game.spec());
     let sport = id.sport();
     let when = now();
@@ -310,7 +311,6 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
             p => progress.skill(&p.spec.id, sport),
         })
         .collect();
-    let people = session.players.iter().filter(|p| !p.cpu).count();
     let mut gains = vec![];
     for (i, r) in game.reports.iter().enumerate() {
         let p = &session.players[i];
@@ -340,7 +340,7 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
         if line.len() > HISTORY {
             line.remove(0);
         }
-        let dare = (before < skill::RIVAL && after >= skill::RIVAL).then(|| sport.arena(id, i, people)).flatten();
+        let dare = (before < skill::RIVAL && after >= skill::RIVAL).then(|| sport.arena(id, i, room)).flatten();
         let old = me.best(id);
         if let Some(m) = mark {
             me.mark(spec.slug, m, spec.mark.lower, when);
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn a_match_is_written_down_for_people_only() {
         let (mut p, mut r) = (Progress::default(), Records::default());
-        let g = settle(&play(&[150.0, 90.0]), &table(1), &Lobby::default(), &mut p, &mut r);
+        let g = settle(&play(&[150.0, 90.0]), &table(1), &Lobby::default(), 1, &mut p, &mut r);
         assert_eq!((g.len(), p.profiles.len()), (1, 1));
         assert!(g[0].after > g[0].before && g[0].record);
         let me = p.of("ana").unwrap();
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(me.skill(Sport::Bowling), g[0].after);
         assert_eq!(r.best(ActivityId::TenFrames).unwrap().value, 150.0);
         // Una marca peor no es récord.
-        let g = settle(&play(&[100.0, 120.0]), &table(1), &Lobby::default(), &mut p, &mut r);
+        let g = settle(&play(&[100.0, 120.0]), &table(1), &Lobby::default(), 1, &mut p, &mut r);
         assert!(!g[0].record);
         assert_eq!(p.of("ana").unwrap().won, 1);
     }
@@ -413,7 +413,7 @@ mod tests {
         for _ in 0..3 {
             let mut m = play(&[80.0]);
             m.reports[0].stats.insert("strikes", 2.0);
-            settle(&m, &table(0), &Lobby::default(), &mut p, &mut r);
+            settle(&m, &table(0), &Lobby::default(), 1, &mut p, &mut r);
         }
         assert_eq!(p.of("ana").unwrap().total(ActivityId::TenFrames, "strikes"), 6.0);
     }
@@ -425,7 +425,7 @@ mod tests {
         let mut go = |mark: f32| {
             let mut m = play(&[mark]);
             m.drill = Some(Drill::Spares);
-            settle(&m, &table(0), &Lobby::default(), &mut p, &mut r)[0].clone()
+            settle(&m, &table(0), &Lobby::default(), 1, &mut p, &mut r)[0].clone()
         };
         let [bronze, silver, ..] = Drill::Spares.info().medals;
         assert_eq!(go(silver).drill, Some((Drill::Spares, 2, true)));
@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn personal_bests_are_kept_with_their_date() {
         let (mut p, mut r) = (Progress::default(), Records::default());
-        let mut go = |mark: f32| settle(&play(&[mark]), &table(0), &Lobby::default(), &mut p, &mut r)[0].personal;
+        let mut go = |mark: f32| settle(&play(&[mark]), &table(0), &Lobby::default(), 1, &mut p, &mut r)[0].personal;
         assert_eq!([go(80.0), go(70.0), go(95.0)], [false, false, true]);
         let (v, when) = p.of("ana").unwrap().best(ActivityId::TenFrames).unwrap();
         assert!(v == 95.0 && when > 1_700_000_000);

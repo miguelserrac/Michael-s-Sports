@@ -50,14 +50,19 @@ pub enum Icon {
     Arrow,
     /// Olas del borde de las cabeceras: se repite de lado a lado.
     Surf,
+    // Reacciones de los móviles. Los ojos y la boca son huecos: detrás se pone algo oscuro.
+    Laugh,
+    Scare,
+    Clap,
 }
 
 impl Icon {
     #[cfg(test)]
-    pub const PLAIN: [Icon; 31] = [
+    pub const PLAIN: [Icon; 34] = [
         Icon::Star, Icon::Bolt, Icon::Flame, Icon::Stack, Icon::Crown, Icon::Key, Icon::Target, Icon::Clock, Icon::Shield, Icon::Dumbbell, Icon::Trophy,
         Icon::Medal, Icon::Gear, Icon::Person, Icon::Chart, Icon::Lock, Icon::Check, Icon::Cross, Icon::Phone, Icon::Waves, Icon::Hand, Icon::Wifi,
         Icon::Note, Icon::Brush, Icon::Body, Icon::Flag, Icon::Sun, Icon::Sunset, Icon::Moon, Icon::Arrow, Icon::Surf,
+        Icon::Laugh, Icon::Scare, Icon::Clap,
     ];
 
     /// El que cuenta cómo se gana una insignia; `k` es su puesto entre las cinco.
@@ -391,6 +396,35 @@ fn draw(p: &mut Pen, icon: Icon) {
         Icon::Surf => {
             // Cresta de lado a lado que casa con su vecina.
             p.fill(|q| q.y - 0.5 - 0.05 * (q.x * TAU).sin() - 0.012 * (q.x * 2.0 * TAU).sin());
+        }
+        Icon::Laugh => {
+            p.disc(0.5, 0.5, 0.43).ink(CUT).arc(0.33, 0.43, 0.085, 0.055, PI, TAU).arc(0.67, 0.43, 0.085, 0.055, PI, TAU);
+            p.fill(|q| ((q - v(0.5, 0.56)).length() - 0.26).max(0.56 - q.y));
+            p.ink(SOFT).fill(|q| oval(q, v(0.5, 0.83), v(0.15, 0.1), 0.0).max((q - v(0.5, 0.56)).length() - 0.245));
+        }
+        Icon::Scare => {
+            p.disc(0.5, 0.48, 0.42).ink(CUT).oval(0.35, 0.37, 0.09, 0.115, 0.0).oval(0.65, 0.37, 0.09, 0.115, 0.0).oval(0.5, 0.68, 0.1, 0.15, 0.0);
+            p.ink(FULL).disc(0.36, 0.34, 0.035).disc(0.66, 0.34, 0.035);
+            // Las manos en la cara.
+            for (x, a) in [(0.17, 0.3), (0.83, -0.3)] {
+                p.ink(CUT).oval(x, 0.72, 0.125, 0.225, a).ink(SOFT).oval(x, 0.72, 0.095, 0.195, a);
+            }
+        }
+        Icon::Clap => {
+            for (x, lean, tone) in [(0.42, 0.34, SOFT), (0.58, -0.34, FULL)] {
+                let way = Vec2::from_angle(lean);
+                let spot = |u: f32, w: f32| v(x, 0.62) + way.rotate(v(u, w));
+                p.ink(CUT).slab(x, 0.62, 0.165, 0.215, 0.1, lean);
+                p.ink(tone).slab(x, 0.62, 0.135, 0.185, 0.08, lean);
+                for u in [-0.1, -0.034, 0.034, 0.1] {
+                    let (a, b) = (spot(u, -0.1), spot(u, -0.3 + 0.35 * u.abs()));
+                    p.line(a.into(), b.into(), 0.06);
+                }
+                let side = x.signum() * if x < 0.5 { -1.0 } else { 1.0 };
+                let (a, b) = (spot(side * 0.1, 0.06), spot(side * 0.22, -0.07));
+                p.line(a.into(), b.into(), 0.07);
+            }
+            p.ink(FULL).line((0.5, 0.05), (0.5, 0.16), 0.055).line((0.3, 0.07), (0.36, 0.17), 0.055).line((0.7, 0.07), (0.64, 0.17), 0.055);
         }
     }
 }

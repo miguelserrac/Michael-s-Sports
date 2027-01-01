@@ -2,7 +2,7 @@
 // de los sensores y la grabadora. Uso: node tests/mando/mandos.js [carpeta de capturas]
 const fs = require("fs");
 const path = require("path");
-const { juego, navegador, exige, TELEFONO } = require("./comun");
+const { juego, navegador, espera, exige, elige, TELEFONO } = require("./comun");
 
 const CAPTURAS = process.argv[2];
 let ultimo = [];
@@ -219,8 +219,18 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
     q.on("pageerror", e => errores.push(e.message));
     await q.addInitScript(da => { for (const D of [DeviceMotionEvent, DeviceOrientationEvent]) D.requestPermission = () => Promise.resolve(da); addEventListener("deviceorientation", e => e.stopImmediatePropagation(), true); addEventListener("devicemotion", e => e.stopImmediatePropagation(), true) }, da);
     await q.goto(j.https + "/?via=ws"); await q.waitForFunction(() => dentro);
-    await q.click("#sens"); await q.waitForFunction(t => document.querySelector("#hoja.ver") && document.querySelector("#hoja").textContent.includes(t), texto, { timeout: 8000 });
+    await elige(q, "sensores"); await q.waitForFunction(t => document.querySelector("#hoja.ver") && document.querySelector("#hoja").textContent.includes(t), texto, { timeout: 8000 });
     await q.click("#hoja [data-act=hoja]"); exige(await q.evaluate(() => dentro && !document.querySelector("#hoja.ver")), `sensores ${que}: lo dice y sigue con el dedo`);
+    await q.waitForTimeout(1800);
+    exige(await q.evaluate(() => !document.querySelector("#entrada.ver") && !document.querySelector("#sens").hidden), "no vuelve a preguntar, pero el botón sigue ahí");
+    await o.close();
+  }
+  { // Quien prefiere el dedo no vuelve a ver la pregunta; y si cambia de idea, el botón la olvida.
+    const o = await n.newContext({ ...TELEFONO, viewport: { width: 360, height: 640 } }), q = await o.newPage(), entra = () => espera(q, () => dentro && view && performance.now() > 2200, "");
+    q.on("pageerror", e => errores.push(e.message));
+    await q.goto(j.https + "/?via=ws"); await elige(q, "dedo"); await q.reload(); await entra();
+    exige(await q.evaluate(() => !document.querySelector("#entrada.ver") && !document.querySelector("#sens").hidden), "jugar tocando: se recuerda y no vuelve a preguntar");
+    await q.click("#sens"); await q.waitForFunction(() => document.querySelector("#hoja.ver")); await q.reload(); await espera(q, () => document.querySelector("#entrada.ver"), "y si se pide activar, se olvida");
     await o.close();
   }
   exige(!errores.length, "sin errores en la página " + errores.join("; "));

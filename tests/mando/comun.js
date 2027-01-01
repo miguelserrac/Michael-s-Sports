@@ -42,12 +42,20 @@ async function espera(p, f, que, arg, timeout = 20000) {
   if (que) console.log("  ✓ " + que);
 }
 
+/// Contesta a la pregunta de entrada: «sensores» o «dedo». Recién salida no se deja pulsar un instante.
+async function elige(p, que) {
+  await espera(p, () => document.querySelector("#entrada.ver"), "pregunta cómo se quiere jugar");
+  await p.evaluate(() => new Promise(f => setTimeout(f, 400)));
+  await p.click(`#entrada [data-act=${que}]`);
+  await espera(p, () => !document.querySelector("#entrada.ver"), "");
+}
+
 /// Lo que está mal en la pantalla de ahora mismo.
 function defectos() {
   const mal = [], W = innerWidth, H = innerHeight, d = document.documentElement;
   if (d.scrollWidth > W || document.body.scrollWidth > W) mal.push(`desborda a lo ancho: ${d.scrollWidth}`);
   const visible = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return e.checkVisibility() && r.width > 0 && s.visibility !== "hidden" && s.opacity !== "0" };
-  const capa = document.querySelector("#editor.ver") || document.querySelector("#hoja.ver") || document.querySelector("#app");
+  const capa = document.querySelector("#editor.ver") || document.querySelector("#hoja.ver") || document.querySelector("#entrada.ver") || document.querySelector("#app");
   for (const e of capa.querySelectorAll("button,h1,h2,p,li,dd,select,input,.zona,.correa,.rotulo")) {
     if (!visible(e)) continue;
     const r = e.getBoundingClientRect(), que = `${e.tagName}.${e.className}#${e.id} «${(e.textContent || "").trim().slice(0, 24)}»`;
@@ -73,4 +81,4 @@ function defectos() {
   return mal;
 }
 
-module.exports = { juego, navegador, espera, exige, defectos, TELEFONO, RAIZ };
+module.exports = { juego, navegador, espera, exige, elige, defectos, TELEFONO, RAIZ };

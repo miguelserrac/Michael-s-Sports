@@ -3,7 +3,7 @@
 // quedarse sin red. Uso: node tests/mando/prueba.js [ws] [sse] [rescate]
 const fs = require("fs");
 const path = require("path");
-const { juego, navegador, espera, exige, TELEFONO, RAIZ } = require("./comun");
+const { juego, navegador, espera, exige, elige, TELEFONO, RAIZ } = require("./comun");
 
 const texto = (p, s) => p.evaluate(s => (document.querySelector(s) || {}).textContent || "", s);
 const conectado = (p, que = "conectado") => espera(p, () => document.querySelector("#pildora")?.textContent.includes("Conectado"), que);
@@ -49,7 +49,7 @@ const lanzada = async p => espera(p, () => !document.querySelector("#vista.pad .
 
 async function transporte(n, via) {
   console.log(`\n${via === "ws" ? "WebSocket" : "POST + SSE"} por HTTPS`);
-  const j = await juego({ PLAY: "bolos-10", SPEED: "3" });
+  const j = await juego({ SPEED: "3" });
   const iphone = via === "sse", ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
   const c = await n.newContext({ ...TELEFONO, viewport: { width: 360, height: 640 }, ...(iphone && { userAgent: ua }) }), p = await c.newPage(), malos = [];
   let sockets = 0, posts = 0;
@@ -65,16 +65,20 @@ async function transporte(n, via) {
   await conectado(p);
   exige(via === "ws" ? sockets === 1 && posts === 0 : sockets === 0 && posts > 0, "habla solo por donde se le ha pedido");
 
-  // Tutorial, y con sensores antes del turno: el juego pide centrar.
-  await espera(p, () => document.querySelector("#vista.lesson"), "sale el tutorial", null, 30000);
+  // Nada más entrar se pregunta cómo se quiere jugar.
   const bola = sucesos("sintetica-bowl.json", iphone);
-  await p.evaluate(l => window.quieto(l), bola.samples);
   if (iphone) {
-    exige(await p.evaluate(() => document.querySelector("#sens")?.hidden === false), "ofrece activar los sensores");
-    await p.click("#sens");
+    await p.evaluate(l => window.quieto(l), bola.samples);
+    await elige(p, "sensores");
     exige(await p.evaluate(() => pedidos.length === 2 && pedidos.every(x => x)), "pide movimiento y orientación en el mismo toque");
+  } else {
+    await espera(p, () => document.querySelector("#entrada.ver"), "sin datos del móvil, pregunta cómo se quiere jugar");
+    await p.evaluate(l => window.quieto(l), bola.samples);
   }
-  await espera(p, () => document.querySelector("#sens")?.hidden, "la web nota los sensores");
+  await espera(p, () => document.querySelector("#sens")?.hidden && !document.querySelector("#entrada.ver"), "la web nota los sensores y deja de preguntar");
+  // Tutorial, y con sensores antes del turno: el juego pide centrar.
+  j.orden("bolos-10");
+  await espera(p, () => document.querySelector("#vista.lesson"), "sale el tutorial", null, 30000);
   await p.waitForTimeout(600);
   await p.click("[data-do=begin]");
   await espera(p, () => document.querySelector("#vista.center"), "pide centrar el mando", null, 30000);
