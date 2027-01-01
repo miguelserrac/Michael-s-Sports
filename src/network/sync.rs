@@ -125,7 +125,6 @@ fn receive(
     mut library: ResMut<AvatarLibrary>,
     (mut controls, mut trackers, listening, settings): (ResMut<Controls>, ResMut<Trackers>, Res<Listening>, Res<Settings>),
     screen: Res<State<Screen>>,
-    session: Res<Session>,
     modal: Res<Modal>,
     time: Res<Time<Real>>,
     mut quiet: Local<[f32; MAX_PLAYERS]>,
