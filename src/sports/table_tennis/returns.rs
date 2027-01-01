@@ -16,7 +16,7 @@ use crate::network::{Haptic, Pad};
 use crate::play::crowd::{Gaze, Mood};
 use crate::play::hud::{Corner, Piece};
 use crate::play::movers::Debris;
-use crate::play::{Cameras, Court, fx, rank};
+use crate::play::{Cameras, Court, fx, rank, untie};
 use crate::progress::Progress;
 use crate::state::*;
 
@@ -406,7 +406,9 @@ fn finish(drill: &Drill, court: &mut Court) {
         let extra = if l.targets > 0 { format!("{} dianas", l.targets) } else { format!("{} perfectas", l.perfect) };
         format!("{} devueltas, racha de {} · {extra}", l.back, l.best)
     };
-    court.finish(rank(&marks, false, detail));
+    let mut reports = rank(&marks, false, detail);
+    untie(&mut reports, |i| drill.sides[i].lane.best, |_| "desempata la racha".into());
+    court.finish(reports);
 }
 
 #[cfg(test)]

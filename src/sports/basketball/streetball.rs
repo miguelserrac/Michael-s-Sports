@@ -331,7 +331,7 @@ fn tell(e: News, c: &mut Scrap, kit: &mut Kit, court: &mut Court, rig: &mut Came
         }
         News::End => {
             let t = usize::from(c.s.score[1] > c.s.score[0]);
-            fx::shout(&mut kit.commands, &format!("¡Ganan los {}!", TEAMS[t]).replace("los ", "las "), DYES[t], 2.6);
+            court.hail((0..6).filter(|i| c.s.bodies[*i].team == t).collect());
             sfx(&mut kit.commands, Sfx::Fanfare);
             sfx_with(&mut kit.commands, Sfx::Cheer, 1.0, 1.0);
             mood.cheer(1.0);

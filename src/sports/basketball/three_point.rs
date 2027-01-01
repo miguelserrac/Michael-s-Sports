@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::feel::{self, Shot, Verdict};
 use super::physics::{Ball, HOOP, R, Touch, ease};
-use super::rules::{self, BALLS, CARTS, Card, EACH, SECONDS};
+use super::rules::{self, BALLS, CARTS, Card, EACH, EXTRA_CART, EXTRA_SECONDS, Marks, SECONDS};
 use super::scene::{self, Digit, Net};
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::anim::{joy, woe};
@@ -18,7 +18,7 @@ use crate::network::{Haptic, Pad};
 use crate::play::crowd::{Gaze, Mood};
 use crate::play::hud::{Corner, Gauge, Piece as Plate};
 use crate::play::intro::Skip;
-use crate::play::{Actor, Court, fx, gauss, places, rank};
+use crate::play::{Actor, Court, Report, fx, gauss};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 use crate::ui::world::WorldLabel;
@@ -141,7 +141,12 @@ pub struct Contest {
     shells: Vec<Shell>,
     /// De cada balón tirado: desde dónde salió y a qué velocidad.
     tape: Vec<(Vec3, Vec3)>,
+    /// Quiénes tiran en esta ronda, en orden, y cuántos han empezado ya.
+    order: Vec<usize>,
     queue: usize,
+    /// Puntos en los desempates de quien los juega, y el carro del que está en marcha.
+    extras: Vec<Marks>,
+    extra: Option<Card>,
     step: Step,
     t: f32,
     clock: f32,
@@ -174,7 +179,25 @@ impl Contest {
     }
 
     fn cart(&self) -> usize {
-        (self.next / EACH).min(CARTS - 1)
+        (self.next / EACH).clamp(self.first(), self.last())
+    }
+
+    /// Primer y último carro de la ronda: en el desempate, uno solo.
+    fn first(&self) -> usize {
+        if self.extra.is_some() { EXTRA_CART } else { 0 }
+    }
+
+    fn last(&self) -> usize {
+        if self.extra.is_some() { EXTRA_CART } else { CARTS - 1 }
+    }
+
+    /// El cartón en el que se apunta ahora.
+    fn sheet(&self, i: usize) -> &Card {
+        self.extra.as_ref().unwrap_or(&self.cards[i])
+    }
+
+    fn marks(&self) -> Vec<Marks> {
+        self.cards.iter().zip(&self.extras).map(|(c, e)| [vec![c.points()], e.clone()].concat()).collect()
     }
 
     fn flying(&self) -> bool {
@@ -224,6 +247,16 @@ impl Glance {
 
 #[cfg(test)]
 impl Contest {
+    /// Da por acabado el minuto de todos con estos puntos.
+    pub fn level(&mut self, points: &[usize]) {
+        for (c, p) in self.cards.iter_mut().zip(points) {
+            // Un balón de cada cinco vale doble: seis puntos por carro.
+            c.shots = (0..BALLS).map(|k| k < p / 6 * EACH + p % 6).collect();
+        }
+        self.queue = self.order.len();
+        self.go(Step::Tally);
+    }
+
     pub fn glance(&self) -> Glance {
         match (self.step, self.hand) {
             (Step::Play, _) if self.walk < 1.0 => if self.walk > 0.45 { Glance::Run } else { Glance::Other },
@@ -299,7 +332,10 @@ pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, mut rig: Re
         absent: vec![false; n],
         shells: (0..BALLS).map(|k| Shell { place: Place::Shelf(1.0), sim: Ball::new(shelf(k), Vec3::ZERO), from: shelf(k) }).collect(),
         tape: vec![],
+        order: (0..n).collect(),
         queue: 0,
+        extras: vec![vec![]; n],
+        extra: None,
         step: Step::Tally,
         t: 9.0,
         clock: SECONDS,
@@ -352,18 +388,16 @@ pub fn play(mut kit: Kit, mut court: Court, mut c: ResMut<Contest>, mut s: Stuff
         Step::Reel => reel(&mut kit, c, &mut s, pressed),
         Step::Tally => {
             if c.t > 1.9 || c.hurry && c.t > 0.8 {
-                if c.queue < n { next_shooter(&mut kit, &mut court, c, &mut s) } else { finale(&mut kit, &mut court, c, &mut s) }
+                if c.queue >= c.order.len() && !play_off(&mut kit, c) {
+                    finale(&mut kit, &mut court, c, &mut s);
+                } else {
+                    next_shooter(&mut kit, &mut court, c, &mut s);
+                }
             }
         }
         Step::Finale => {
             if c.t > 3.4 {
-                let marks: Vec<Option<f32>> = c.cards.iter().map(|c| Some(c.points() as f32)).collect();
-                let detail = |i: usize| {
-                    let (points, made) = (c.cards[i].points(), c.cards[i].made());
-                    let points = if points == 1 { "1 punto".into() } else { format!("{points} puntos") };
-                    if n > 4 { points } else { format!("{points}, {made} de {BALLS}") }
-                };
-                court.finish(rank(&marks, false, detail));
+                court.finish(reports(c));
             }
         }
     }
@@ -375,24 +409,58 @@ pub fn play(mut kit: Kit, mut court: Court, mut c: ResMut<Contest>, mut s: Stuff
     s.loops.hum(Loop::Murmur, 0, lively + 0.35 * s.mood.0.max(0.0), 1.0);
 }
 
+/// Empate en cabeza: otra ronda entre quienes empatan, de un carro cada uno. `false`: ya está decidido.
+fn play_off(kit: &mut Kit, c: &mut Contest) -> bool {
+    let tied = rules::playoff(&c.marks());
+    if tied.is_empty() {
+        return false;
+    }
+    fx::shout(&mut kit.commands, "¡Desempate!", scene::GOLD, 1.5);
+    sfx(&mut kit.commands, Sfx::Bell);
+    (c.order, c.queue, c.extra) = (tied, 0, Some(Card::default()));
+    true
+}
+
+fn reports(c: &Contest) -> Vec<Report> {
+    let (marks, n) = (c.marks(), c.cards.len());
+    let detail = |i: usize| {
+        let (points, made) = (c.cards[i].points(), c.cards[i].made());
+        let points = if points == 1 { "1 punto".into() } else { format!("{points} puntos") };
+        let extra: Vec<String> = c.extras[i].iter().map(u32::to_string).collect();
+        if !extra.is_empty() {
+            return format!("{points} y {} en el desempate", extra.join(", "));
+        }
+        if n > 4 { points } else { format!("{points}, {made} de {BALLS}") }
+    };
+    rules::standings(&marks).into_iter().enumerate().map(|(i, place)| Report { place, mark: Some(c.cards[i].points() as f32), detail: detail(i), stats: default() }).collect()
+}
+
 fn next_shooter(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff) {
-    let i = c.queue;
+    let i = c.order[c.queue];
     c.queue += 1;
+    if let Some(x) = &mut c.extra {
+        *x = Card::default();
+    }
     court.begin_turn(i);
     c.hurry = false;
     c.tape.clear();
     for (k, x) in c.shells.iter_mut().enumerate() {
         *x = Shell { place: Place::Shelf(-0.02 * k as f32), sim: Ball::new(shelf(k), Vec3::ZERO), from: shelf(k) };
     }
-    (c.clock, c.started, c.next, c.walk, c.hand, c.pending, c.want) = (SECONDS, false, 0, 1.0, Hand::Free(1.0), None, false);
+    let from = c.first();
+    if c.extra.is_some() {
+        // Solo está su carro: los demás balones, fuera.
+        c.shells.iter_mut().enumerate().filter(|(k, _)| k / EACH != from).for_each(|(_, x)| x.place = Place::Gone);
+    }
+    (c.clock, c.started, c.next, c.walk, c.hand, c.pending, c.want) = (if c.extra.is_some() { EXTRA_SECONDS } else { SECONDS }, false, from * EACH, 1.0, Hand::Free(1.0), None, false);
     (c.idle, c.auto, c.wait, c.last, c.slip) = (0.0, false, 0.4, None, 0.0);
     c.joys.fill(None);
     // Sale desde detrás del primer carro, sin cruzar media pista.
     for (a, mut t, mut anim) in &mut s.actors {
         anim.relax();
         if a.0 == i {
-            t.translation = on_arc(angle(0) - 0.42, RANGE + 1.6);
-            t.rotation = facing(spot(0) - t.translation);
+            t.translation = on_arc(angle(from) - 0.42, RANGE + 1.6);
+            t.rotation = facing(spot(from) - t.translation);
             anim.play(Anim::Idle);
         }
     }
@@ -405,8 +473,8 @@ fn next_shooter(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff
     if let Some(e) = s.who.iter().find(|w| w.1.0 == i).map(|w| w.0) {
         fx::name_over(kit, e, i, &court.session, 2.05);
     }
-    let (eye, look, fov) = behind(angle(0));
-    if c.queue > 1 {
+    let (eye, look, fov) = behind(angle(from));
+    if c.queue > 1 || c.extra.is_some() {
         s.rig.cut_to(eye + Vec3::new(-0.9, 0.7, 1.6), look, fov);
         sfx(&mut kit.commands, Sfx::Whoosh);
     }
@@ -421,7 +489,7 @@ fn enter(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff) {
     if ready && !court.bot(i) {
         court.pad(i, "Prepárate", "Pulsa para coger un balón", false, pad(court, i));
     }
-    let there = s.actors.iter().find(|a| a.0.0 == i).is_none_or(|a| a.1.translation.distance(spot(0)) < 0.1);
+    let there = s.actors.iter().find(|a| a.0.0 == i).is_none_or(|a| a.1.translation.distance(spot(c.first())) < 0.1);
     if ready && there && c.t > 1.0 || c.t > 12.0 {
         sfx(&mut kit.commands, Sfx::Whistle);
         fx::shout(&mut kit.commands, "¡Ya!", scene::CORAL, 0.8);
@@ -484,7 +552,7 @@ fn shoot_out(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, m
         fx::slow_mo(kit, 2.0, 0.25);
     }
     // De carro a carro.
-    let done = c.next >= BALLS;
+    let done = c.next >= (c.last() + 1) * EACH;
     if c.walk < 1.0 {
         c.walk = (c.walk + dt / RUN).min(1.0);
         if c.walk >= 1.0 {
@@ -544,7 +612,7 @@ fn shoot_out(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, m
                 c.hand = Hand::Free(0.0);
                 sfx_with(&mut kit.commands, Sfx::Whoosh, 0.35, 1.3);
                 court.buzz(i, Haptic::Hit);
-                if c.next.is_multiple_of(EACH) && c.next < BALLS {
+                if c.next.is_multiple_of(EACH) && c.next < (c.last() + 1) * EACH {
                     c.walk = -0.32 / RUN;
                     let left = CARTS - c.next / EACH;
                     if left == 1 {
@@ -674,7 +742,8 @@ fn count(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, i: us
     }
     c.shells[k].place = Place::Done(0.0);
     let b = c.shells[k].sim;
-    let card = &mut c.cards[i];
+    let extra = c.extra.is_some();
+    let card = c.extra.as_mut().unwrap_or(&mut c.cards[i]);
     // Los balones vuelan casi lo mismo, pero uno que baila en el aro puede contar después.
     while card.shots.len() <= k {
         card.shots.push(false);
@@ -697,7 +766,9 @@ fn count(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, i: us
         return;
     }
     court.stat(i, "threes", 1.0);
-    court.best(i, "streak", c.cards[i].streak().1 as f32);
+    if !extra {
+        court.best(i, "streak", c.cards[i].streak().1 as f32);
+    }
     let lucky = b.iron && b.glass;
     if lucky {
         court.stat(i, "lucky", 1.0);
@@ -724,7 +795,10 @@ fn count(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff, i: us
 fn summary(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff) {
     let Some(i) = court.game.turn else { return };
     let (first, best) = c.cards[i].streak();
-    if best >= 4 && !c.hurry && !c.auto && c.tape.len() >= first + best {
+    if let Some(x) = &c.extra {
+        c.extras[i].push(x.points());
+        tally(kit, court, c, s);
+    } else if best >= 4 && !c.hurry && !c.auto && c.tape.len() >= first + best {
         c.reel = (first + best - best.min(REEL)..first + best).collect();
         c.shown = 0;
         for x in &mut c.shells {
@@ -760,17 +834,18 @@ fn reel(kit: &mut Kit, c: &mut Contest, s: &mut Stuff, pressed: bool) {
 fn tally(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff) {
     let Some(i) = court.game.turn else { return };
     c.go(Step::Tally);
-    court.watch(i, format!("{} puntos", c.cards[i].points()), "¡Buen turno!");
+    court.watch(i, format!("{} puntos", c.sheet(i).points()), "¡Buen turno!");
     sfx_with(&mut kit.commands, Sfx::Clap, 0.8, 1.0);
     show_off(c, s);
 }
 
 /// De frente a quien acaba de tirar, que lo celebra o se lamenta.
 fn show_off(c: &mut Contest, s: &mut Stuff) {
-    let i = c.queue - 1;
-    let points = c.cards[i].points();
-    let best = c.cards.iter().take(c.queue).map(Card::points).max().unwrap_or(0);
-    c.joys[i] = Some(if points >= 12 && points == best { joy(i) } else if points < 8 { woe(i) } else { Anim::Clap });
+    let i = c.order[c.queue - 1];
+    let points = c.sheet(i).points();
+    let best = c.order[..c.queue].iter().map(|k| if c.extra.is_some() { c.extras[*k].last().copied().unwrap_or(0) } else { c.cards[*k].points() }).max().unwrap_or(0);
+    let (good, poor) = if c.extra.is_some() { (3, 2) } else { (12, 8) };
+    c.joys[i] = Some(if points >= good && points == best { joy(i) } else if points < poor { woe(i) } else { Anim::Clap });
     s.mood.cheer(points as f32 / 26.0);
     let Some(at) = s.actors.iter().find(|a| a.0.0 == i).map(|a| a.1.translation) else { return };
     let f = (HOOP - at).with_y(0.0).normalize();
@@ -782,12 +857,11 @@ fn finale(kit: &mut Kit, court: &mut Court, c: &mut Contest, s: &mut Stuff) {
     court.game.turn = None;
     court.hud.turn = None;
     let n = court.n();
-    let marks: Vec<i32> = c.cards.iter().map(|c| -(c.points() as i32)).collect();
-    let place = places(&marks);
-    let first = place.iter().position(|p| *p == 1).unwrap_or(0);
-    let tie = place.iter().filter(|p| **p == 1).count() > 1;
-    let text = if n == 1 { format!("{} puntos", c.cards[0].points()) } else if tie { "¡Empate!".into() } else { format!("¡Gana {}!", court.session.name(first)) };
-    fx::shout(&mut kit.commands, &text, PLAYER_COLORS[first], 2.8);
+    let place = rules::standings(&c.marks());
+    court.hail((0..n).filter(|i| place[*i] == 1).collect());
+    if n == 1 {
+        fx::shout(&mut kit.commands, &format!("{} puntos", c.cards[0].points()), PLAYER_COLORS[0], 2.8);
+    }
     sfx(&mut kit.commands, Sfx::Fanfare);
     sfx(&mut kit.commands, Sfx::Cheer);
     s.mood.cheer(1.0);
@@ -840,14 +914,15 @@ fn people(court: &Court, c: &mut Contest, s: &mut Stuff, dt: f32) {
             }
             stride(&mut t, goal, 3.4, dt);
             anim.look = s.gaze.0.map(Target::World);
-            let cheer = c.cards.get(me.unwrap_or(0)).is_some_and(|c| c.hot() >= 3);
+            let cheer = me.is_some_and(|m| c.sheet(m).hot() >= 3);
             anim.play(if cheer { Anim::Clap } else { [Anim::Watch, Anim::ArmsCrossed, Anim::Hips, Anim::Idle][(i + c.queue) % 4] });
             continue;
         }
         let k = c.cart();
         match c.step {
             Step::Enter => {
-                let goal = Transform::from_translation(spot(0)).with_rotation(facing(HOOP - spot(0)));
+                let at = spot(c.first());
+                let goal = Transform::from_translation(at).with_rotation(facing(HOOP - at));
                 stride(&mut t, goal, 4.5, dt);
                 anim.look = Some(Target::World(HOOP));
                 anim.play(Anim::Idle);
@@ -918,7 +993,7 @@ fn stride(t: &mut Transform, goal: Transform, speed: f32, dt: f32) {
 
 /// Balones y red, donde toca.
 fn props(c: &mut Contest, s: &mut Stuff, dt: f32) {
-    let i = c.queue.saturating_sub(1);
+    let i = c.order[c.queue.saturating_sub(1)];
     let hold = s.actors.iter().find(|a| a.0.0 == i).map(|a| a.1.transform_point(in_hands(a.2)));
     let away = matches!(c.step, Step::Enter | Step::Play) && c.cart() == 0;
     c.second = (c.second + if away { -dt } else { dt } / 0.35).clamp(0.0, 1.0);
@@ -984,11 +1059,16 @@ fn board(kit: &mut Kit, court: &mut Court, c: &Contest, s: &mut Stuff) {
     let n = court.n();
     for i in 0..n {
         court.hud.scores[i] = c.cards[i].points().to_string();
+        // Lo del desempate, debajo: no cambia los puntos del minuto.
+        let mut extra: Vec<String> = c.extras[i].iter().map(u32::to_string).collect();
+        if let Some(x) = c.extra.as_ref().filter(|_| court.game.turn == Some(i) && matches!(c.step, Step::Enter | Step::Play | Step::Buzzer)) {
+            extra.push(x.points().to_string());
+        }
+        court.hud.notes[i] = if extra.is_empty() { String::new() } else { format!("y {}", extra.join(" · ")) };
     }
     let on = matches!(c.step, Step::Enter | Step::Play | Step::Buzzer);
     let left = c.clock.max(0.0).ceil() as u32;
-    let me = c.queue.saturating_sub(1);
-    let points = c.cards[me].points();
+    let points = c.sheet(c.order[c.queue.saturating_sub(1)]).points();
     let want = [scene::figures(left), scene::figures(points)];
     for (d, mut m) in &mut s.digits {
         let mesh = scene::digit(kit, want[d.0][d.1]);
@@ -1003,9 +1083,10 @@ fn board(kit: &mut Kit, court: &mut Court, c: &Contest, s: &mut Stuff) {
         return;
     };
     court.hud.clock = left.to_string();
-    court.hud.subtitle = format!("Carro {} de {CARTS}", c.cart() + 1);
-    court.hud.pin("carros", 0, None, Corner::TopLeft, Plate::Racks { shots: c.cards[i].shots.clone(), carts: CARTS, each: EACH });
-    let hot = c.cards[i].hot();
+    court.hud.subtitle = if c.extra.is_some() { "Desempate".into() } else { format!("Carro {} de {CARTS}", c.cart() + 1) };
+    let shots = c.sheet(i).shots.iter().skip(c.first() * EACH).copied().collect();
+    court.hud.pin("carros", 0, None, Corner::TopLeft, Plate::Racks { shots, carts: c.last() + 1 - c.first(), each: EACH });
+    let hot = c.sheet(i).hot();
     if hot >= 3 {
         court.hud.pin("racha", 0, None, Corner::TopLeft, Plate::Combo { n: hot as u32, text: "¡Seguidos!".into() });
     } else {
@@ -1024,7 +1105,7 @@ fn board(kit: &mut Kit, court: &mut Court, c: &Contest, s: &mut Stuff) {
         let g = Gauge { label: "Fuerza".into(), value: (k(power) * 50.0).round() / 50.0, color: if good { hex(0x35c98f) } else { hex(0xff8a5c) }, sweet: Some((k(c.usual[i] - a.slack), k(c.usual[i] + a.slack))) };
         court.hud.pin("fuerza", 0, None, Corner::BottomLeft, Plate::Power(g));
     }
-    let last = c.queue == n && n > 1;
+    let last = c.queue == n && n > 1 && c.extra.is_none();
     court.hud.hint = if bot && !court.people().is_empty() && !c.hurry {
         "Pulsa una tecla para ir más deprisa".into()
     } else if !bot && !c.started && c.step == Step::Play {
@@ -1078,6 +1159,7 @@ mod tests {
     fn a_full_round_fits_in_a_minute() {
         // Lo que tarda cada balón: coger, apuntar un segundo y soltar; y cuatro carreras.
         let ball = 0.26 + 0.20 + 1.0 + FLICK;
+        assert!(ball * EACH as f32 + 2.0 < EXTRA_SECONDS);
         assert!(ball * BALLS as f32 + (RUN + 0.3) * 4.0 < SECONDS);
     }
 

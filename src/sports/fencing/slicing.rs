@@ -249,7 +249,7 @@ fn tell(e: News, s: &mut Stall, kit: &mut Kit, court: &mut Court, cams: &mut Cam
             mood.cheer(1.0);
             fx::hooray(kit, spot(who) + Vec3::Y * 2.0);
             let last = s.t.men[who].wins >= WINS;
-            fx::shout(&mut kit.commands, &if last { format!("¡Gana {}!", court.session.name(who)) } else { format!("Ronda para {}", court.session.name(who)) }, lighten(PLAYER_COLORS[who], 0.05), 1.6);
+            if last { court.hail(vec![who]) } else { fx::shout(&mut kit.commands, &format!("Ronda para {}", court.session.name(who)), lighten(PLAYER_COLORS[who], 0.05), 1.6) }
             for i in 0..2 {
                 let joys = s.joys + i;
                 stuff.act(i, |p| { p.blade = None; p.play(if i == who { anim::joy(joys) } else { anim::woe(joys) }); });

@@ -20,7 +20,7 @@ use crate::network::{Haptic, Pad};
 use crate::play::hud::{Corner, Gauge, Piece};
 use crate::play::intro::Skip;
 use crate::play::replay::Recorded;
-use crate::play::{Actor, Court, crowd, fx, gauss, rank};
+use crate::play::{Actor, Court, Report, crowd, fx, gauss, leaders, rank, untie};
 use crate::progress::Progress;
 use crate::sky;
 use crate::sports::golf::craft::firm;
@@ -302,9 +302,7 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
         }
         Step::Finale => {
             if r.t > 3.0 {
-                let marks: Vec<Option<f32>> = r.cards.iter().map(|c| Some(c.points as f32)).collect();
-                let cards = r.cards.clone();
-                court.finish(rank(&marks, false, |i| if n < 5 { format!("{} puntos, {} al vuelo", cards[i].points, cards[i].catches) } else { format!("{} puntos", cards[i].points) }));
+                court.finish(reports(&r.cards));
             }
         }
     }
@@ -757,6 +755,14 @@ pub fn names(r: Option<Res<Round>>, mut labels: Query<&mut WorldLabel>) {
     }
 }
 
+/// Con los mismos puntos, gana quien más haya hecho coger al vuelo.
+fn reports(cards: &[Card]) -> Vec<Report> {
+    let marks: Vec<Option<f32>> = cards.iter().map(|c| Some(c.points as f32)).collect();
+    let mut v = rank(&marks, false, |i| if cards.len() < 5 { format!("{} puntos, {} al vuelo", cards[i].points, cards[i].catches) } else { format!("{} puntos", cards[i].points) });
+    untie(&mut v, |i| cards[i].catches, |i| format!("desempata con {} al vuelo", cards[i].catches));
+    v
+}
+
 fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, actors: &mut Actors) {
     let n = court.n();
     court.game.turn = None;
@@ -764,10 +770,10 @@ fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
     r.mouthful = None;
     let top = r.cards.iter().map(|c| c.points).max().unwrap_or(0);
     let low = r.cards.iter().map(|c| c.points).min().unwrap_or(0);
-    let won: Vec<usize> = (0..n).filter(|i| r.cards[*i].points == top).collect();
-    let text = if n == 1 { format!("{top} puntos") } else if won.len() > 1 { "¡Empate!".into() } else { format!("¡Gana {}!", court.session.name(won[0])) };
+    let won = leaders(&reports(&r.cards));
+    court.hail(won.clone());
     let c = &mut kit.commands;
-    fx::shout(c, &text, PLAYER_COLORS[won[0]], 2.8);
+    if n == 1 { fx::shout(c, &format!("{top} puntos"), PLAYER_COLORS[0], 2.8) }
     [Sfx::Fanfare, Sfx::Cheer, Sfx::Bark].into_iter().for_each(|s| sfx(c, s));
     w.crowd.cheer(1.0);
     let kiko = r.kiko;
@@ -786,8 +792,8 @@ fn finale(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
         anim.relax();
         anim.look = None;
         let mine = r.cards[a.0].points;
-        anim.play(if mine == top { joy(a.0) } else if mine == low { woe(a.0) } else { Anim::Clap });
-        if mine == top {
+        anim.play(if won.contains(&a.0) { joy(a.0) } else if mine == low { woe(a.0) } else { Anim::Clap });
+        if won.contains(&a.0) {
             hats.push(t.translation + Vec3::Y * 2.4);
         }
     }

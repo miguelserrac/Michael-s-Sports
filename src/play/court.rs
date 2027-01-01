@@ -222,6 +222,14 @@ impl Court<'_, '_> {
         *v = v.max(value);
     }
 
+    /// Anuncia ya quién gana, a lo grande. Solo hace falta si la actividad celebra el final antes de
+    /// `finish`; si no, sale solo.
+    pub fn hail(&mut self, winners: Vec<usize>) {
+        if self.n() > 1 && self.game.drill.is_none() {
+            self.game.hail.who = Some(winners);
+        }
+    }
+
     pub fn finish(&mut self, reports: Vec<Report>) {
         self.game.finish(reports);
     }

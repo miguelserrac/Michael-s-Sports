@@ -12,7 +12,7 @@ use crate::audio::{Sfx, sfx};
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::play::hud::{Frames, Piece};
-use crate::play::{fx, gauss, rank};
+use crate::play::{Report, fx, gauss, leaders, rank, untie};
 use crate::state::*;
 use crate::ui::scenery::CameraRig;
 
@@ -52,8 +52,7 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
         b.end = Some(t - h.court.dt());
         stage.run(&mut h, "");
         if t <= 0.0 {
-            let marks: Vec<_> = b.sheets.iter().map(|s| Some(s.score() as f32)).collect();
-            h.court.finish(rank(&marks, false, |i| brief(n, b.sheets[i].summary())));
+            h.court.finish(reports(&b.sheets));
         }
         return;
     }
@@ -103,10 +102,23 @@ pub fn play(mut h: Hall, mut stage: ResMut<Stage>, mut b: ResMut<Ten>) {
         }
         None => {
             b.end = Some(2.6);
-            let best = (0..n).max_by_key(|i| b.sheets[*i].score()).unwrap_or(0);
-            stage.farewell(&mut h, best);
+            let won = leaders(&reports(&b.sheets));
+            stage.farewell(&mut h, won[0]);
+            h.court.hail(won);
         }
     }
+}
+
+/// Con los mismos puntos, gana quien ha hecho más plenos.
+fn reports(sheets: &[Sheet]) -> Vec<Report> {
+    let marks: Vec<_> = sheets.iter().map(|s| Some(s.score() as f32)).collect();
+    let mut v = rank(&marks, false, |i| brief(sheets.len(), sheets[i].summary()));
+    untie(&mut v, |i| sheets[i].marks().0, |i| format!("desempata con {}", fulls(sheets[i].marks().0)));
+    v
+}
+
+pub fn fulls(n: usize) -> String {
+    if n == 1 { "1 pleno".into() } else { format!("{n} plenos") }
 }
 
 /// Con muchos en la tabla final solo cabe la cifra.

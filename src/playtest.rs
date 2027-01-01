@@ -659,6 +659,68 @@ fn whose_turn_it_is_is_said_out_loud() {
     }
 }
 
+/// Al acabar se dice en grande quién gana, una sola vez, y la tabla espera a que se lea. Jugando sin
+/// rivales no hay a quién aclamar.
+#[test]
+fn the_winner_is_hailed_before_the_table() {
+    use crate::play::Report;
+    use crate::play::hail::Banner;
+    use crate::play::results::Board;
+    for (total, celebrated) in [(3, false), (3, true), (1, false)] {
+        let mut g = Playtest::new();
+        g.play(ActivityId::HundredPins, 0, 1, total);
+        g.until(20.0, "juego", |g| g.phase() == Phase::Play);
+        g.run(4.0);
+        if celebrated {
+            // Un deporte que lo anuncia él, antes de acabar.
+            g.app.world_mut().resource_mut::<Match>().hail.who = Some(vec![1]);
+            g.run(3.2);
+        }
+        g.app.world_mut().resource_mut::<Match>().finish((0..total).map(|i| Report { place: if i == 1 || total == 1 { 1 } else { 2 }, ..default() }).collect());
+        let (start, mut seen) = (g.seconds, 0.0);
+        while g.count::<Board>() == 0 {
+            g.step();
+            assert!(g.seconds - start < 6.0, "la tabla no llega");
+            seen += if g.count::<Banner>() > 0 { g.dt } else { 0.0 };
+        }
+        let wait = g.seconds - start;
+        if total > 1 && !celebrated {
+            assert!(seen > 2.3 && wait > 2.5, "{seen} {wait}");
+        } else {
+            assert!(wait < 1.6 && seen < 0.6, "{seen} {wait}");
+        }
+    }
+}
+
+/// Cuánto se empata, de verdad, en cada actividad: partidas de CPU a la vez, y de sus marcas, cuántas
+/// mesas de dos y de cuatro acabarían con dos o más en cabeza. `cargo test how_often_ties -- --ignored --nocapture`
+#[test]
+#[ignore = "mide, no comprueba"]
+fn how_often_ties() {
+    let games = std::env::var("GAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(3);
+    for id in ActivityId::ALL.into_iter().filter(|id| wanted(id.spec().slug)) {
+        let n = id.spec().players.1;
+        let mut marks = vec![];
+        for _ in 0..games {
+            let mut g = Playtest::new().coarse(20.0);
+            g.play(id, 0, 0, n);
+            g.fool(2400.0);
+            marks.extend(g.game().reports.iter().filter_map(|r| r.mark));
+        }
+        let ties = |k: usize| {
+            let hits = (0..20000).filter(|_| {
+                let hand: Vec<f32> = rand::seq::index::sample(&mut rand::rng(), marks.len(), k).iter().map(|i| marks[i]).collect();
+                let top = hand.iter().fold(f32::MIN, |a, b| a.max(if id.spec().mark.lower { -b } else { *b }));
+                hand.iter().filter(|m| if id.spec().mark.lower { -**m } else { **m } == top).count() > 1
+            }).count();
+            hits as f32 / 200.0
+        };
+        if marks.len() >= 4 {
+            println!("{:18} {:3} marcas: a dos, {:4.1} %; a cuatro, {:4.1} %", id.spec().slug, marks.len(), ties(2), ties(4));
+        }
+    }
+}
+
 /// En todo lo que va por turnos, los tres primeros han jugado ya en minuto y medio.
 #[test]
 fn everyone_gets_a_turn_soon() {

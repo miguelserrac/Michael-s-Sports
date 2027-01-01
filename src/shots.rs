@@ -243,6 +243,7 @@ fn shots() {
     pieces(&mut s);
     finales(&mut s);
     signs(&mut s);
+    hails(&mut s);
     if std::env::var("PART").is_err() {
         activities(&mut s);
     }
@@ -375,6 +376,33 @@ fn signs(s: &mut Studio) {
         s.snap(&name);
         s.act(UiAction::ExitToMenu);
         s.app.world_mut().resource_mut::<Seats>().0[0].keyboard = false;
+        s.run(0.3);
+    }
+}
+
+/// El rótulo de quien gana, sobre la escena en la que sale.
+fn hails(s: &mut Studio) {
+    use crate::play::Report;
+    for (name, n, teams, places) in [
+        ("sign-win", 4, None, vec![2, 1, 3, 4]),
+        ("sign-win-pair", 4, Some(vec![0, 1, 0, 1]), vec![1, 3, 1, 3]),
+        ("sign-win-team", 8, Some(vec![0, 1, 0, 1, 0, 1, 0, 1]), vec![1, 5, 1, 5, 1, 5, 1, 5]),
+        ("sign-win-tie", 8, None, vec![1, 1, 1, 1, 1, 1, 1, 1]),
+    ] {
+        if !s.wants(name) {
+            continue;
+        }
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::HundredPins);
+        s.app.world_mut().resource_mut::<Lobby>().players = n;
+        s.act(UiAction::Start);
+        s.act(UiAction::Begin);
+        s.run(9.0);
+        let mut game = s.app.world_mut().resource_mut::<Match>();
+        game.teams = teams;
+        game.finish(places.into_iter().map(|place| Report { place, ..default() }).collect());
+        s.run(1.6);
+        s.snap(name);
+        s.act(UiAction::ExitToMenu);
         s.run(0.3);
     }
 }
@@ -839,7 +867,7 @@ fn finales(s: &mut Studio) {
     }
     if s.wants("results-climb") {
         results(s, 4, wins.clone(), None);
-        s.run(2.0);
+        s.run(4.0);
         s.act(UiAction::Page(1));
         s.run(1.2);
         s.snap("results-climb1");

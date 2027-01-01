@@ -462,7 +462,7 @@ fn advance(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, ca
                         cams.main.aim(Vec3::new(9.0, 5.0, -22.0), Vec3::new(-1.0, 1.2, -4.0), 0.75);
                         cams.main.speed = 0.9;
                     }
-                    Next::Over => over(p, kit, cams, mood),
+                    Next::Over => over(p, kit, court, cams, mood),
                     _ => {
                         p.cast();
                         p.go(Step::Ready);
@@ -743,13 +743,9 @@ fn live(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, s: &mut Stuff, cams:
     p.t = 0.45;
 }
 
-fn over(p: &mut Ballpark, kit: &mut Kit, cams: &mut Cameras, mood: &mut Mood) {
+fn over(p: &mut Ballpark, kit: &mut Kit, court: &mut Court, cams: &mut Cameras, mood: &mut Mood) {
     p.go(Step::Over);
-    let (text, c) = match p.game.winner() {
-        Some(t) => (format!("¡Ganan {}!", ["las Olas", "los Soles"][t]), DYES[t]),
-        None => ("¡Empate!".into(), hex(0x3a9bd0)),
-    };
-    fx::shout(&mut kit.commands, &text, c, 3.0);
+    court.hail((0..court.n()).filter(|i| p.game.winner().is_none_or(|t| p.teams[*i] == t)).collect());
     sfx(&mut kit.commands, Sfx::Fanfare);
     sfx_with(&mut kit.commands, Sfx::Cheer, 1.0, 1.0);
     mood.cheer(1.0);
