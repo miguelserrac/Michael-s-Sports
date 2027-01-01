@@ -55,12 +55,14 @@ Las cabeceras pueden ser mínimas (assert, limits, stdint, stdlib, string…), p
 | `state.rs` | `Screen`, `Modal`, `Lobby` (deporte, actividad, participantes, nivel, momento del día), `Seats` (8 asientos: personas y CPU), `Session` (jugadores de la partida) |
 | `catalog.rs` | Tipos `Sport` (15), `ActivityId` (24), `SportDef`, `Spec`, `Badge`, `Champion`. Las fichas están en cada deporte |
 | `sports/<deporte>/` | Un deporte: su ficha (`DEF`), sus reglas puras con tests, su escena y su juego. **Nada de fuera de la carpeta sabe cómo es por dentro** |
-| `play/` | El marco común (ver abajo): `mod` (fases), `court` (`Court`), `views` (pantalla dividida: `Cameras`), `hud`, `tutorial`, `intro` (presentación), `results`, `replay`, `crowd`, `fx`, `movers` |
-| `motion/` | Gestos: `mod` (tipos y ejes), `detect` (funciones puras de muestras a `Act`), `touch` (lo mismo desde el dedo y el teclado) |
+| `play/` | El marco común (ver abajo): `mod` (fases), `court` (`Court`), `views` (pantalla dividida: `Cameras`), `hud`, `tutorial`, `intro` (presentación), `results`, `replay`, `crowd`, `fx`, `movers`, `ball` (pelota visible de lejos), `cue` (pistas y carteles por delante de todo), `call` («¡Te toca!»), `hail` (quién gana), `cheers` (reacciones del móvil) |
+| `motion/` | Gestos: `mod` (tipos y ejes), `detect` (funciones puras de muestras a `Act`; `Tracker::now` es el móvil en este instante), `touch` (lo mismo desde el dedo y el teclado), `lag` (lo que tarda la raqueta en moverse) |
 | `island/` | Isla Brisa: un solo mundo en metros; `venue(deporte)` da la sede y `settle` coloca la isla para que esa sede quede en el origen, mirando a −Z |
 | `pulse.rs` | Calidad automática: mide los fotogramas y decide `Picture` (calidad, resolución del 3D y vistas), que leen cielo, cámaras y público; registro y rótulo de `F3` |
 | `progress/` | Habilidad, insignias, récords: `skill` y `badges` son fórmulas puras |
 | `training/` | Los 15 retos con medalla (`Drill`) |
+| `tour.rs` | «Tarde en la isla»: el torneo de 3, 5 o 7 pruebas |
+| `desktop.rs`, `build.rs` | Lo de Windows: una sola copia, pantalla encendida y aviso de error; icono y versión del `.exe` |
 | `input.rs` | Teclado y ratón → `Nav` (menús) y `Move`/`Controls` (juego) |
 | `storage.rs` | `avatars.json`, `progress.json`, `records.json` y `settings.json` junto al ejecutable; escritura atómica y tolerante a archivos viejos o rotos |
 | `audio.rs`, `music.rs`, `deck.rs` | Efectos sintetizados (`Sfx`), banda sonora de la carpeta del usuario (`Cue`) y tocadiscos con fundidos |
@@ -68,7 +70,7 @@ Las cabeceras pueden ser mínimas (assert, limits, stdint, stdlib, string…), p
 | `sky.rs`, `decor.rs`, `props.rs` | Sol, bruma y nubes (`Look`); agua, muros, gradas y piezas de decorado; objetos sueltos |
 | `booth.rs`, `podium.rs` | Retratos, iconos y fotos de las tarjetas; podio y confeti |
 | `avatar/` | `spec` (rasgos), `rig` (23 huesos), `body`, `hair`, `build`, `face`, `anim` |
-| `network/` | `server` (axum + tokio en su hilo, HTTP y HTTPS), `tls`, `protocol`, `outbox`, `menu` (botones de cada pantalla para el móvil 1), `sync` (asientos, vistas, gestos), `web/` (el mando: `index.html` es el esqueleto y `server::PAGE` le mete dentro `estilo.css`, `avatar.js`, `mandos.js` con el dibujo y el tacto de cada gesto, y `app.js`) |
+| `network/` | `server` (axum + tokio en su hilo, HTTP y HTTPS), `tls`, `protocol`, `outbox`, `limits` (topes por IP y por móvil), `menu` (botones de cada pantalla para el móvil 1), `sync` (asientos, vistas, gestos), `web/` (el mando: `index.html` es el esqueleto y `server::PAGE` le mete dentro `estilo.css`, `avatar.js`, `mandos.js` con el dibujo y el tacto de cada gesto, y `app.js`) |
 | `ui/` | `mod` (acciones y flujo), `screens`, `people` (entrenamiento, perfiles, récords), `padtest`, `overlays`, `icons` (dibujados por código), `anim` (entradas, salidas, gráficas y sonidos a su tiempo), `widgets`, `nav`, `corner`, `morph`, `scenery` (cámara y fondos), `world` (rótulos sobre el 3D) |
 | `playtest.rs` | Partidas enteras sin ventana, con 1 y con el máximo de jugadores |
 | `shots.rs` | Capturas |
@@ -85,7 +87,7 @@ play::install(app, ActivityId::Golf, setup, play);
 
 - `setup` corre al entrar, con la isla ya colocada en su sede: **el origen es la sede y se juega hacia −Z**. Monta la escena bajo `fx::scene_root` e inserta su recurso con el estado inicial (todo desde cero: también sirve para la revancha).
 - `play` corre en cada fotograma de la fase `Play`, nunca durante una repetición. Pide un `Court`:
-  - `court.moves()` son los gestos de las personas (`Grab`, `Drop`, `Throw(Swing)`, `Swing(Swing)`, `Stroke`, `Hop`, `Key`), ya iguales vengan de sensores, dedo o teclado. `court.control(i)` es el estado continuo (`aim`, `lean`, `wheel`, `blade`, `grip`, `held`, `draw`).
+  - `court.moves()` son los gestos de las personas (`Grab`, `Drop`, `Throw(Swing)`, `Swing(Swing)`, `Stroke`, `Hop`, `Key`), ya iguales vengan de sensores, dedo o teclado. `court.control(i)` es el estado continuo (`aim`, `lean`, `wheel`, `blade`, `grip`, `held`, `draw`). `court.hand(i)` es la orientación del móvil sin esperas, para lo que se ve moverse con la mano (la raqueta de tenis: `AvatarAnim::racket`).
   - `court.pad(i, título, texto, activo, Pad::new(gesto).grip("…").keys(…).hint(…).gauge(…))` pone el mando en cada fotograma; `court.watch` para quien mira. Solo llegan gestos de quien tiene el mando **activo**.
   - `court.bot(i)` dice si lo lleva la CPU ahora mismo; `court.prowess(i)` lo bien que juega (0–1; el campeón, 1).
   - Por turnos: `court.begin_turn(i)`, luego `court.ready()` hasta que diga que sí (pide centrar el mando), y `court.turn_time()`. **Todo turno tiene un tope de tiempo**: si la persona no hace nada, se tira solo.
@@ -100,7 +102,7 @@ play::install(app, ActivityId::Golf, setup, play);
 
 El móvil solo envía datos (~60 Hz, en lotes): marca de tiempo, cuaternión, velocidad angular y aceleración. **Los gestos se detectan en el PC**, en `motion/detect.rs`. Los ejes del W3C (x este, y norte, z arriba) pasan a la escena como (x, z, −y): identidad = móvil tumbado boca arriba con el borde superior hacia la tele. El eje largo del móvil es −Z. «Centrar» guarda solo el giro horizontal como cero. `rotationRate` da alpha, beta y gamma sobre x, y, z, y el iPhone da la aceleración con el signo contrario: la web lo iguala y `tests/mando/mandos.js` lo comprueba.
 
-Las trazas van en `tests/traces/*.json` y se vuelven tests solas (`motion/trials.rs`); las `sintetica-*` salen de un brazo simulado. **Para grabar una de verdad**: en el móvil, con los sensores activados, mantener pulsado «Conectado» 2 segundos, elegir el gesto, «Empezar», hacerlo tantas veces como se haya dicho y «Descargar».
+Las trazas van en `tests/traces/*.json` y se vuelven tests solas (`motion/trials.rs`); las `sintetica-*` salen de un brazo simulado. **Para grabar una de verdad**: en el móvil, con los sensores activados, mantener pulsado «Conectado» 2 segundos, elegir el gesto y, si se sabe, la fuerza y hacia dónde (en el tenis, adónde se quiere mandar la bola), «Empezar», hacerlo tantas veces como se haya dicho y «Descargar».
 
 ### Detalles que conviene saber
 

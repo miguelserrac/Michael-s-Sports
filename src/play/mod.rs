@@ -12,6 +12,7 @@ pub mod call;
 pub mod cheers;
 pub mod court;
 pub mod crowd;
+pub mod cue;
 pub mod fx;
 pub mod hail;
 pub mod hud;
@@ -105,6 +106,8 @@ pub struct Match {
     pub relay: crate::training::Relay,
     /// En el test de forma, el rótulo del botón que sigue.
     pub then: Option<&'static str>,
+    /// Cómo va el torneo, si esta partida es una de sus pruebas.
+    pub tour: Option<crate::tour::Stage>,
     /// Lo ganado: habilidad, insignias y récords. Lo rellena `progress` al acabar.
     pub gains: Vec<crate::progress::Gain>,
     /// Resultado ya anotado.
@@ -311,6 +314,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, listen.after(crate::network::SendViews));
     fx::plugin(app);
     ball::plugin(app);
+    cue::plugin(app);
     movers::plugin(app);
     hud::plugin(app);
     cheers::plugin(app);

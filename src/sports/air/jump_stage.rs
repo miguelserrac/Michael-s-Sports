@@ -21,6 +21,7 @@ use crate::kit::Kit;
 use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad};
 use crate::play::hud::{Corner, Map, Piece, small_map};
+use crate::play::replay::{Recorded, Replay};
 use crate::play::rush::{self, Rush};
 use crate::play::views::{Cameras, Only, slot};
 use crate::play::{Court, Match, crowd, decimal, fx, rank, untie};
@@ -34,6 +35,8 @@ use crate::ui::world::WorldLabel;
 const FINALE: f32 = 4.6;
 /// Lo que se espera a las CPU cuando la gente ya ha aterrizado.
 const LINGER: f32 = 5.0;
+/// Lo que se espera tras tocar tierra para repetirlo.
+const TOUCH: f32 = 0.7;
 /// Lo que dura el plano de la foto.
 const POSE: f32 = 1.5;
 /// Dibujos de la onda de la ropa.
@@ -88,6 +91,9 @@ pub struct Stage {
     /// Segundos que le quedan al plano de la foto.
     pose: f32,
     home: f32,
+    /// Ya se ha repetido el aterrizaje, y ya se graba a cada uno entero.
+    replayed: bool,
+    prepared: bool,
     end: Option<f32>,
     pull: Vec<bool>,
     /// La bruma de abajo.
@@ -177,7 +183,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
         gear::wear(&mut kit, avatar, Gear::Backpack, look);
         gear::wear(&mut kit, avatar, Gear::JumpHelmet, look);
         let canopy = gear::wear(&mut kit, avatar, Gear::Canopy, look);
-        kit.commands.entity(canopy).insert(Sail(i, None));
+        kit.commands.entity(canopy).insert((Sail(i, None), Recorded));
         for (k, (bone, long, from, to)) in [(ELBOW, 0.21, 0.060, 0.092), (ELBOW + 1, 0.21, 0.060, 0.092), (KNEE, 0.29, 0.094, 0.128), (KNEE + 1, 0.29, 0.094, 0.128)].into_iter().enumerate() {
             let book: Vec<_> = (0..WAVE).map(|w| kit.cached_kind("mono al viento", (i * 2 + k / 2) * WAVE + w, || baggy(look.color, long, from, to, w))).collect();
             let e = kit.commands.spawn((Mesh3d(book[0].clone()), MeshMaterial3d(toy.clone()), Transform::from_xyz(0.0, -0.02, 0.0), Flutter(i, k as f32 * 2.3, book), NotShadowCaster)).id();
@@ -242,7 +248,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, game: Res<M
     for i in people.iter().filter(|_| views > 0) {
         cams.rig(*i).cut_to(d - a * 9.0 + Vec3::Y * 5.0, d - Vec3::Y * 2.0, 0.95);
     }
-    kit.commands.insert_resource(Stage { jump, bodies, map, split: people, pose: 0.0, home: 0.0, end: None, pull: vec![false; n], haze: mood.want.fog.1 });
+    kit.commands.insert_resource(Stage { jump, bodies, map, split: people, pose: 0.0, home: 0.0, replayed: false, prepared: false, end: None, pull: vec![false; n], haze: mood.want.fog.1 });
 }
 
 #[derive(SystemParam)]
@@ -253,6 +259,7 @@ pub struct Around<'w> {
     loops: ResMut<'w, Loops>,
     mood: ResMut<'w, Mood>,
     time: Res<'w, Time>,
+    replay: ResMut<'w, Replay>,
 }
 
 type Free = (Without<AvatarAnim>, Without<Ride>, Without<Sail>);
@@ -269,12 +276,19 @@ pub struct Bits<'w, 's> {
     hoops: Query<'w, 's, (&'static Hoop, &'static mut Transform), Free>,
     bird: Query<'w, 's, &'static mut Transform, (With<Bird>, Free, Without<Hoop>)>,
     rushes: Query<'w, 's, &'static mut Rush>,
+    parts: Query<'w, 's, &'static AvatarParts>,
 }
 
 pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: Cameras, mut w: Around, mut q: Bits) {
     let st = &mut *stage;
     let (dt, n) = (court.dt(), court.n());
     let people = court.people();
+    if !std::mem::replace(&mut st.prepared, true) {
+        for (e, parts) in st.bodies[..n].iter().filter_map(|b| Some((b.avatar, q.parts.get(b.avatar).ok()?))) {
+            kit.commands.entity(e).insert(Recorded);
+            parts.joints.iter().for_each(|j| { kit.commands.entity(*j).insert(Recorded); });
+        }
+    }
     if people != st.split && st.end.is_none() {
         cams.split(&people);
         PIECES.iter().for_each(|k| court.hud.drop(k));
@@ -349,6 +363,17 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
     cameras(st, &mut cams, &people);
     board(&mut court, st, &people);
     pads(&mut court, st);
+    // La última persona ya ha tocado tierra: su llegada bajo la vela, otra vez y a pantalla entera.
+    if st.end.is_none() && !st.replayed && st.home > TOUCH {
+        st.replayed = true;
+        let last = people.iter().copied().min_by(|a, b| st.jump.who[*a].t.total_cmp(&st.jump.who[*b].t));
+        if let Some(i) = last.filter(|i| st.jump.who[*i].t < TOUCH + 0.3) {
+            let (p, yaw) = st.jump.at(i);
+            let ahead = Quat::from_rotation_y(yaw) * Vec3::Z;
+            let eye = p + ahead * 7.5 + Quat::from_rotation_y(yaw) * Vec3::X * 4.0 + Vec3::Y * 1.3;
+            w.replay.start(TOUCH + 1.9, 0.95, (eye, p - ahead * 3.0 + Vec3::Y * 3.2, 0.95), &mut cams.main);
+        }
+    }
     if let Some(s) = &mut st.end {
         *s += dt;
         if *s > FINALE {

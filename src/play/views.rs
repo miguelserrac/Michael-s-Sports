@@ -118,7 +118,7 @@ pub fn spare(n: usize) -> bool {
 
 /// Letra de un rótulo en la vista de alguien: con más de cuatro, el hueco es estrecho.
 pub fn lettering(people: &[usize], size: f32) -> f32 {
-    if people.len() > 4 { (size * 0.7).max(22.0) } else { size }
+    if people.len() > 4 { (size * 0.7).max(super::cue::LEAST) } else { size }
 }
 
 /// Las cámaras de una actividad.

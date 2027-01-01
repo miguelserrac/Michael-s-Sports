@@ -252,6 +252,7 @@ fn shots() {
         views(&mut s);
         pieces(&mut s);
         finales(&mut s);
+        afternoon(&mut s);
         signs(&mut s);
         hails(&mut s);
         lessons(&mut s);
@@ -748,6 +749,38 @@ fn waving(s: &mut Studio) {
     s.run(0.3);
 }
 
+/// `tour-next`, la clasificación a media tarde, y `tour-hail` y `tour-gala`, la ceremonia.
+fn afternoon(s: &mut Studio) {
+    use crate::play::Report;
+    use crate::tour::Tour;
+    if !["tour-next", "tour-hail", "tour-gala"].iter().any(|n| s.wants(n)) {
+        return;
+    }
+    let n = var_number("PLAYERS").unwrap_or(5).clamp(2, MAX_PLAYERS);
+    (1..=3).for_each(|k| { s.app.world_mut().resource_mut::<Seats>().join(k, &format!("t{k}")); });
+    s.act(UiAction::Goto(Screen::Tour));
+    s.run(0.3);
+    s.act(UiAction::TourPlayers(n));
+    for k in 0..3 {
+        s.act(UiAction::TourGo);
+        let reports = (0..n).map(|i| Report { place: 1 + (i + k * 2) % n, mark: Some(10.0), detail: format!("{} puntos", 60 - 7 * ((i + k * 2) % n)), ..default() }).collect();
+        s.app.world_mut().resource_mut::<Match>().finish(reports);
+        s.run(5.0);
+        if k == 1 && s.wants("tour-next") {
+            s.app.world_mut().resource_mut::<crate::ui::UiPrefs>().page = 1;
+            s.run(3.0);
+            s.snap("tour-next");
+        }
+    }
+    s.act(UiAction::TourGo);
+    s.run(1.4);
+    s.snap("tour-hail");
+    s.run(4.5);
+    s.snap("tour-gala");
+    assert!(s.app.world().resource::<Tour>().on);
+    s.act(UiAction::ExitToMenu);
+}
+
 /// `menu-<pantalla>` y `win-<ventana>`.
 fn menus(s: &mut Studio) {
     let join = |s: &mut Studio, n: u64| {
@@ -755,7 +788,7 @@ fn menus(s: &mut Studio) {
         (1..=n).for_each(|k| { seats.join(k, &format!("t{k}")); });
     };
     let screens = [
-        ("title", Screen::Title), ("room", Screen::Room), ("avatars", Screen::Avatars), ("sports", Screen::Sports), ("activities", Screen::Activities), ("setup", Screen::Setup),
+        ("title", Screen::Title), ("room", Screen::Room), ("avatars", Screen::Avatars), ("sports", Screen::Sports), ("activities", Screen::Activities), ("setup", Screen::Setup), ("tour", Screen::Tour),
         ("training", Screen::Training), ("fitness", Screen::Fitness), ("profile", Screen::Profile), ("records", Screen::Records), ("options", Screen::Options), ("padtest", Screen::PadTest), ("studio", Screen::Studio),
     ];
     join(s, var_number("PHONES").unwrap_or(3) as u64);
@@ -932,6 +965,7 @@ fn finales(s: &mut Studio) {
 /// Cada actividad que ya se puede jugar: `play-<slug>-tutorial`, `play-<slug>-<segundo>` y
 /// `play-<slug>-final`, y lo mismo con `drill-<slug>` para los retos. `AT=3,8,15` elige los segundos, `PLAYERS` cuántos juegan, `PEOPLE` entre cuántas
 /// vistas se parte la pantalla y `OPTION`,
+/// `REPLAYS=2` juega hasta el final y saca las primeras repeticiones (`play-<slug>-repeticion-1-0.3`),
 /// `LESSON=5,9` añade instantes del tutorial y `TIME` (0 día, 1 atardecer, 2 noche) lo demás. Los juega todos la CPU, para que haya acción.
 fn activities(s: &mut Studio) {
     let var = |name: &str| std::env::var(name).ok();
@@ -993,6 +1027,9 @@ fn activities(s: &mut Studio) {
                 s.snap(&format!("{name}-{t}"));
             }
         }
+        if let Some(most) = number("REPLAYS") {
+            replays(s, &name, most);
+        }
         if s.wants(&format!("{name}-final")) {
             for _ in 0..9000 {
                 if phase(s) == Phase::Results { break }
@@ -1005,4 +1042,27 @@ fn activities(s: &mut Studio) {
         s.act(UiAction::ExitToMenu);
         s.run(0.5);
     }
+}
+
+/// Juega hasta el final, fotografía las primeras repeticiones en tres momentos y dice cuánto duran.
+fn replays(s: &mut Studio, name: &str, most: usize) {
+    let (mut seen, mut all) = (vec![], 0);
+    let mut on = false;
+    while s.app.world().resource::<Match>().phase != Phase::Results && all < 40_000 {
+        s.frames(1, false);
+        all += 1;
+        let now = s.app.world().resource::<crate::play::replay::Replay>().active();
+        if now && !on { seen.push(0) }
+        on = now;
+        let n = seen.len();
+        let Some(k) = seen.last_mut().filter(|_| now) else { continue };
+        *k += 1;
+        // Fotogramas de 0,05 s: la foto se lleva unos cuantos, y por eso van separadas.
+        if n <= most && [4, 18, 32, 46].contains(k) {
+            let at = *k as f32 * 0.05;
+            s.snap(&format!("{name}-repeticion-{n}-{at:.1}"));
+        }
+    }
+    let long: Vec<f32> = seen.iter().map(|k| *k as f32 * 0.05).collect();
+    println!("{name}: {} s de partida; repeticiones de {long:.1?} s (sin contar las fotos)", all / 20);
 }

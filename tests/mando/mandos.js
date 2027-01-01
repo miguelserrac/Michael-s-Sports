@@ -190,6 +190,8 @@ const cerca = (a, b, m = .02) => Math.abs(a - b) <= m;
   // ---------------------------------------------------------------- grabadora
   const [px, py] = await caja("#pildora");
   await dedo("touchStart", [px, py]); await pausa(2200); await dedo("touchEnd"); await pausa(350); await foto("grabadora");
+  await p.selectOption("#ggesto", "racket"); await p.selectOption("#ggolpe", "backhand"); await pausa(150); await foto("grabadora-tenis");
+  exige(await p.evaluate(() => [...document.querySelectorAll("#gficha .marca")].every(l => l.offsetWidth > 250) && document.querySelector("#gtenis").offsetWidth > 250), "la grabadora pregunta el golpe de tenis, y todo cabe");
   await p.selectOption("#ggesto", "bowl"); await p.fill("#gveces", "2"); await p.click("#gboton");
   await p.waitForFunction(() => document.querySelector("#gboton")?.textContent === "Parar", null, { timeout: 6000 });
   const [ax, ay] = await caja("#gagarra"); await dedo("touchStart", [ax, ay]); await pausa(400); await dedo("touchEnd"); await pausa(200);

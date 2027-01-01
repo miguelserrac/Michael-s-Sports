@@ -19,7 +19,7 @@ use crate::motion::{Act, Gesture, Source, Swing};
 use crate::network::{Haptic, Pad};
 use crate::play::hud::{Corner, Gauge, Piece};
 use crate::play::intro::Skip;
-use crate::play::replay::Recorded;
+use crate::play::replay::{APART, Recorded, Replay};
 use crate::play::{Actor, Court, Report, crowd, fx, gauss, leaders, rank, untie};
 use crate::progress::Progress;
 use crate::sky;
@@ -103,6 +103,10 @@ pub struct Round {
     warned: bool,
     hurry: bool,
     side: f32,
+    /// Toca repetir la atrapada, cuándo se repitió la última y si ya se graba a Kiko entero.
+    replay: bool,
+    last_replay: f32,
+    prepared: bool,
 }
 
 impl Round {
@@ -161,6 +165,7 @@ pub struct Stagecraft<'w> {
     gaze: ResMut<'w, crowd::Gaze>,
     sky: ResMut<'w, sky::Mood>,
     lobby: Res<'w, Lobby>,
+    replay: ResMut<'w, Replay>,
 }
 
 pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>, progress: Res<Progress>, mut rig: ResMut<CameraRig>) {
@@ -217,7 +222,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
         meadow, cards: vec![Card::default(); n], discs, now: 0, stage, seed, who: 0, step: Step::Arrive, t: 0.0, clock: 0.0, form: vec![], avatars: vec![], looks,
         discs_e, bites, beam, kiko, targets, balloons, dots, wind: Vec3::ZERO, base: Vec2::NEG_Y, angle: 0.0, need: 0.5, preview: default(), seen: (0.0, 0.0), power: 0.0,
         plan: None, shot: None, trace: default(), chase: Chase { when: 9.0, at: Vec3::ZERO, how: Grab::Floor }, pops: vec![], popped: 0, next: 0, from: HOME, award: default(),
-        mouthful: None, wet: false, warned: false, hurry: false, side: 1.0,
+        mouthful: None, wet: false, warned: false, hurry: false, side: 1.0, replay: false, last_replay: -APART, prepared: false,
     };
     r.read(1.0);
     for i in 0..n {
@@ -236,8 +241,11 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecraft, mut actors: Actors, mut hound: Hound, mut props: Props, mut skip: Skip) {
+pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecraft, mut actors: Actors, mut hound: Hound, mut props: Props, mut skip: Skip, bones: Query<&Children>) {
     let r = &mut *r;
+    if !std::mem::replace(&mut r.prepared, true) {
+        bones.iter_descendants(r.kiko).for_each(|e| { kit.commands.entity(e).insert(Recorded); });
+    }
     let n = court.n();
     if r.form.is_empty() {
         r.form = (0..n).map(|i| if court.game.champion == Some(i) { 1.0 } else { (court.prowess(i) + gauss(0.0, 0.07)).clamp(0.2, 0.97) }).collect();
@@ -285,7 +293,9 @@ pub fn play(mut kit: Kit, mut court: Court, mut r: ResMut<Round>, mut w: Stagecr
                 w.rig.speed = 3.0;
                 w.rig.aim(eye, t.translation + Vec3::Y * 1.0, 0.72);
             }
-            if r.t > wait {
+            if r.replay && r.t > wait.min(0.95) {
+                again(r, &court, &mut w);
+            } else if r.t > wait {
                 if r.now + 1 == r.discs && r.who + 1 == n {
                     finale(&mut kit, &mut court, r, &mut w, &mut actors);
                 } else {
@@ -635,7 +645,20 @@ fn caught(kit: &mut Kit, court: &mut Court, r: &mut Round, w: &mut Stagecraft, a
             _ => Anim::Idle,
         });
     }
+    // Las buenas de verdad, de vez en cuando: un supersalto o un centro en el aire.
+    r.replay = !r.hurry && (r.chase.how == Grab::Super || a.center && r.chase.how == Grab::Air && at.y > 1.5) && court.t() > r.last_replay + APART;
     r.go(Step::Show(wait));
+}
+
+/// La atrapada otra vez, desde el otro lado y a ras de hierba.
+fn again(r: &mut Round, court: &Court, w: &mut Stagecraft) {
+    (r.replay, r.last_replay) = (false, court.t());
+    let c = r.chase.at;
+    let d = c.with_y(0.0).normalize_or(Vec3::NEG_Z);
+    let side = Vec3::new(-d.z, 0.0, d.x) * -r.side;
+    let eye = (c + side * 3.9 - d * 1.6).with_y(0.0);
+    let eye = eye.with_y(r.meadow.height(eye.xz()) + 0.65);
+    w.replay.start(1.75, 0.65, (eye, (c - d * 0.5).with_y(c.y * 0.55 + 0.35), 0.80), &mut w.rig);
 }
 
 /// Lo que hace Kiko en cada momento.

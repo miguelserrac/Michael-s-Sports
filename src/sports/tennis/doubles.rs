@@ -13,12 +13,12 @@ use super::rules::*;
 use super::scene::{self, Digit, InHand, Kid, MARKS, Prop, Streak};
 use super::strokes::*;
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
-use crate::avatar::{Action, Anim, AvatarAnim, AvatarParts, Target, anim};
+use crate::avatar::{Action, Anim, AvatarAnim, AvatarParts, Target, anim, Racket};
 use crate::catalog::Sport;
 use crate::gear;
 use crate::geo::*;
 use crate::kit::Kit;
-use crate::motion::{Act, Gesture, Side};
+use crate::motion::{Act, Gesture, Side, Swing};
 use crate::network::{Haptic, Pad};
 use crate::play::hud::{self, Corner, Piece};
 use crate::play::replay::{Recorded, Replay};
@@ -68,6 +68,49 @@ pub struct Duel {
     /// Ya se está con los ganadores.
     closing: bool,
     joys: [Option<bool>; 4],
+    pub hands: [Grasp; 4],
+}
+
+/// La raqueta de quien juega moviendo el móvil.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Grasp {
+    /// Cómo está el móvil ahora mismo y a cuántos rad/s gira. `None`: juega de otra forma.
+    pub now: Option<(Quat, f32)>,
+    /// Lado del cuerpo en el que la tiene quieta, +1 a la derecha, y cuánto lleva ahí.
+    side: f32,
+    still: f32,
+    /// Por dónde pasa su golpe, y cuándo.
+    pub hit: Option<(Vec3, f32)>,
+}
+
+impl Grasp {
+    /// Lado al que la ha llevado, si no es de paso.
+    pub fn follow(&mut self, now: Option<(Quat, f32)>, dt: f32) -> Option<bool> {
+        self.now = now;
+        let (q, speed) = now?;
+        let x = (q * Vec3::NEG_Z).x;
+        let side = if x.abs() > 0.6 { x.signum() } else { 0.0 };
+        self.still = if side == self.side && speed < 5.0 { self.still + dt } else { 0.0 };
+        self.side = side;
+        (side != 0.0 && self.still > 0.12).then_some(side > 0.0)
+    }
+
+    /// ¿Ese gesto solo prepara el golpe? Con la bola aún lejos, llevar la raqueta a su lado del cuerpo, o
+    /// arriba en un saque, no es darle.
+    pub fn prepares(&self, s: &Swing, coming: Option<(Stroke, f32)>) -> bool {
+        let (Some((q, _)), Some((stroke, left))) = (self.now, coming) else { return false };
+        let x = (q * Vec3::NEG_Z).x;
+        left > 0.16 && if stroke.reach().y > 2.0 { s.lift > 0.5 } else { x * stroke.reach().x.signum() > 0.45 }
+    }
+
+    /// Lo que tiene que hacer el brazo del tenista. `coming`: la bola que le llega, si aún no ha golpeado.
+    pub fn racket(&self, clock: f32, high: bool, coming: Option<(Vec3, f32)>) -> Option<Racket> {
+        let (hold, speed) = self.now?;
+        let struck = self.hit.map(|(at, when)| (at, when - clock, 1.0)).filter(|h| h.1 > -0.2);
+        // Aunque aún no haya golpe, el brazo busca la bola; y si ya se mueve, más.
+        let ball = struck.or_else(|| coming.map(|(at, left)| (at, left, 0.6 + 0.35 * ((speed - 3.0) / 4.0).clamp(0.0, 1.0))));
+        Some(Racket { hold, high: f32::from(high), ball })
+    }
 }
 
 type Movers<'w, 's> = Query<'w, 's, (Entity, Option<&'static Actor>, Option<&'static mut Kid>, &'static mut Transform, &'static mut AvatarAnim), Without<Prop>>;
@@ -152,7 +195,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     mood.0 = 0.0;
     kit.commands.insert_resource(Duel {
         hit: None, owners, view, focus: Vec3::Y, marks: [(Vec3::ZERO, -99.0); MARKS], next_mark: 0, top: 0.0, speed: 0.0, replay: None, points: 0, last_replay: 0, from: Vec3::ZERO, call: String::new(), picked: false,
-        prepared: false, closing: false, joys: [None; 4], r,
+        prepared: false, closing: false, joys: [None; 4], hands: default(), r,
     });
 }
 
@@ -198,11 +241,18 @@ pub fn play(mut kit: Kit, mut court: Court, mut duel: ResMut<Duel>, mut cams: Ca
     let dt = court.dt();
     for i in 0..4 {
         duel.r.seat(i, !court.bot(i));
+        let hand = court.hand(i);
+        duel.r.by_hand(i, hand.is_some());
+        if let Some(right) = duel.hands[i].follow(hand, dt) {
+            duel.r.prefer(i, right);
+        }
     }
     for (i, act) in court.moves() {
         if let Act::Swing(s) = act {
             let source = court.control(i).source;
-            duel.r.swing(i, &s, source);
+            if !duel.hands[i].prepares(&s, duel.r.impact(i)) {
+                duel.r.swing(i, &s, source);
+            }
         }
     }
     duel.r.advance(dt);
@@ -253,7 +303,11 @@ fn tell(e: News, duel: &mut Duel, kit: &mut Kit, court: &mut Court, cams: &mut C
         }
         News::Strike { who, stroke, when, at } => {
             // Desde ahora, no desde que se decidió: entre medias ha corrido el fotograma.
-            anim(who, &mut |a| { a.strike(action(stroke), when - clock).meet(at); });
+            duel.hands[who].hit = Some((at, when));
+            // Con la raqueta en el móvil, el brazo es el suyo; en un saque, el cuerpo sí acompaña.
+            if duel.hands[who].now.is_none() || stroke.reach().y > 2.0 {
+                anim(who, &mut |a| { a.strike(action(stroke), when - clock).meet(at); });
+            }
             sfx_with(&mut kit.commands, Sfx::Whoosh, 0.35, 1.3);
         }
         News::Hit { who, stroke, shot, power, u, at, when } => {
@@ -293,7 +347,9 @@ fn tell(e: News, duel: &mut Duel, kit: &mut Kit, court: &mut Court, cams: &mut C
         }
         News::Air { who, late } => {
             let stroke = duel.r.waiting_for(who).map_or(Stroke::Forehand, |w| w.0);
-            anim(who, &mut |a| { a.act(action(stroke)); });
+            if duel.hands[who].now.is_none() {
+                anim(who, &mut |a| { a.act(action(stroke)); });
+            }
             sfx_with(&mut kit.commands, Sfx::Whoosh, 0.7, 1.0);
             if let (Some(late), true) = (late, human(court, who)) {
                 fx::pop_text(kit, head(duel, who), if late < 0.0 { "¡Muy pronto!" } else { "¡Muy tarde!" }, 26.0, hex(0xc0453c), 1.0);
@@ -400,6 +456,7 @@ fn pads(duel: &Duel, court: &mut Court) {
     let r = &duel.r;
     for i in (0..4).filter(|i| !court.bot(*i)).collect::<Vec<_>>() {
         let pad = || Pad::new(Gesture::Racket);
+        let way = court.say(i, "Va hacia donde lleves el golpe.", "Pronto va a un lado; tarde, al otro.");
         let mine = r.countdown(i).is_some();
         match r.stage {
             Stage::Ready(since) if i == r.server => {
@@ -407,10 +464,10 @@ fn pads(duel: &Duel, court: &mut Court) {
                 court.pad(i, "¡Sacas tú!", "Golpea para lanzar la bola.", true, pad().hint(hint));
             }
             Stage::Toss(_) if i == r.server => court.pad(i, "¡Ahora!", "Dale cuando se cierre el aro.", true, pad()),
-            Stage::Live if mine => court.pad(i, "¡Tu bola!", "Golpea cuando se cierre el aro.", true, pad().hint("Pronto va a un lado; tarde, al otro.")),
-            Stage::Live | Stage::Toss(_) | Stage::Ready(_) => court.pad(i, "Atento", "Espera tu bola.", true, pad().hint("Pronto va a un lado; tarde, al otro.")),
+            Stage::Live if mine => court.pad(i, "¡Tu bola!", "Golpea cuando se cierre el aro.", true, pad().hint(way)),
+            Stage::Live | Stage::Toss(_) | Stage::Ready(_) => court.pad(i, "Atento", "Espera tu bola.", true, pad().hint(way)),
             Stage::Change => court.watch(i, "Cambio de lado", "Respira un momento."),
-            _ => court.pad(i, "Atento", "Prepárate para el punto.", false, pad().hint("Pronto va a un lado; tarde, al otro.")),
+            _ => court.pad(i, "Atento", "Prepárate para el punto.", false, pad().hint(way)),
         }
     }
 }
@@ -482,6 +539,11 @@ fn actors(duel: &mut Duel, stuff: &mut Stuff, dt: f32) {
             a.play(base);
         }
         a.look = (!strolling).then_some(Target::World(ball));
+        let by_hand = duel.hands[i].now.is_some();
+        let high = serving && matches!(r.stage, Stage::Toss(_)) || r.coming(i).is_some_and(|c| c.0.reach().y > 2.0 && c.2 < 0.7);
+        // Se celebra con todo el cuerpo, pero primero acaba el golpe.
+        let done = duel.joys[i].is_some() && matches!(r.stage, Stage::Dead(_) | Stage::Over) && duel.hands[i].hit.is_none_or(|h| r.clock - h.1 > 0.5);
+        a.racket = if done || r.stage == Stage::Over { None } else { duel.hands[i].racket(r.clock, high, r.coming(i).map(|c| (c.1, c.2))) };
         match (r.stage, r.waiting_for(i)) {
             (Stage::Toss(at), _) if i == r.server && r.countdown(i).is_some() && r.due.is_none() => {
                 let k = r.clock - at;
@@ -492,7 +554,7 @@ fn actors(duel: &mut Duel, stuff: &mut Stuff, dt: f32) {
             }
             // Un remate con retraso: la raqueta ya va cayendo por detrás.
             (Stage::Live, Some((Stroke::Smash, left))) if left < LEAD => a.scrub(Action::Smash, Action::Smash.beat().top + 0.07 * ((LEAD - left) / 0.10).min(1.0)),
-            (Stage::Live, Some((stroke, left))) if left < 0.85 => a.wind(action(stroke), 1.0 - ((left - 0.22) / 0.6).clamp(0.0, 1.0)),
+            (Stage::Live, Some((stroke, left))) if left < 0.85 && !by_hand => a.wind(action(stroke), 1.0 - ((left - 0.22) / 0.6).clamp(0.0, 1.0)),
             _ => a.unwind(),
         }
     }
@@ -757,10 +819,10 @@ mod tests {
 
     #[test]
     fn sources_are_all_playable() {
-        // Con el brazo no se señala; con el dedo y las teclas, sí.
+        // Con el brazo, con el dedo y con las teclas: señalar a la derecha la lleva a la derecha.
         let t = Touchiness::level(0.0);
         let s = crate::motion::Swing::new(0.8).side(0.9);
         let x = |src| hit(&s, src, 0.0, Stroke::Forehand, Vec3::new(0.0, 0.9, 11.0), 1.0, &t, Vec2::ZERO).to.x;
-        assert!(x(Source::Sensors).abs() < 0.5 && x(Source::Touch) > 1.0 && x(Source::Keys) > 1.0);
+        assert!(x(Source::Sensors) > 3.0 && x(Source::Touch) > 1.0 && x(Source::Keys) > 1.0);
     }
 }

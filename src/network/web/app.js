@@ -27,6 +27,7 @@ function enchufeWs(oye,cae){
     abierto:()=>s.readyState===1,
     manda(o){if(s.readyState===1&&!(sigueIgual(o)&&s.bufferedAmount>12e3))s.send(JSON.stringify(o))},
     // Con la Wi-Fi atascada, las muestras viejas sobran: esperan aquí y no en la cola del navegador.
+    directo:true,
     muestras(l){if(s.readyState!==1||s.bufferedAmount>12e3)return false;s.send(JSON.stringify({t:"motion",s:l}));return true},
     cierra(){s.onopen=s.onmessage=s.onclose=null;try{s.close()}catch{}}
   };
@@ -258,7 +259,7 @@ const PANTALLAS={
   menu:v=>`${texto(v)}${v.nav?cruz():""}${v.groups.map(grupo).join("")}${v.nav?"":`<details class="masnav"><summary>Mover el foco de la tele</summary>${cruz()}</details>`}`,
   wait:v=>`${v.cheer?risas():v.edit?figura():`<div class="espera"><i></i><i></i><i></i></div>`}<div class="pila">${texto(v)}${v.edit?`<button class="btn blanco" data-act="lib">Cambiar de avatar</button>`:""}</div>`,
   lobby:v=>`${figura()}<div class="pila">${texto(v)}<button class="btn grande ${v.ready?"verde":"coral"}" data-act="listo">${v.ready?"¡Listo!":"Estoy listo"}</button><div class="fila"><button class="btn blanco" data-act="lib">Elegir avatar</button><button class="btn blanco" data-act="nuevo">Crear el mío</button></div></div>`,
-  lesson:v=>`<div class="lado"><div class="txt"><h1 id="tit">${esc(v.title)}</h1></div>${v.strap&&vivo()?CORREA:""}${pasos(v.steps)}${v.ready===undefined?botones(v.buttons):`<div class="fila"><button class="btn ${v.ready?"verde":"coral"}" data-act="listo">${v.ready?"¡Listo!":"Estoy listo"}</button>${v.buttons.map(b=>boton(b)).join("")}</div>`}</div><div class="juego practica">${mando({gesture:v.gesture,grip:/ Disparar/.test(v.steps.join())?"Disparar":AGARRE[v.gesture]||""})}</div>`,
+  lesson:v=>`<div class="lado"><div class="txt"><h1 id="tit">${esc(v.title)}</h1></div>${v.strap&&vivo()?CORREA:""}${pasos(v.steps)}${v.ready===undefined?botones(v.buttons):`<div class="fila"><button class="btn ${v.ready?"verde":"coral"}" data-act="listo">${v.ready?"¡Listo!":"Listo"}</button>${v.buttons.map(b=>boton(b)).join("")}</div>`}</div><div class="juego practica">${mando({gesture:v.gesture,grip:/ Disparar/.test(v.steps.join())?"Disparar":AGARRE[v.gesture]||""})}</div>`,
   center:v=>`${texto(v)}${MOVIL}<button class="btn coral grande" data-act="centra">Centrar</button><p class="nota">El borde de arriba del móvil, hacia la tele.</p>`,
   pad:v=>`<div class="lado">${texto(v)}<div class="deposito" hidden><i></i></div><div class="teclas"></div><p class="nota" id="ayuda"></p></div><div class="juego">${mando(v.pad)}</div>`,
   watch:v=>`${texto(v)}${risas()}`,
@@ -345,10 +346,11 @@ function apunta(t,w,a,g){
   // Fuera del mando basta un pulso, para que el PC sepa que este móvil se mueve.
   if(!flujo()&&t-pulso<400)return;
   pulso=t;cola.push(ultimaMuestra);if(cola.length>60)cola.shift();
-  // De dos en dos a 60 Hz: la mitad de mensajes por 16 ms.
-  if(cola.length>1&&ultimaMuestra[0]-cola[0][0]>=.014||!flujo())vacia();
+  // De dos en dos a 60 Hz: la mitad de mensajes por 16 ms. La raqueta se ve en la tele: cada una, al momento.
+  if(seSigue()||cola.length>1&&ultimaMuestra[0]-cola[0][0]>=.014||!flujo())vacia();
 }
 const flujo=()=>!!view&&["lesson","center","pad","test"].includes(view.screen);
+const seSigue=()=>view.screen==="pad"&&view.pad&&view.pad.gesture==="racket"&&red.directo;
 function vacia(){if(cola.length&&abierto()&&dentro&&red.muestras(cola.slice(-32)))cola=[]}
 const pidePermiso=()=>[window.DeviceMotionEvent,window.DeviceOrientationEvent].filter(D=>D&&D.requestPermission);
 function escucha(){
@@ -426,7 +428,9 @@ const GESTOS={bowl:"Bolos",racket:"Raqueta de tenis",paddle:"Pala de tenis de me
 let grabando=null,grabado=null;
 function grabadora(){
   if(sensor!=="si")return sinSensores("La grabadora de movimientos necesita los sensores activados.");
-  abreHoja(`<h1>Grabar un movimiento</h1><div id="gficha"><label class="ancha">Gesto<select id="ggesto">${Object.entries(GESTOS).map(([k,n])=>`<option value="${k}" ${view&&(view.gesture||view.pad&&view.pad.gesture)===k?"selected":""}>${n}</option>`).join("")}</select></label><label>Veces<input id="gveces" type="number" min="1" max="50" value="1" inputmode="numeric"></label><label>Fuerza<select id="gfuerza"><option value="">Sin decir</option><option value="soft">Floja</option><option value="normal">Normal</option><option value="hard">Fuerte</option></select></label><label>Hacia<select id="glado"><option value="">Sin decir</option><option value="left">Izquierda</option><option value="straight">Recto</option><option value="right">Derecha</option><option value="up">Arriba</option><option value="down">Abajo</option></select></label><label class="marca"><input id="gritmo" type="checkbox"> Con señal: tres toques y «¡Ya!»</label><label class="marca"><input id="gnada" type="checkbox"> No debe contar como gesto</label></div><p class="nota" id="gnota">Apunta a la tele y toca Empezar: hay tres segundos para prepararse.</p><button class="btn coral" data-act="graba" id="gboton">Empezar</button><button class="btn blanco" id="gagarra" hidden>Mantener agarrado</button><div class="fila" id="gfin" hidden><button class="btn verde" data-act="baja">Descargar</button><button class="btn blanco" data-act="comparte">Compartir</button></div><button class="btn gris" data-act="hoja">Cerrar</button>`);
+  abreHoja(`<h1>Grabar un movimiento</h1><div id="gficha"><label class="ancha">Gesto<select id="ggesto">${Object.entries(GESTOS).map(([k,n])=>`<option value="${k}" ${view&&(view.gesture||view.pad&&view.pad.gesture)===k?"selected":""}>${n}</option>`).join("")}</select></label><label>Veces<input id="gveces" type="number" min="1" max="50" value="1" inputmode="numeric"></label><label>Fuerza<select id="gfuerza"><option value="">Sin decir</option><option value="soft">Floja</option><option value="normal">Normal</option><option value="hard">Fuerte</option></select></label><label>Hacia<select id="glado"><option value="">Sin decir</option><option value="left">Izquierda</option><option value="straight">Recto</option><option value="right">Derecha</option><option value="up">Arriba</option><option value="down">Abajo</option></select></label><label id="gtenis" hidden>Golpe de tenis<select id="ggolpe"><option value="">Sin decir</option><option value="forehand">Derecha</option><option value="backhand">Revés</option><option value="overhead">Por arriba</option></select></label><label class="marca"><input id="gritmo" type="checkbox"> Con señal: tres toques y «¡Ya!»</label><label class="marca"><input id="gnada" type="checkbox"> No debe contar como gesto</label></div><p class="nota" id="gnota">Apunta a la tele y toca Empezar: hay tres segundos para prepararse.</p><button class="btn coral" data-act="graba" id="gboton">Empezar</button><button class="btn blanco" id="gagarra" hidden>Mantener agarrado</button><div class="fila" id="gfin" hidden><button class="btn verde" data-act="baja">Descargar</button><button class="btn blanco" data-act="comparte">Compartir</button></div><button class="btn gris" data-act="hoja">Cerrar</button>`);
+  const g=$("#ggesto"),tenis=()=>{$("#gtenis").hidden=g.value!=="racket";$("#gnota").textContent=g.value==="racket"?"«Hacia» es adónde quieres mandar la bola, aunque el brazo cruce al otro lado. Apunta a la tele y toca Empezar.":"Apunta a la tele y toca Empezar: hay tres segundos para prepararse."};
+  g.onchange=tenis;tenis();
 }
 const suceso=(que,si)=>{if(grabando)grabando.events.push([ultimaMuestra[0],que,si])};
 function graba(){
@@ -436,7 +440,7 @@ function graba(){
     b.textContent="Grabar otra vez";$("#gagarra").hidden=true;$("#gficha").hidden=$("#gfin").hidden=false;$("#gnota").textContent=`${s.length} muestras en ${d.toFixed(1)} s, a ${Math.round(grabado.hz)} por segundo.`;return;
   }
   if(grabando)return;
-  const m=grabando={formato:"michaels-plus/traza",version:2,gesture:$("#ggesto").value,times:limita(Math.round(+$("#gveces").value||1),1,50),none:$("#gnada").checked,synthetic:false,device:UA.slice(0,200),hz:0,power:$("#gfuerza").value||null,way:$("#glado").value||null,events:[],samples:[]},ritmo=$("#gritmo").checked;
+  const m=grabando={formato:"michaels-plus/traza",version:2,gesture:$("#ggesto").value,times:limita(Math.round(+$("#gveces").value||1),1,50),none:$("#gnada").checked,synthetic:false,device:UA.slice(0,200),hz:0,power:$("#gfuerza").value||null,way:$("#glado").value||null,stroke:$("#ggesto").value==="racket"&&$("#ggolpe").value||null,events:[],samples:[]},ritmo=$("#gritmo").checked;
   $("#gficha").hidden=$("#gfin").hidden=true;$("#gagarra").hidden=false;let n=3;
   const paso=()=>{
     if(grabando!==m)return;

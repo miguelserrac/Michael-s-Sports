@@ -41,6 +41,16 @@ impl Dummy {
         self.send(ClientMsg::Emote { id });
     }
 
+    /// Centra el mando.
+    pub fn center(&self) {
+        self.send(ClientMsg::Center);
+    }
+
+    /// Muestras hechas a medida, como acabadas de llegar.
+    pub fn motion(&self, s: Vec<[f64; 11]>) {
+        self.send(ClientMsg::Motion { s });
+    }
+
     fn send(&self, msg: ClientMsg) {
         self.tx.send(NetEvent::Msg { conn: CONN, msg, at: Instant::now() }).unwrap();
     }

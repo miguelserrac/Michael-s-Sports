@@ -57,6 +57,8 @@ pub struct Scrap {
     /// Repetición pedida: cuándo, y desde qué lado.
     replay: Option<f32>,
     last_replay: f32,
+    /// La última canasta ha sido la que cierra el partido.
+    last: bool,
     focus: Vec3,
     joys: [Option<bool>; 6],
     prepared: bool,
@@ -121,7 +123,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
     gaze.0 = Some(HOOP);
     mood.0 = 0.0;
     kit.commands.insert_resource(Scrap {
-        s, ball: Vec3::new(0.0, 1.0, -5.0), turn: Quat::IDENTITY, falling: false, net: 9.0, fall: None, replay: None, last_replay: -20.0, focus: Vec3::new(0.0, 1.0, -7.0), joys: [None; 6], prepared: false, done: false, end: 0.0, board: ['?'; 4], from: Vec3::ZERO,
+        s, ball: Vec3::new(0.0, 1.0, -5.0), turn: Quat::IDENTITY, falling: false, net: 9.0, fall: None, replay: None, last_replay: -20.0, last: false, focus: Vec3::new(0.0, 1.0, -7.0), joys: [None; 6], prepared: false, done: false, end: 0.0, board: ['?'; 4], from: Vec3::ZERO,
     });
 }
 
@@ -188,7 +190,8 @@ pub fn play(mut kit: Kit, mut court: Court, mut scrap: ResMut<Scrap>, mut rig: R
         c.replay = None;
         c.last_replay = at;
         let x = if c.ball.x > 0.0 { -1.0 } else { 1.0 };
-        replay.start(1.9, 0.5, (HOOP + Vec3::new(3.1 * x, -1.0, 2.7), HOOP + Vec3::new(0.0, -0.75, 0.5), 0.76), &mut rig);
+        let (seconds, speed) = if c.last { (2.2, 0.75) } else { (1.9, 0.5) };
+        replay.start(seconds, speed, (HOOP + Vec3::new(3.1 * x, -1.0, 2.7), HOOP + Vec3::new(0.0, -0.75, 0.5), 0.76), &mut rig);
     }
     if c.s.stage == Stage::Over {
         c.end += dt;
@@ -318,7 +321,9 @@ fn tell(e: News, c: &mut Scrap, kit: &mut Kit, court: &mut Court, rig: &mut Came
                     court.buzz(i, if c.s.bodies[i].team == team { Haptic::Good } else { Haptic::Bad });
                 }
             }
-            if dunk && c.s.time > c.last_replay + 32.0 {
+            // Un mate de vez en cuando y, siempre, la canasta que cierra el partido.
+            c.last = c.s.clock <= 0.0 || c.s.golden;
+            if c.last || dunk && c.s.time > c.last_replay + 32.0 {
                 c.replay = Some(c.s.time + 0.75);
             }
         }

@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 
+use super::hail::Banner;
 use super::{Match, Phase, decimal, ranking};
 use crate::audio::{Sfx, sfx};
 use crate::booth::Photos;
@@ -13,6 +14,7 @@ use crate::podium;
 use crate::progress::skill::rank;
 use crate::progress::{Gain, MEDALS, Progress, Records, settle};
 use crate::state::*;
+use crate::tour::{Row, Tour};
 use crate::training::Drill;
 use crate::training::checkup::{self, Checkup};
 use crate::ui::anim::{Chime, Clock, Leaving, dismiss, entrance};
@@ -46,38 +48,46 @@ pub struct Board {
 
 /// Los botones, que no cambian de una página a otra.
 #[derive(Component)]
-pub struct Foot;
+pub struct Foot {
+    gala: bool,
+}
 
 pub fn plugin(_app: &mut App) {}
 
 /// La tabla y, en las partidas de verdad, dos personas por página.
 pub fn pages(game: &Match) -> usize {
-    if game.drill.is_some() { 1 } else { 1 + game.gains.len().div_ceil(2) }
+    match &game.tour {
+        _ if game.drill.is_some() => 1,
+        Some(t) if t.gala => 1,
+        t => 1 + usize::from(t.is_some()) + game.gains.len().div_ceil(2),
+    }
 }
 
 /// Quiénes salen en una página, del mejor puesto al peor.
 fn cast(game: &Match, page: usize) -> Vec<&Gain> {
-    if page == 0 || game.drill.is_some() {
+    // Antes van la tabla y, en un torneo, la clasificación.
+    let first = 1 + usize::from(game.tour.is_some());
+    if page < first || game.drill.is_some() {
         return vec![];
     }
     let mut v: Vec<&Gain> = game.gains.iter().collect();
     v.sort_by_key(|g| (game.reports.get(g.player).map_or(9, |r| r.place), g.player));
-    v.into_iter().skip((page - 1) * 2).take(2).collect()
+    v.into_iter().skip((page - first) * 2).take(2).collect()
 }
 
 pub fn flow(
     mut kit: Kit,
     mut game: ResMut<Match>,
     (session, seats, lobby): (Res<Session>, Res<Seats>, Res<Lobby>),
-    (mut progress, mut checkup): (ResMut<Progress>, ResMut<Checkup>),
+    (mut progress, mut checkup, mut tour): (ResMut<Progress>, ResMut<Checkup>, ResMut<Tour>),
     mut records: ResMut<Records>,
     mut rig: ResMut<CameraRig>,
     mut prefs: ResMut<UiPrefs>,
     mut photos: Photos,
     time: Res<Time>,
-    scene: Query<Entity, With<SceneRoot>>,
+    scene: Query<Entity, (With<SceneRoot>, Without<Banner>)>,
     mut old: Query<(Entity, &mut Board), Without<Leaving>>,
-    foot: Query<(), With<Foot>>,
+    foot: Query<&Foot>,
 ) {
     if game.phase != Phase::Results {
         return;
@@ -89,20 +99,39 @@ pub fn flow(
         (0..session.len()).for_each(|i| stayed.players[i].cpu |= session.automatic(&seats, i));
         game.gains = settle(&game, &stayed, &lobby, seats.humans(), &mut progress, &mut records);
         game.then = trial(&game, &session, &mut checkup, &mut progress);
+        if tour.on {
+            tour.note(&game.reports);
+            game.tour = Some(tour.stage());
+            // A media tarde no se aceptan retos: el botón llevaría a otra partida.
+            game.gains.iter_mut().for_each(|g| g.dare = None);
+        }
         prefs.page = 0;
         sfx(&mut kit.commands, Sfx::Fanfare);
     }
-    if game.t < HOLD || game.hail.pending() {
+    let gala = game.tour.as_ref().is_some_and(|t| t.gala);
+    if game.t < HOLD || game.hail.pending() && !gala {
+        return;
+    }
+    // Empieza la ceremonia: se recoge el podio de la última prueba.
+    if foot.iter().any(|f| f.gala != gala) {
+        scene.iter().for_each(|e| kit.commands.entity(e).despawn());
         return;
     }
     if foot.is_empty() {
         // En un reto suben al podio quienes lo han hecho.
-        let order: Vec<usize> = ranking(&game.reports).into_iter().filter(|i| game.drill.is_none() || game.reports[*i].mark.is_some()).collect();
+        let mut order: Vec<usize> = ranking(&game.reports).into_iter().filter(|i| game.drill.is_none() || game.reports[*i].mark.is_some()).collect();
         scene.iter().for_each(|e| kit.commands.entity(e).despawn());
         let root = super::fx::scene_root(&mut kit);
         // Los premios se dan en la bahía; la revancha y los menús ya colocan la isla en su sitio.
         kit.commands.queue(|world: &mut World| crate::island::settle_at(world, crate::island::gala()));
-        let winners = game.reports.iter().filter(|r| r.place == 1).count();
+        let mut winners = game.reports.iter().filter(|r| r.place == 1).count();
+        if let Some(t) = game.tour.as_ref().filter(|t| t.gala) {
+            (order, winners) = (t.rows.iter().map(|r| r.who).filter(|i| *i < session.len()).collect(), t.leaders().len());
+            sfx(&mut kit.commands, Sfx::Fanfare);
+            for x in [-3.0, 0.0, 3.0] {
+                podium::confetti(&mut kit, Vec3::new(x, 1.0, 1.0), 60, true);
+            }
+        }
         podium::spawn(&mut kit, root, &session, &order, winners, &mut rig);
         let e = canvas(&mut kit.commands, 12, |p| {
             if let Some(text) = game.then {
@@ -110,12 +139,22 @@ pub fn flow(
                 btn("Dejarlo", SKY, UiAction::ExitToMenu, at(1054.0, 632.0, 186.0, 72.0)).size(25.0).round().spawn(p);
                 return;
             }
+            if let Some(t) = &game.tour {
+                let (text, size) = fit(&t.button(), 370.0, 28.0);
+                btn(text, CORAL, UiAction::TourGo, at(620.0, 632.0, 420.0, 72.0)).size(size).round().spawn(p);
+                btn(if gala { "Menú" } else { "Dejarlo" }, SKY, UiAction::ExitToMenu, at(1054.0, 632.0, 186.0, 72.0)).size(25.0).round().spawn(p);
+                return;
+            }
             let setup = if game.drill.is_some() { ("Otro reto", Screen::Training) } else { ("Cambiar ajustes", Screen::Setup) };
             btn("Revancha", CORAL, UiAction::Again, at(630.0, 632.0, 214.0, 72.0)).size(29.0).round().spawn(p);
             btn(setup.0, TEAL, UiAction::Goto(setup.1), at(856.0, 632.0, 226.0, 72.0)).size(23.0).round().spawn(p);
             btn("Menú", SKY, UiAction::ExitToMenu, at(1094.0, 632.0, 146.0, 72.0)).size(26.0).round().spawn(p);
         });
-        kit.commands.entity(e).insert((Foot, SceneRoot, DespawnOnExit(Screen::Match)));
+        kit.commands.entity(e).insert((Foot { gala }, SceneRoot, DespawnOnExit(Screen::Match)));
+    }
+    // En la ceremonia, primero el rótulo y luego los puntos.
+    if game.hail.pending() {
+        return;
     }
     let n = pages(&game);
     let mut from = None;
@@ -143,7 +182,8 @@ pub fn flow(
         match game.drill {
             Some(d) if game.gains.len() > 1 => relay(p, d, &game, &session, &mut photos),
             Some(_) => drill(p, &game, &progress, &session, &mut photos),
-            None if page == 0 => table(p, &game, &session, &mut photos),
+            None if page == 0 && !gala => table(p, &game, &session, &mut photos),
+            None if game.tour.is_some() && people.is_empty() => standings(p, &game, &session, &mut photos),
             None => {
                 let mut left = 630.0 - people.iter().map(|g| fuss(g)).sum::<f32>();
                 for (k, g) in people.iter().enumerate() {
@@ -208,6 +248,45 @@ fn table(p: &mut Ui, game: &Match, session: &Session, photos: &mut Photos) {
                     let up = !gain.starts_with(['-', '−']);
                     p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::End, ..at(418.0, 0.0, 84.0, tall) }).with_children(|p| chip(p, gain, 21.0, if up { hex(0x0f8a62) } else { hex(0x6a7590) }, Color::WHITE));
                 }
+            });
+        }
+    });
+}
+
+/// La clasificación del torneo: lo que suma cada uno y lo que ha ganado en esta prueba.
+fn standings(p: &mut Ui, game: &Match, session: &Session, photos: &mut Photos) {
+    let Some(t) = &game.tour else { return };
+    let rows: Vec<&Row> = t.rows.iter().filter(|r| r.who < session.len()).collect();
+    let n = rows.len();
+    let h = if n > 6 { 50.0 } else if n > 5 { 68.0 } else { 78.0 };
+    let total = 94.0 + n as f32 * (h + 6.0);
+    window(p, 700.0, ((620.0 - total) / 2.0).max(TOP), 548.0, total, |p| {
+        let title = if t.gala { "Clasificación final".to_string() } else { format!("Tras la prueba {} de {}", t.step.0, t.step.1) };
+        topbar(p, photos, 548.0, Icon::Trophy, &title);
+        for (k, r) in rows.into_iter().enumerate() {
+            let (c, first) = (PLAYER_COLORS[r.who], r.place == 1);
+            let face = photos.portrait(&session.players[r.who].spec);
+            p.spawn((
+                Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::all(px(18.0)), ..at(12.0, 82.0 + k as f32 * (h + 6.0), 518.0, h) },
+                if first { vertical(hex(0xfff6d2), hex(0xffd873)) } else { vertical(Color::WHITE, mix(c, Color::WHITE, 0.84)) },
+                BorderColor::all(Color::WHITE),
+                bevel(first),
+                raised(if first { GOLD } else { c }, 0.55),
+                Spring::pop(0.15 * (n - k) as f32),
+            ))
+            .with_children(|p| {
+                let tall = h - 2.0 * BEVEL;
+                line(p, [2.0, 0.0, 56.0, tall], &format!("{}.º", r.place), h * 0.44, if first { hex(0x8f5600) } else { hex(0x56607c) }, JustifyContent::Center);
+                p.spawn(at(60.0, 4.0, tall - 8.0, tall - 8.0)).with_children(|p| portrait(p, tall - 8.0, c, face));
+                line(p, [64.0 + tall, 0.0, 208.0, tall], session.name(r.who), 24.0, darken(c, 0.35), JustifyContent::Start);
+                if t.gala {
+                    let won = match r.wins { 0 => String::new(), 1 => "1 ganada".into(), w => format!("{w} ganadas") };
+                    line(p, [266.0 + tall, 0.0, 156.0 - tall, tall], &won, 20.0, hex(0x4a5878), JustifyContent::End);
+                } else {
+                    p.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::End, ..at(330.0, 0.0, 84.0, tall) }).with_children(|p| chip(p, format!("+{}", r.earned), 21.0, hex(0x0f8a62), Color::WHITE));
+                }
+                // Los puntos suben desde los de antes, a la vista de todos.
+                counter(p, [424.0, 0.0, 82.0, tall], if t.gala { 0.0 } else { (r.points - r.earned) as f32 }, r.points as f32, WAIT, h * 0.5, INK);
             });
         }
     });
@@ -431,6 +510,12 @@ pub fn phone(game: &Match, i: usize, host: bool) -> PhoneView {
     if let Some(text) = game.then.filter(|_| host) {
         buttons.push(Button::new("next", text, UiAction::Checkup).style("grande"));
         buttons.push(Button::new("exit", "Dejarlo", UiAction::ExitToMenu).style("gris"));
+    } else if let Some(t) = game.tour.as_ref().filter(|_| host) {
+        buttons.push(Button::new("next", t.button(), UiAction::TourGo).style("grande"));
+        if pages(game) > 1 {
+            buttons.push(Button::new("page", "Ver lo siguiente", UiAction::Page(1)).style("azul"));
+        }
+        buttons.push(Button::new("exit", if t.gala { "Menú" } else { "Dejar el torneo" }, UiAction::ExitToMenu).style("gris"));
     } else if host {
         buttons.push(Button::new("again", "Revancha", UiAction::Again).style("grande"));
         if game.gains.iter().any(|g| g.dare.is_some()) {
@@ -442,6 +527,16 @@ pub fn phone(game: &Match, i: usize, host: bool) -> PhoneView {
             buttons.push(Button::new("next", "Ver lo siguiente", UiAction::Page(1)).style("azul"));
         }
         buttons.push(Button::new("exit", "Menú", UiAction::ExitToMenu).style("gris"));
+    }
+    // En un torneo, lo que cuenta es la suma.
+    if let Some((t, r)) = game.tour.as_ref().and_then(|t| Some((t, t.rows.iter().find(|r| r.who == i)?))) {
+        return PhoneView::Result {
+            title: if !t.gala { format!("{}.º puesto", game.reports.get(i).map_or(r.place, |r| r.place)) } else if r.place == 1 { "¡Ganas la tarde!".into() } else { format!("{}.º de la tarde", r.place) },
+            place: if t.gala { r.place } else { game.reports.get(i).map_or(r.place, |r| r.place) },
+            text: if t.gala { format!("{} puntos", r.points) } else { format!("+{} · llevas {} puntos y vas {}.º", r.earned, r.points, r.place) },
+            gains: if t.gala { vec![] } else { mine.iter().flat_map(|g| g.long()).collect() },
+            buttons,
+        };
     }
     PhoneView::Result {
         title: if game.drill.is_some() { "¡Reto terminado!".into() } else if r.place == 1 { "¡Victoria!".into() } else { format!("{}.º puesto", r.place) },

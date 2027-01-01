@@ -19,6 +19,7 @@ use crate::music::Choice;
 use crate::play::decimal;
 use crate::progress::skill;
 use crate::state::*;
+use crate::tour::{LENGTHS, Tour};
 
 pub fn draw(p: &mut Ui, screen: Screen, qr: Option<Handle<Image>>, d: &mut Data) {
     match screen {
@@ -28,6 +29,7 @@ pub fn draw(p: &mut Ui, screen: Screen, qr: Option<Handle<Image>>, d: &mut Data)
         Screen::Sports => sports(p, d),
         Screen::Activities => activities(p, d),
         Screen::Setup => setup(p, d),
+        Screen::Tour => tour(p, d),
         Screen::Training => people::training(p, d),
         Screen::Fitness => people::fitness(p, d),
         Screen::Profile => people::profile(p, d),
@@ -176,6 +178,8 @@ fn sports(p: &mut Ui, d: &mut Data) {
         let badge = (level > 0.0).then(|| format!("{}", level.round()));
         card(p, r, def.title, def.color, image, Some(icon), badge.as_deref(), !def.activities.iter().any(|a| a.ready), UiAction::PickSport(s));
     }
+    let cup = d.photos.icon(Icon::Trophy);
+    btn("Tarde en la isla", CORAL, UiAction::Goto(Screen::Tour), at(222.0, 632.0, 286.0, 74.0)).size(26.0).round().icon(cup).spawn(p);
     let row = [
         ("Entrenar", Icon::Dumbbell, MINT, UiAction::Goto(Screen::Training)),
         ("Perfiles", Icon::Chart, SKY, UiAction::Goto(Screen::Profile)),
@@ -185,13 +189,96 @@ fn sports(p: &mut Ui, d: &mut Data) {
     back(p);
     for (k, (text, icon, c, a)) in row.into_iter().enumerate() {
         let image = d.photos.icon(icon);
-        btn(text, c, a, at(222.0 + 254.0 * k as f32, 636.0, 244.0, 66.0)).size(26.0).round().icon(image).spawn(p);
+        btn(text, c, a, at(517.0 + 180.0 * k as f32, 636.0, 171.0, 66.0)).size(22.0).round().icon(image).spawn(p);
     }
 }
 
 /// Mayor habilidad en un deporte entre quienes están en la sala.
 fn best_skill(d: &Data, s: Sport) -> f32 {
     (0..MAX_PLAYERS).filter(|i| d.seats.human(*i)).map(|i| d.progress.skill(&d.seats.0[i].spec.id, s)).fold(0.0, f32::max)
+}
+
+/// «Tarde en la isla»: a la izquierda, el programa; a la derecha, cuántos sois y los deportes.
+fn tour(p: &mut Ui, d: &mut Data) {
+    let t = d.tour.clone();
+    let people = d.seats.humans();
+    header(p, &mut d.photos, Icon::Trophy, "Tarde en la isla", &d.seats.summary(t.players.max(people)));
+    window(p, 52.0, 114.0, 404.0, 498.0, |p| {
+        line(p, [0.0, 8.0, 398.0, 36.0], "El programa", 27.0, darken(LAGOON, 0.35), JustifyContent::Center);
+        for (k, id) in t.stops.iter().enumerate() {
+            let (def, on) = (id.sport().def(), k == t.cursor);
+            let icon = d.photos.icon(Icon::Sport(id.sport()));
+            p.spawn((
+                Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::all(px(17.0)), ..at(12.0, 48.0 + 62.5 * k as f32, 374.0, 57.0) },
+                if on { vertical(hex(0xfff6d2), hex(0xffd873)) } else { vertical(Color::WHITE, mix(def.color, Color::WHITE, 0.84)) },
+                BorderColor::all(Color::WHITE),
+                bevel(on),
+                raised(if on { GOLD } else { def.color }, 0.6),
+                springy(UiAction::TourSlot(k)),
+            ))
+            .with_children(|p| {
+                line(p, [2.0, 0.0, 34.0, 51.0], &(k + 1).to_string(), 26.0, hex(0x56607c), JustifyContent::Center);
+                medallion(p, 38.0, 4.0, 43.0, icon, def.color);
+                // Lo que se va a jugar; el deporte ya lo dice el icono.
+                let text = if def.activities.len() > 1 { id.spec().title } else { def.title };
+                line(p, [92.0, 0.0, 268.0, 51.0], text, 21.0, INK, JustifyContent::Start);
+                glint(p, 14.0);
+            });
+        }
+    });
+    window(p, 472.0, 114.0, 756.0, 498.0, |p| {
+        let ink = darken(LAGOON, 0.35);
+        let (least, most) = Tour::range(people);
+        line(p, [20.0, 8.0, 220.0, 32.0], "Pruebas", 24.0, ink, JustifyContent::Start);
+        for (k, n) in LENGTHS.into_iter().enumerate() {
+            let on = t.stops.len() == n;
+            btn(n.to_string(), if on { CORAL } else { TEAL }, UiAction::TourLength(n), at(18.0 + 68.0 * k as f32, 42.0, 62.0, 50.0)).size(25.0).round().selected(on).spawn(p);
+        }
+        line(p, [246.0, 8.0, 480.0, 32.0], "Participantes", 24.0, ink, JustifyContent::Start);
+        for n in 2..=most {
+            let on = t.players == n;
+            btn(n.to_string(), if on { CORAL } else { TEAL }, UiAction::TourPlayers(n), at(244.0 + 70.0 * (n - 2) as f32, 42.0, 64.0, 50.0)).size(25.0).round().selected(on).enabled(n >= least).spawn(p);
+        }
+        line(p, [20.0, 98.0, 700.0, 32.0], &format!("¿Qué toca en la prueba {}?", t.cursor + 1), 24.0, ink, JustifyContent::Start);
+        for (k, s) in Sport::ALL.into_iter().enumerate() {
+            let (def, on) = (s.def(), t.stops.get(t.cursor).is_some_and(|a| a.sport() == s));
+            let fits = !t.offers(s, people).is_empty();
+            let icon = d.photos.icon(Icon::Sport(s));
+            let (x, y) = (16.0 + (k % 5) as f32 * 144.0, 134.0 + (k / 5) as f32 * 92.0);
+            let mut tile = p.spawn((
+                Node { border: UiRect::all(px(BEVEL)), border_radius: BorderRadius::all(px(17.0)), ..at(x, y, 137.0, 86.0) },
+                if on { vertical(hex(0xfff6d2), hex(0xffd873)) } else { vertical(Color::WHITE, mix(if fits { def.color } else { GREY }, Color::WHITE, 0.8)) },
+                BorderColor::all(Color::WHITE),
+                bevel(on),
+                raised(if fits { def.color } else { GREY }, 0.6),
+            ));
+            // Donde no cabe toda la gente no se puede elegir.
+            if fits {
+                tile.insert(springy(UiAction::TourSport(s)));
+            }
+            tile.with_children(|p| {
+                let ink = if fits { INK } else { hex(0x8b94ab) };
+                // Los nombres largos, en dos líneas enteras.
+                let (first, rest) = if breadth(def.title, 20.0) > 127.0 { def.title.split_once(' ').unwrap_or((def.title, "")) } else { (def.title, "") };
+                let size = if rest.is_empty() { 42.0 } else { 32.0 };
+                medallion(p, 66.0 - size * 0.5, 2.0, size, icon, if fits { def.color } else { GREY });
+                line(p, [2.0, if rest.is_empty() { 47.0 } else { 34.0 }, 127.0, if rest.is_empty() { 32.0 } else { 23.0 }], first, 20.0, ink, JustifyContent::Center);
+                line(p, [2.0, 55.0, 127.0, 23.0], rest, 20.0, ink, JustifyContent::Center);
+                glint(p, 14.0);
+            });
+        }
+        let cpu = t.players > people;
+        line(p, [20.0, 424.0, 176.0, 52.0], "Nivel de la CPU", 22.0, if cpu { ink } else { GREY }, JustifyContent::Start);
+        for (k, x) in Difficulty::ALL.into_iter().enumerate() {
+            let on = d.lobby.difficulty == x;
+            btn(x.label(), if on { CORAL } else { TEAL }, UiAction::SetDifficulty(x), at(204.0 + 178.0 * k as f32, 424.0, 170.0, 52.0)).size(22.0).round().selected(on).enabled(cpu).spawn(p);
+        }
+    });
+    back(p);
+    let dice = d.photos.icon(Icon::Star);
+    btn("Al azar", SKY, UiAction::TourShuffle, at(222.0, 636.0, 196.0, 66.0)).size(26.0).round().icon(dice).spawn(p);
+    note(p, [434.0, 640.0, 454.0, 58.0], &format!("Unos {} minutos. Cada puesto suma puntos.", t.minutes()), 21.0);
+    btn("¡Empezamos!", CORAL, UiAction::TourGo, at(904.0, 628.0, 324.0, 78.0)).size(33.0).round().spawn(p);
 }
 
 fn activities(p: &mut Ui, d: &mut Data) {

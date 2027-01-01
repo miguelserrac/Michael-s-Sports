@@ -158,7 +158,7 @@ impl Playtest {
 #[test]
 fn every_menu_screen_draws() {
     let mut g = Playtest::new();
-    for s in [Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Setup, Screen::Training, Screen::Fitness, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio, Screen::Title] {
+    for s in [Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Setup, Screen::Tour, Screen::Training, Screen::Fitness, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio, Screen::Title] {
         g.act(UiAction::Goto(s));
         assert_eq!(g.screen(), s);
         assert!(g.count::<Text>() > 0, "{s:?} está vacía");
@@ -405,7 +405,7 @@ fn touched(g: &Playtest) -> Vec<(&'static str, bevy::ecs::change_detection::Tick
 fn still_menus_are_not_redrawn() {
     let mut g = Playtest::new().coarse(FPS);
     sit(&mut g, 2);
-    for s in [Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Setup, Screen::Training, Screen::Fitness, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio] {
+    for s in [Screen::Room, Screen::Avatars, Screen::Sports, Screen::Activities, Screen::Setup, Screen::Tour, Screen::Training, Screen::Fitness, Screen::Profile, Screen::Records, Screen::Options, Screen::PadTest, Screen::Studio] {
         g.act(UiAction::Goto(s));
         g.run(1.0);
         let before = touched(&g);
@@ -996,6 +996,43 @@ fn drills_are_taken_in_turns() {
     g.act(UiAction::NextTrainee);
     g.act(UiAction::PickDrill(d));
     assert_eq!((g.game().relay.now(), g.game().relay.queue.len()), (1, 1));
+}
+
+/// Una tarde entera: tres pruebas de verdad, la suma de puntos y la ceremonia.
+#[test]
+fn an_afternoon_is_played_to_the_gala() {
+    use crate::tour::Tour;
+    let mut g = Playtest::new().coarse(FPS);
+    (1..3).for_each(|i| g.app.world_mut().resource_mut::<Seats>().0[i].keyboard = true);
+    g.act(UiAction::Goto(Screen::Tour));
+    g.run(0.2);
+    g.act(UiAction::TourPlayers(4));
+    {
+        let mut t = g.app.world_mut().resource_mut::<Tour>();
+        assert_eq!((t.stops.len(), t.players), (3, 4));
+        t.stops = vec![ActivityId::ThreePoint, ActivityId::Cycling, ActivityId::Archery];
+    }
+    for k in 0..3 {
+        g.act(UiAction::TourGo);
+        assert_eq!((g.screen(), g.app.world().resource::<Tour>().at), (Screen::Match, k));
+        if g.phase() == Phase::Tutorial {
+            g.act(UiAction::Begin);
+        }
+        g.flail(900.0);
+        g.run(6.0);
+        let stage = g.game().tour.clone().expect("sin clasificación");
+        assert_eq!((stage.step, stage.next.is_none(), stage.rows.len()), ((k + 1, 3), k == 2, 4));
+        assert!(stage.rows.iter().all(|r| r.earned > 0));
+    }
+    g.act(UiAction::TourGo);
+    g.run(6.0);
+    let stage = g.game().tour.clone().unwrap();
+    assert!(stage.gala && stage.rows.iter().map(|r| r.points).sum::<u32>() >= 3 * 10);
+    assert_eq!(g.count::<crate::play::results::Foot>(), 1);
+    g.act(UiAction::ExitToMenu);
+    g.run(0.5);
+    assert_eq!(g.screen(), Screen::Sports);
+    assert!(!g.app.world().resource::<Tour>().on);
 }
 
 /// El test de forma, de principio a fin: tres retos, un resultado y una línea más en el perfil.

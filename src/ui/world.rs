@@ -19,15 +19,17 @@ pub struct WorldLabel {
     pub view: Option<usize>,
     /// Metros a partir de los que ya no sale: de lejos, los nombres solo se amontonan.
     pub reach: f32,
+    /// Sale entero aunque su punto caiga en el borde de la vista, o un poco fuera.
+    pub hold: bool,
 }
 
 impl WorldLabel {
     pub fn point(at: Vec3) -> Self {
-        Self { at, follow: None, view: None, reach: f32::MAX }
+        Self { at, follow: None, view: None, reach: f32::MAX, hold: false }
     }
 
     pub fn over(e: Entity, height: f32) -> Self {
-        Self { at: Vec3::Y * height, follow: Some(e), view: None, reach: f32::MAX }
+        Self { at: Vec3::Y * height, follow: Some(e), view: None, reach: f32::MAX, hold: false }
     }
 }
 
@@ -124,10 +126,11 @@ pub fn place_labels(
             .filter(|(_, _, t)| t.translation().distance(point) < l.reach)
             // Lo que cae fuera de su vista no puede asomar en la de al lado.
             .and_then(|(k, c, t)| {
-                let p = c.world_to_viewport(t, point).ok().filter(|p| c.logical_viewport_rect().is_none_or(|r| cams.len() == 1 || r.contains(*p)))?;
+                let near = |r: Rect| if l.hold { r.inflate(r.height() * 0.10) } else { r };
+                let p = c.world_to_viewport(t, point).ok().filter(|p| c.logical_viewport_rect().is_none_or(|r| cams.len() == 1 || near(r).contains(*p)))?;
                 // Cada vista cuenta desde su propia esquina.
                 let corner = k.map_or(Vec2::ZERO, |k| split.corner(k) * window.size());
-                let sides = c.logical_viewport_rect().filter(|_| cams.len() > 1).map(|r| Vec2::splat(corner.x) + Vec2::new(0.0, r.width()));
+                let sides = c.logical_viewport_rect().filter(|r| cams.len() > 1 || l.hold && near(*r).contains(p)).map(|r| Rect::from_corners(corner, corner + r.size()));
                 Some((p + corner, sides, t.translation().distance(point)))
             });
         let shown = match seen {
@@ -137,8 +140,12 @@ pub fn place_labels(
                 let inset = if nested { margin } else { Vec2::ZERO };
                 let mut p = p / scale.0 - half - inset;
                 // Ni medio nombre en la vista de al lado.
-                if let Some(s) = sides.map(|s| s / scale.0 - inset.x) {
-                    p.x = p.x.min(s.y - half.x * 2.0 - 4.0).max(s.x + 4.0);
+                if let Some(s) = sides {
+                    let (min, max) = (s.min / scale.0 - inset + 4.0, s.max / scale.0 - inset - half * 2.0 - 4.0);
+                    p.x = p.x.min(max.x).max(min.x);
+                    if l.hold {
+                        p.y = p.y.min(max.y).max(min.y);
+                    }
                 }
                 let off = if nested { Vec2::ZERO } else { margin };
                 // Los nombres no se meten debajo de los botones de la esquina.

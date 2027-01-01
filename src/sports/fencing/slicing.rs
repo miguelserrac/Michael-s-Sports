@@ -239,7 +239,7 @@ fn tell(e: News, s: &mut Stall, kit: &mut Kit, court: &mut Court, cams: &mut Cam
             cams.main.shake = cams.main.shake.max(0.05);
             if !court.bot(who) { court.buzz(who, Haptic::Hit) }
         }
-        News::Late(who) => fx::pop_text(kit, head(who), "¡Por un pelo!", 24.0, hex(0x5c6a72), 0.6),
+        News::Late(who) => fx::pop_text(kit, head(who), "¡Por un pelo!", 32.0, hex(0x24506e), 0.9),
         News::Leave(thing) => {
             if s.shown.is_some() { s.leaving = Some(now + if thing == Thing::Bell && now - s.ring < 0.1 { 0.5 } else { 0.0 }) }
             sfx_with(&mut kit.commands, Sfx::Gate, 0.3, 0.9);

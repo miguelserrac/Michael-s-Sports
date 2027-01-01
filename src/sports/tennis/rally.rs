@@ -134,6 +134,7 @@ pub struct Rally {
     cord: bool,
     /// Lo que se le perdona a cada uno.
     touch: [Touchiness; 4],
+    level: [f32; 4],
     ground: Surface,
     pub luck: Luck,
     pub tally: [Tally; 4],
@@ -157,6 +158,9 @@ pub const WARN: f32 = 8.0;
 const WINDUP: f32 = 0.42;
 /// Lo menos que tarda la raqueta en llegar a la bola desde que se decide el golpe.
 const SOONEST: f32 = 0.05;
+/// Con cuánta antelación se atiende a qué lado lleva la raqueta quien juega: antes puede ser el final
+/// del golpe anterior, y después ya no da tiempo a cambiar de sitio.
+const SWITCH: std::ops::Range<f32> = 0.30..1.0;
 /// Lo más lejos de su sitio, en metros, a lo que se llega estirando el cuerpo y el brazo. En el revés
 /// el brazo cruza el cuerpo y da menos de sí.
 fn stretch(s: Stroke) -> f32 {
@@ -220,6 +224,7 @@ impl Rally {
             bounces: 0,
             cord: false,
             touch: [Touchiness::level(level); 4],
+            level: [level; 4],
             ground: Surface::HARD,
             luck: Luck::new(seed),
             tally: default(),
@@ -262,13 +267,48 @@ impl Rally {
         }
     }
 
+    /// ¿Lleva la raqueta con el móvil?
+    pub fn by_hand(&mut self, i: usize, arm: bool) {
+        if self.touch[i].arm != arm {
+            self.touch[i] = Touchiness::level(self.level[i]).by_hand(arm);
+        }
+    }
+
+    /// Quien juega ha llevado la raqueta a un lado del cuerpo: su tenista se coloca para darle por ahí, si
+    /// aún llega.
+    pub fn prefer(&mut self, i: usize, right: bool) {
+        let (end, body) = (self.end(i), &self.bodies[i]);
+        let Some(d) = self.due.as_mut().filter(|d| d.plan.who == i && d.armed.is_none() && self.stage == Stage::Live) else { return };
+        let (stroke, left) = (d.plan.stroke.on(right), d.when - self.clock);
+        let stand = stroke.stand(d.plan.at, end, body.tall);
+        if stroke == d.plan.stroke || !SWITCH.contains(&left) || need(body.at.distance(stand), body.run) > left + 0.05 {
+            return;
+        }
+        (d.plan.stroke, d.plan.stand) = (stroke, stand);
+        (self.bodies[i].goal, self.bodies[i].hurry) = (stand, 1.2);
+    }
+
+    /// Qué golpe le toca a este jugador y cuánto falta, el saque incluido.
+    pub fn impact(&self, i: usize) -> Option<(Stroke, f32)> {
+        match self.stage {
+            Stage::Toss(at) if i == self.server => Some((Stroke::Serve, at + RELEASE + TOSS - self.clock)),
+            _ => self.coming(i).map(|c| (c.0, c.2)),
+        }
+    }
+
+    /// El golpe ya decidido de este jugador: por dónde pasa la bola y cuánto falta. Si ya ha pasado, por
+    /// dónde va: aún se le puede dar tarde.
+    pub fn coming(&self, i: usize) -> Option<(Stroke, Vec3, f32)> {
+        self.due.filter(|d| d.plan.who == i && !d.beaten).map(|d| (d.plan.stroke, self.expected(d.when.max(self.clock), d.plan.stroke, i), d.when - self.clock))
+    }
+
     /// Segundos que faltan para el golpe ideal de este jugador, y los que se le permiten antes.
     pub fn countdown(&self, i: usize) -> Option<(f32, f32)> {
         let ideal = match (self.stage, &self.due) {
             (Stage::Toss(t), _) if i == self.server => t + RELEASE + TOSS,
             (Stage::Live, Some(d)) if d.plan.who == i && d.armed.is_none() => d.when,
             _ => return None,
-        } - LEAD + self.bodies[i].habit;
+        } - self.touch[i].lead() + self.bodies[i].habit;
         Some((ideal - self.clock, self.touch[i].early))
     }
 
@@ -399,7 +439,7 @@ impl Rally {
                 }
             }
             Stage::Toss(at) if i == self.server => {
-                let late = made - (at + RELEASE + TOSS - LEAD + self.bodies[i].habit);
+                let late = made - (at + RELEASE + TOSS - self.touch[i].lead() + self.bodies[i].habit);
                 // El final del gesto de lanzar no es todavía el golpe.
                 if late < -0.75 || self.due.is_some() {
                     return;
@@ -417,7 +457,7 @@ impl Rally {
             }
             Stage::Live => match self.due {
                 Some(d) if d.plan.who == i && d.armed.is_none() => {
-                    let late = made - (d.when - LEAD + self.bodies[i].habit);
+                    let late = made - (d.when - self.touch[i].lead() + self.bodies[i].habit);
                     match timing(late, &self.patience(&d)) {
                         // Pasa de largo: ni estirándose.
                         Some(_) if self.short(&d) > stretch(d.plan.stroke) => self.air(i, None),
@@ -454,13 +494,15 @@ impl Rally {
         let t = d.when - self.launched;
         let speed = (self.track.at(t + 0.05) - self.track.at(t)).length() / 0.05;
         let touch = self.touch[d.plan.who];
-        Touchiness { late: touch.late.min(LEAD - SOONEST + 1.3 / speed.max(1.0)), ..touch }
+        Touchiness { late: touch.late.min(touch.lead() - SOONEST + 1.3 / speed.max(1.0)), ..touch }
     }
 
     /// El juego se acostumbra poco a poco a lo que tarda cada uno.
     fn learn(&mut self, i: usize, late: f32) {
+        // Con la raqueta en la mano, lo que tarda la tele se nota entero.
+        let arm = self.touch[i].arm;
         let b = &mut self.bodies[i];
-        b.habit = (b.habit + late * 0.10).clamp(-0.05, 0.09);
+        b.habit = (b.habit + late * 0.10).clamp(-0.05, if arm { 0.12 } else { 0.09 });
     }
 
     fn air(&mut self, i: usize, late: Option<f32>) {
@@ -470,7 +512,8 @@ impl Rally {
 
     /// Mide a una persona con otro nivel que el de la partida.
     pub fn help(&mut self, i: usize, level: f32) {
-        self.touch[i] = Touchiness::level(level);
+        self.level[i] = level;
+        self.touch[i] = Touchiness::level(level).by_hand(self.touch[i].arm);
     }
 
     /// Lo que se espera a que saque una persona.
@@ -491,7 +534,7 @@ impl Rally {
     /// El golpe ya está decidido: el brazo arranca y el impacto llega a su hora.
     fn arm(&mut self, who: usize, stroke: Stroke, when: f32, shot: Shot, power: f32, u: Option<f32>) {
         // En un paso justo, para que la bola esté donde se ha dicho.
-        let when = self.clock + ((when - self.clock).max(if matches!(stroke, Stroke::Serve | Stroke::Smash) { 0.09 } else { SOONEST }) / STEP).ceil() * STEP - STEP * 0.05;
+        let when = self.clock + ((when - self.clock).max(if matches!(stroke, Stroke::Serve | Stroke::Smash) && !(self.touch[who].arm && u.is_some()) { 0.09 } else { SOONEST }) / STEP).ceil() * STEP - STEP * 0.05;
         let at = self.expected(when, stroke, who);
         let plan = self.due.map_or(Plan { who, stroke, t: when - self.launched, at, stand: self.bodies[who].at, spare: 0.0 }, |d| d.plan);
         self.due = Some(Due { plan, when, armed: Some((shot, power, u)), beaten: false });
@@ -618,7 +661,7 @@ impl Rally {
             Some((shot, power, u)) if left <= 0.0 => self.launch(shot, power, u, d.plan.stroke, who),
             None if late > 0.0 => {
                 // La persona aún puede llegar tarde.
-                if late > self.patience(&d).late - LEAD + self.bodies[who].habit + 0.06 {
+                if late > self.patience(&d).late - self.touch[who].lead() + self.bodies[who].habit + 0.06 {
                     self.due = None;
                 }
             }
@@ -720,7 +763,7 @@ impl Rally {
             if self.clock >= when {
                 self.launch(shot, power, u, Stroke::Serve, who);
             }
-        } else if t > RELEASE + TOSS - LEAD + self.touch[who].late + self.bodies[who].habit + 0.08 {
+        } else if t > RELEASE + TOSS - self.touch[who].lead() + self.touch[who].late + self.bodies[who].habit + 0.08 {
             self.tosses += 1;
             self.stage = Stage::Ready(self.clock - if self.tosses >= 2 { self.limit() - 1.0 } else { 0.0 });
             self.ball.v = Vec3::ZERO;

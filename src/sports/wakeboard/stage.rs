@@ -9,7 +9,7 @@ use super::scene::{self, Ridges, TOWER};
 use super::tow::{SPEED, Tow};
 use crate::audio::{Loop, Loops, Sfx, sfx, sfx_with};
 use crate::avatar::anim::joy;
-use crate::avatar::{Action, Anim, AvatarAnim, Limb, Target};
+use crate::avatar::{Action, Anim, AvatarAnim, AvatarParts, Limb, Target};
 use crate::catalog::Sport;
 use crate::gear;
 use crate::geo::*;
@@ -18,7 +18,7 @@ use crate::kit::Kit;
 use crate::motion::{Act, Gesture};
 use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Piece};
-use crate::play::replay::Recorded;
+use crate::play::replay::{APART, Recorded, Replay, Shot};
 use crate::play::views::Cameras;
 use crate::play::wake::{self, Shape, Spray, Wake};
 use crate::play::{Actor, Court, Match, Report, crowd, fx, intro::Skip, leaders, rank, untie};
@@ -75,7 +75,23 @@ pub struct Stage {
     heading: Vec3,
     drip: f32,
     win: usize,
+    /// Desde dónde se saltó por última vez, y el mejor salto de la pasada: se repite al acabarla.
+    off: Vec3,
+    best: Option<Leap>,
+    last_replay: f32,
+    prepared: bool,
 }
+
+/// Un salto para repetir.
+struct Leap {
+    points: u32,
+    /// Segundos de vuelo, y lo que falta para apartarlo con su caída entera.
+    air: f32,
+    wait: f32,
+    shot: Shot,
+}
+/// Lo que se ve antes y después del vuelo.
+const ROUND: f32 = 0.35;
 
 pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, game: Res<Match>, progress: Res<Progress>, mut cams: Cameras) {
     let root = fx::scene_root(&mut kit);
@@ -116,6 +132,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, lobby: Res<Lobby>, game: Res<M
     kit.commands.insert_resource(Stage {
         tow, boat, lamp, avatars, cords, foam, trail, riders: vec![Rider::default(); n], pilot: Pilot::new(0.5, 1), turn: 0, part: Part::Rise, t: -1.0, rest: 0.0, span,
         hop: None, trick: None, waved: vec![false; n], hello: false, idle: 0.0, before: 0.0, roll: 0.0, heading: dir, drip: 0.0, win: 0,
+        off: Vec3::ZERO, best: None, last_replay: -APART, prepared: false,
     });
 }
 
@@ -141,12 +158,24 @@ pub struct Around<'w, 's> {
     ridges: Query<'w, 's, (&'static Ridges, &'static Mesh3d)>,
     wakes: Query<'w, 's, &'static mut Wake>,
     shown: Query<'w, 's, &'static mut Visibility>,
+    parts: Query<'w, 's, (Entity, &'static AvatarParts), With<Actor>>,
+    replay: ResMut<'w, Replay>,
 }
 
 pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: Cameras, mut w: Around, mut actors: Query<(&mut Transform, &mut AvatarAnim), With<Actor>>, mut others: Query<&mut Transform, Without<Actor>>) {
     let st = &mut *stage;
     let (dt, i) = (court.dt(), st.turn);
     let now = w.time.elapsed_secs_wrapped();
+    if !std::mem::replace(&mut st.prepared, true) {
+        for (e, parts) in &w.parts {
+            kit.commands.entity(e).insert(Recorded);
+            parts.joints.iter().for_each(|j| { kit.commands.entity(*j).insert(Recorded); });
+        }
+    }
+    if let Some(b) = &mut st.best && b.wait > 0.0 {
+        b.wait -= dt;
+        if b.wait <= 0.0 { w.replay.keep(b.air + 2.0 * ROUND) }
+    }
     // El primer turno se da en el primer fotograma.
     if st.t < 0.0 {
         begin(&mut court, st, 0, &mut cams, &mut w, &mut actors);
@@ -169,7 +198,13 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
         Part::Ride => ride(&mut court, st, dt, &mut events),
         Part::Bow => {
             let quick = court.people().is_empty() || court.bot(i) && w.skip.pressed();
-            if st.t > BOW || quick && st.t > 1.2 {
+            let watched = court.people().contains(&i) && court.t() > st.last_replay + APART;
+            if st.t > BOW && watched && let Some(b) = st.best.take() {
+                st.last_replay = court.t();
+                w.replay.start_kept(0.8, b.shot, &mut cams.main);
+                // Nadie más mueve la cámara hasta que acabe.
+                return;
+            } else if st.t > BOW || quick && st.t > 1.2 {
                 if i + 1 < court.n() {
                     begin(&mut court, st, i + 1, &mut cams, &mut w, &mut actors);
                 } else {
@@ -215,7 +250,7 @@ fn begin(court: &mut Court, st: &mut Stage, i: usize, cams: &mut Cameras, w: &mu
         }
     }
     (st.turn, st.part, st.t, st.rest, st.idle, st.roll) = (i, Part::Rise, 0.0, 0.0, 0.0, 0.0);
-    (st.hop, st.trick) = (None, None);
+    (st.hop, st.trick, st.best) = (None, None, None);
     st.pilot = Pilot::new(court.prowess(i), rand::random());
     let (at, dir) = st.tow.board(0.0);
     st.before = st.tow.trail(0.0);
@@ -283,6 +318,7 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
     let Ok((_, mut a)) = actors.get_mut(st.avatars[i]) else { return };
     match e {
         Event::Jump { timing, level, ramp } => {
+            st.off = pos;
             w.spray.fan(6 + 3 * level as usize, pos, dir * SPEED * 0.55 + Vec3::Y * (2.0 + 0.6 * level as f32), 1.6, 0.11, 0.7);
             sfx_with(&mut kit.commands, Sfx::Whoosh, 0.5 + 0.1 * level as f32, 1.35 - 0.1 * level as f32);
             court.buzz(i, Haptic::Good);
@@ -319,6 +355,12 @@ fn react(kit: &mut Kit, court: &mut Court, st: &mut Stage, cams: &mut Cameras, w
             let big = if name.is_empty() { word.to_string() } else { name };
             fx::shout(&mut kit.commands, &format!("{big}  +{points}"), if tricks.is_empty() { color } else { PINK }, 1.2);
             sfx_with(&mut kit.commands, if how == Landing::Shaky { Sfx::Bonk } else { Sfx::Good }, 0.9, 1.0 + 0.04 * st.riders[i].combo.min(10) as f32);
+            if !tricks.is_empty() && st.best.as_ref().is_none_or(|b| points > b.points) {
+                // De lado y a ras de agua, desde la otra banda: así la rampa, si la hay, queda detrás.
+                let mid = st.off.lerp(pos, 0.5).with_y(at.y);
+                let side = right(dir) * if st.riders[i].x < 0.0 { 1.0 } else { -1.0 };
+                st.best = Some(Leap { points, air, wait: ROUND, shot: (mid + side * 9.5 + dir * 2.0 + Vec3::Y * 1.6, mid + Vec3::Y * 2.3, 0.90) });
+            }
             if how == Landing::Perfect {
                 fx::sparks(kit, pos + Vec3::Y * 0.5, Vec3::Y, GOLD, 0.9);
             }

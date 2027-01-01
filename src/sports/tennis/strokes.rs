@@ -1,6 +1,7 @@
-//! Golpes: del gesto de una persona a la bola que sale de la raqueta. El **momento** decide la
-//! dirección, la fuerza la velocidad, la muñeca el efecto y el sentido del gesto si es un globo o
-//! una dejada. Funciones puras; los sitios se dan con los ejes de la pista (ver `physics`).
+//! Golpes: del gesto de una persona a la bola que sale de la raqueta. Moviendo el móvil, la bola va
+//! **hacia donde se lleva el golpe**; con el dedo o las teclas, la dirección la decide sobre todo el
+//! momento. La fuerza da la velocidad, la muñeca el efecto y el sentido del gesto si es un globo o una
+//! dejada. Funciones puras; los sitios se dan con los ejes de la pista (ver `physics`).
 //!
 //! Cada equipo tiene un fondo: `end` es +1 si está del lado de `z` positivo y −1 si no. La derecha
 //! de quien juega en ese fondo, mirando a la red, es `x · end`.
@@ -52,6 +53,15 @@ impl Stroke {
             Stroke::VolleyRight | Stroke::VolleyLeft => (0.55, 1.95),
             Stroke::Smash => (up - 0.14, up + 0.30),
             Stroke::Serve => (up - 0.22, up + 0.30),
+        }
+    }
+
+    /// El mismo golpe por el otro lado del cuerpo, si quien juega tiene ahí la raqueta.
+    pub fn on(self, right: bool) -> Self {
+        match self {
+            Stroke::Forehand | Stroke::Backhand => if right { Stroke::Forehand } else { Stroke::Backhand },
+            Stroke::VolleyRight | Stroke::VolleyLeft => if right { Stroke::VolleyRight } else { Stroke::VolleyLeft },
+            s => s,
         }
     }
 
@@ -115,6 +125,8 @@ impl Shot {
 /// Cuánto se le perdona a una persona.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touchiness {
+    /// La raqueta sigue al móvil.
+    pub arm: bool,
     /// Segundos que puede adelantarse y retrasarse. Retrasarse, menos: la bola ya ha pasado.
     pub early: f32,
     pub late: f32,
@@ -132,13 +144,26 @@ impl Touchiness {
     /// Según el nivel de la partida, de 0 a 1; por debajo de 0, con ayuda.
     pub fn level(k: f32) -> Self {
         let mix = |a: f32, b: f32| a + (b - a) * k;
-        Self { early: mix(0.36, 0.24), late: mix(0.30, 0.19), wide: mix(4.5, 6.9), long: mix(-0.9, 0.9), rest: mix(0.35, 0.8), strict: k.max(0.0) }
+        Self { arm: false, early: mix(0.36, 0.24), late: mix(0.30, 0.19), wide: mix(4.5, 6.9), long: mix(-0.9, 0.9), rest: mix(0.35, 0.8), strict: k.max(0.0) }
+    }
+
+    /// Para quien lleva la raqueta con el móvil: mucho antes de tiempo se ve que la bola no está ahí.
+    pub fn by_hand(self, arm: bool) -> Self {
+        if arm && !self.arm { Self { arm, early: self.early * 0.75, ..self } } else { self }
+    }
+
+    /// Segundos antes del impacto en los que está el momento ideal.
+    pub fn lead(&self) -> f32 {
+        if self.arm { QUICK } else { LEAD }
     }
 }
 
 /// El momento ideal va por delante del impacto, para que al brazo del avatar le dé tiempo a
 /// bajar: es cuando se cierra el aro de la bola.
 pub const LEAD: f32 = 0.18;
+/// Con la raqueta siguiendo al móvil no hay brazo que bajar: la bola sale cuando pasa la raqueta. Solo
+/// se adelanta lo que se tarda en saber que aquello era un golpe.
+pub const QUICK: f32 = 0.07;
 /// Hasta aquí, un golpe es «perfecto»: parte de la ventana.
 pub const SWEET: f32 = 0.26;
 
@@ -149,12 +174,18 @@ pub fn timing(late: f32, t: &Touchiness) -> Option<f32> {
     (u.abs() <= 1.0).then_some(u)
 }
 
+/// Hacia qué lado sale la bola, de −1 a 1: lo que dice el brazo o, con el dedo y las teclas, el momento.
+/// `cross` es el lado al que cruza un golpe que llega tarde.
+fn bearing(s: &Swing, source: Source, u: f32, cross: f32) -> f32 {
+    let side = s.side.clamp(-1.0, 1.0);
+    let (arm, moment) = if source == Source::Sensors { (1.0, 0.15) } else { (0.5, 1.0) };
+    (u * cross * moment + side * arm).clamp(-1.0, 1.0)
+}
+
 /// El golpe de una persona. `u` es su momento (`timing`), `noise` dos números al azar de −1 a 1.
 pub fn hit(s: &Swing, source: Source, u: f32, stroke: Stroke, from: Vec3, end: f32, t: &Touchiness, noise: Vec2) -> Shot {
     let power = s.power.clamp(0.0, 1.3) / 1.3;
-    // Con el dedo o las teclas, además, se puede señalar; con el brazo, el barrido no es puntería.
-    let point = if source == Source::Sensors { 0.0 } else { s.side.clamp(-1.0, 1.0) * 0.5 };
-    let right = (u * stroke.hand() + point).clamp(-1.0, 1.0);
+    let right = bearing(s, source, u, stroke.hand());
     let gone = |x: f32| x.clamp(-t.wide, t.wide);
     let x = gone((from.x * end * 0.45 + right * 5.4 + noise.x * (0.2 + 0.4 * u.abs())) * (1.0 - 0.25 * (1.0 - right.abs()))) * end;
     // Rodar la muñeca hacia dentro lifta; hacia fuera, corta.
@@ -194,8 +225,7 @@ pub const TOSS: f32 = 0.95;
 /// El saque de una persona. `side`: +1 si saca desde la derecha. El segundo se asegura solo.
 pub fn serve(s: &Swing, source: Source, u: f32, from: Vec3, end: f32, side: f32, second: bool, t: &Touchiness, noise: Vec2) -> Shot {
     let power = (s.power.clamp(0.0, 1.3) / 1.3).min(if second { 0.62 } else { 1.0 });
-    let point = if source == Source::Sensors { 0.0 } else { s.side.clamp(-1.0, 1.0) * 0.5 };
-    let right = (u + point).clamp(-1.0, 1.0);
+    let right = bearing(s, source, u, 1.0);
     // El cuadro de enfrente va del centro (0) a la línea de fuera (`SINGLES`), hacia la izquierda si
     // se saca desde la derecha. Con mucha exigencia, lo muy pasado se sale.
     let loose = if second { 0.0 } else { (t.wide - 5.0).max(0.0) * 0.9 };
@@ -219,7 +249,7 @@ impl Shot {
 mod tests {
     use super::*;
 
-    const EASY: Touchiness = Touchiness { early: 0.36, late: 0.30, wide: 4.5, long: -0.9, rest: 0.35, strict: 0.0 };
+    const EASY: Touchiness = Touchiness { arm: false, early: 0.36, late: 0.30, wide: 4.5, long: -0.9, rest: 0.35, strict: 0.0 };
 
     fn go(s: Swing, source: Source, u: f32, stroke: Stroke) -> Shot {
         let from = if stroke.volley() { Vec3::new(1.0, 1.3, 3.0) } else { Vec3::new(1.0, 0.9, 11.5) };
@@ -231,15 +261,26 @@ mod tests {
     }
 
     #[test]
-    fn the_moment_decides_the_side() {
-        let x = |u, stroke| go(Swing::new(0.8), Source::Sensors, u, stroke).to.x;
+    fn the_moment_decides_the_side_for_a_finger() {
+        let x = |u, stroke| go(Swing::new(0.8), Source::Touch, u, stroke).to.x;
         // Derecha: pronto cruza a la izquierda, tarde se va a la derecha. El revés, al contrario.
         assert!(x(-0.8, Stroke::Forehand) < -3.0 && x(0.8, Stroke::Forehand) > 3.0);
         assert!(x(-0.8, Stroke::Backhand) > 3.0 && x(0.8, Stroke::Backhand) < -3.0);
         assert!(x(0.0, Stroke::Forehand).abs() < 1.0);
         // En el otro fondo, todo se ve al revés.
-        let far = hit(&Swing::new(0.8), Source::Sensors, -0.8, Stroke::Forehand, Vec3::new(-1.0, 0.9, -11.5), -1.0, &EASY, Vec2::ZERO);
+        let far = hit(&Swing::new(0.8), Source::Touch, -0.8, Stroke::Forehand, Vec3::new(-1.0, 0.9, -11.5), -1.0, &EASY, Vec2::ZERO);
         assert!(far.to.x > 3.0 && far.to.z > 0.0);
+    }
+
+    /// Moviendo el móvil, la bola va adonde se lleva el golpe, aunque llegue pronto o tarde.
+    #[test]
+    fn the_arm_decides_the_side() {
+        for stroke in Stroke::RALLY {
+            for u in [-0.9, 0.0, 0.9] {
+                let x = |side| go(Swing::new(0.8).side(side), Source::Sensors, u, stroke).to.x - 0.45;
+                assert!(x(-0.7) < -2.0 && x(0.7) > 2.0 && x(0.0).abs() < 1.2, "{stroke:?} {u}: {} {} {}", x(-0.7), x(0.0), x(0.7));
+            }
+        }
     }
 
     #[test]

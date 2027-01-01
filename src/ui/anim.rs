@@ -201,7 +201,7 @@ pub fn depth(s: crate::state::Screen) -> u8 {
         Room => 1,
         Avatars => 2,
         Studio | Sports => 3,
-        Activities | Training | Fitness | Profile | Records | Options => 4,
+        Activities | Tour | Training | Fitness | Profile | Records | Options => 4,
         Setup | PadTest => 5,
         Match => 6,
     }

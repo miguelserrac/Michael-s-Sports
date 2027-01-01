@@ -107,6 +107,8 @@ pub struct Machine {
     pub zone: Option<Zone>,
     rest: f32,
     luck: Luck,
+    /// Lleva la raqueta con el móvil.
+    pub arm: bool,
     /// Cuándo y con qué acierto golpea la CPU.
     auto: Option<(f32, Swing)>,
     left: f32,
@@ -133,7 +135,7 @@ impl Machine {
     pub fn new(drill: Drill, tall: f32, seed: u64) -> Self {
         let mut m = Self {
             drill, clock: 0.0, ball: Ball { at: MOUTH, ..default() }, live: false, due: None, flights: vec![], me: Vec2::new(0.0, 12.4), tall, fed: 0, next: START, lives: LIVES, row: 0, best_row: 0, mark: 0,
-            zone: None, rest: 0.0, luck: Luck::new(seed), auto: None, left: 0.0, power: 0.0, events: vec![],
+            zone: None, rest: 0.0, luck: Luck::new(seed), arm: false, auto: None, left: 0.0, power: 0.0, events: vec![],
         };
         m.light();
         m
@@ -156,7 +158,7 @@ impl Machine {
     /// Lo que se perdona: en el muro, cada vez menos; en los demás, lo de siempre en fácil, para
     /// que cuente la puntería y no la red.
     pub fn touch(&self) -> Touchiness {
-        Touchiness { rest: 0.3, ..Touchiness::level(if self.drill == Drill::TennisReturn { self.heat() } else { 0.0 }) }
+        Touchiness { rest: 0.3, ..Touchiness::level(if self.drill == Drill::TennisReturn { self.heat() } else { 0.0 }) }.by_hand(self.arm)
     }
 
     pub fn over(&self) -> bool {
@@ -165,7 +167,7 @@ impl Machine {
 
     /// Segundos hasta el momento ideal de golpear.
     pub fn countdown(&self) -> Option<f32> {
-        self.due.filter(|d| d.armed.is_none()).map(|d| d.when - LEAD - self.clock)
+        self.due.filter(|d| d.armed.is_none()).map(|d| d.when - self.touch().lead() - self.clock)
     }
 
     /// Enciende la zona de la bola siguiente.
@@ -231,13 +233,23 @@ impl Machine {
         best.map(|b| b.1)
     }
 
+    /// Quien juega ha llevado la raqueta a ese lado: se le da por ahí, si da tiempo.
+    pub fn prefer(&mut self, right: bool) {
+        let Some(d) = self.due.as_mut().filter(|d| d.armed.is_none()) else { return };
+        let (stroke, left) = (d.stroke.on(right), d.when - self.clock);
+        let stand = stroke.stand(d.at, END, self.tall);
+        if stroke != d.stroke && (0.30..1.0).contains(&left) && stand.distance(self.me) < RUN * (left - 0.05) {
+            (d.stroke, d.stand) = (stroke, stand);
+        }
+    }
+
     /// Golpe de la persona.
     pub fn swing(&mut self, s: &Swing, source: Source) {
         if self.clock < self.rest {
             return;
         }
         let Some(d) = self.due.filter(|d| d.armed.is_none()) else { return };
-        let late = self.clock - s.ago.clamp(0.0, 0.4) - (d.when - LEAD);
+        let late = self.clock - s.ago.clamp(0.0, 0.4) - (d.when - self.touch().lead());
         // Muy lejos del momento ni cuenta como intento: estaría recolocando el brazo.
         if late < -0.9 {
             return;
@@ -265,12 +277,12 @@ impl Machine {
             // Para la diana, adelanta o retrasa el golpe lo que haga falta.
             let want = self.zone.map_or(0.0, |z| lean(z.at.x, &d));
             let off = want + self.luck.gauss() * (1.12 - prowess) * 0.45;
-            self.auto = Some((d.when - LEAD + off * if off < 0.0 { t.early } else { t.late }, Swing::new(0.6 + 0.4 * self.luck.unit())));
+            self.auto = Some((d.when - t.lead() + off * if off < 0.0 { t.early } else { t.late }, Swing::new(0.6 + 0.4 * self.luck.unit())));
         }
         if let Some((_, s)) = self.auto.filter(|a| self.clock >= a.0) {
             self.auto = None;
             self.rest = 0.0;
-            self.swing(&s, Source::Sensors);
+            self.swing(&s, Source::Keys);
         }
     }
 
@@ -303,7 +315,7 @@ impl Machine {
         }
         match self.due {
             Some(Due { armed: Some((shot, u)), when, .. }) if self.clock >= when => self.launch(shot, u),
-            Some(Due { armed: None, when, .. }) if self.clock > when - LEAD + self.touch().late + 0.05 => self.miss(),
+            Some(Due { armed: None, when, .. }) if self.clock > when - self.touch().lead() + self.touch().late + 0.05 => self.miss(),
             None if self.ball.at.z > 16.0 || self.ball.at.y < 0.1 && self.ball.v.length() < 0.6 => self.live = false,
             _ => {}
         }
@@ -397,14 +409,17 @@ mod tests {
         aims: bool,
         /// Una de cada tantas se le va el santo al cielo.
         lapse: f32,
+        /// Con el móvil en la mano: cuánto se le va el brazo de donde quería.
+        arm: Option<f32>,
     }
 
-    const KID: Hand = Hand { slip: 0.17, lag: 0.05, aims: false, lapse: 0.06 };
-    const ADULT: Hand = Hand { slip: 0.085, lag: 0.02, aims: true, lapse: 0.02 };
-    const EXPERT: Hand = Hand { slip: 0.035, lag: 0.0, aims: true, lapse: 0.0 };
+    const KID: Hand = Hand { slip: 0.17, lag: 0.05, aims: false, lapse: 0.06, arm: None };
+    const ADULT: Hand = Hand { slip: 0.085, lag: 0.02, aims: true, lapse: 0.02, arm: None };
+    const EXPERT: Hand = Hand { slip: 0.035, lag: 0.0, aims: true, lapse: 0.0, arm: None };
 
     fn run(d: Drill, h: Hand, seed: u64) -> (f32, f32) {
         let mut m = Machine::new(d, 1.0, seed);
+        m.arm = h.arm.is_some();
         let mut luck = Luck::new(seed ^ 0x5bd1_e995);
         let mut plan: Option<(usize, f32)> = None;
         while !m.over() {
@@ -415,12 +430,22 @@ mod tests {
             if plan.is_none_or(|p| p.0 != m.fed) {
                 let t = m.touch();
                 let u = if h.aims { m.zone.map_or(0.0, |z| lean(z.at.x, &due)) } else { 0.0 };
-                let when = due.when - LEAD + u * if u < 0.0 { t.early } else { t.late } + h.lag + h.slip * luck.gauss();
+                let when = due.when - t.lead() + if h.arm.is_some() { 0.0 } else { u } * if u < 0.0 { t.early } else { t.late } + h.lag + h.slip * luck.gauss();
                 plan = Some((m.fed, if luck.unit() < h.lapse { 1e9 } else { when }));
             }
             if m.clock >= plan.unwrap().1 {
                 plan = Some((m.fed, 1e9));
-                m.swing(&Swing::new(0.5 + 0.5 * luck.unit()).spin(0.3 * luck.both()), Source::Sensors);
+                let s = Swing::new(0.5 + 0.5 * luck.unit()).spin(0.3 * luck.both());
+                let (s, source) = match (h.arm, m.due) {
+                    // El brazo lleva la bola a la diana; quien no apunta, a donde caiga.
+                    (Some(slip), Some(d)) => {
+                        let hand = if d.stroke == Stroke::Backhand { -1.0 } else { 1.0 };
+                        let want = if h.aims { m.zone.map_or(0.0, |z| lean(z.at.x, &d) * hand) } else { 0.0 };
+                        (s.side(want + slip * luck.gauss()), Source::Sensors)
+                    }
+                    _ => (s, Source::Touch),
+                };
+                m.swing(&s, source);
             }
         }
         (m.mark as f32, m.clock)
@@ -437,13 +462,13 @@ mod tests {
     #[test]
     fn medals_match_the_hands() {
         let mut wrong = vec![];
-        for d in [Drill::TennisReturn, Drill::TennisTiming, Drill::TennisTargets] {
-            let [kid, adult, expert] = [KID, ADULT, EXPERT].map(|h| middle(d, h));
+        for (d, arm) in [Drill::TennisReturn, Drill::TennisTiming, Drill::TennisTargets].into_iter().flat_map(|d| [(d, false), (d, true)]) {
+            let [kid, adult, expert] = [(KID, 0.5), (ADULT, 0.28), (EXPERT, 0.1)].map(|(h, slip)| middle(d, Hand { arm: arm.then_some(slip), ..h }));
             let medals = [kid, adult, expert].map(|m| d.medal(m.0));
-            let top = (1..=40).map(|s| run(d, Hand { slip: 0.02, ..EXPERT }, s * 31).0).fold(0.0, f32::max);
+            let top = (1..=40).map(|s| run(d, Hand { slip: 0.02, arm: arm.then_some(0.06), ..EXPERT }, s * 31).0).fold(0.0, f32::max);
             let long = [kid, adult, expert].iter().any(|m| !(12.0..95.0).contains(&m.1));
             if medals[0] != 1 || !(2..=3).contains(&medals[1]) || medals[2] < 3 || d.medal(top) != 4 || long {
-                wrong.push(format!("{d:?}: {kid:?} {adult:?} {expert:?}, a lo sumo {top}"));
+                wrong.push(format!("{d:?}, con el brazo {arm}: {kid:?} {adult:?} {expert:?}, a lo sumo {top}"));
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");

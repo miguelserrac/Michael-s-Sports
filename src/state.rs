@@ -32,6 +32,8 @@ pub enum Screen {
     Activities,
     /// Jugadores, nivel de la CPU y opciones de la actividad.
     Setup,
+    /// «Tarde en la isla»: el programa del torneo.
+    Tour,
     Training,
     /// Test de forma del día.
     Fitness,

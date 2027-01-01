@@ -17,8 +17,8 @@ use crate::kit::Kit;
 use crate::motion::{Act, Gesture, Side};
 use crate::network::{Haptic, Pad, PadKey};
 use crate::play::hud::{Corner, Gauge, Map, Piece, over_card};
-use crate::play::race::{Pass, clock};
-use crate::play::replay::Recorded;
+use crate::play::race::{PHOTO, Pass, clock};
+use crate::play::replay::{Recorded, Replay};
 use crate::play::views::{Cameras, lettering, slot, spare};
 use crate::play::wake::{self, Shape, Spray, Wake};
 use crate::play::{Actor, Court, Match, crowd, fx};
@@ -58,6 +58,8 @@ pub struct Stage {
     /// Personas entre las que está repartida la pantalla.
     split: Vec<usize>,
     end: Option<f32>,
+    /// Ya se ha repetido la llegada.
+    replayed: bool,
     /// Plano de la tele y lo que le queda.
     chase: (usize, f32),
     /// A quién sigue la tele cuando no juega ninguna persona.
@@ -103,7 +105,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, seats: Res<Seats>, lobby: Res<
         let (eye, look, fov) = behind(b.pos, b.dir(), 0.0);
         cams.rig(*i).cut_to(eye, look, fov);
     }
-    kit.commands.insert_resource(Stage { run, crafts, map, split: people, end: None, chase: (0, 0.0), star: 0 });
+    kit.commands.insert_resource(Stage { run, crafts, map, split: people, end: None, replayed: false, chase: (0, 0.0), star: 0 });
 }
 
 /// Cámara de persecución, por encima de quien venga pegado detrás.
@@ -119,6 +121,7 @@ pub struct Around<'w> {
     gaze: ResMut<'w, crowd::Gaze>,
     loops: ResMut<'w, Loops>,
     spray: ResMut<'w, Spray>,
+    replay: ResMut<'w, Replay>,
     time: Res<'w, Time>,
 }
 
@@ -161,7 +164,14 @@ pub fn play(mut kit: Kit, mut court: Court, mut stage: ResMut<Stage>, mut cams: 
     let [easy, medium, hard] = super::run::HELP;
     let rules: Vec<Rule> = (0..n).map(|i| Rule { bot: court.bot(i), skill: court.prowess(i), help: court.ease(i, easy, medium, hard).min(1.0) }).collect();
     events.extend(st.run.advance(dt, &rules));
-    if st.end.is_none() && st.run.over(&people) {
+    let over = st.end.is_none() && st.run.over(&people) && !st.run.race.crossing(&people);
+    if over && let Some(shot) = st.run.race.photo(&people, 1.0, 5.0).filter(|_| !st.replayed) {
+        // La llegada otra vez; al volver, la fiesta.
+        st.replayed = true;
+        w.replay.start(PHOTO.0, PHOTO.1, shot, &mut cams.main);
+        return;
+    }
+    if over {
         st.run.hurry(&rules);
         st.end = Some(0.0);
         cams.join();

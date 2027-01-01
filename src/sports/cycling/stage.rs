@@ -241,8 +241,9 @@ fn replay(st: &mut Stage, cams: &mut Cameras, w: &mut Around, people: &[usize]) 
     }
     st.replayed = true;
     let long = st.run.course.track.length;
-    let eye = st.run.course.track.at(long + 5.0).beside(-3.0) + Vec3::Y * 0.75;
-    w.replay.start(LINGER + 1.5, 0.55, (eye, st.run.course.track.at(long - 3.0).pos + Vec3::Y * 1.0, 0.85), &mut cams.main);
+    let eye = st.run.course.track.at(long + 9.0).beside(-3.4) + Vec3::Y * 0.75;
+    // Hasta poco después de la raya: más allá, la cámara se los come.
+    w.replay.clip(LINGER + 0.9, 1.4, 0.6, (eye, st.run.course.track.at(long - 3.0).pos + Vec3::Y * 1.0, 0.85), &mut cams.main);
 }
 
 /// Avisos de lo que queda.
@@ -253,7 +254,9 @@ fn milestones(kit: &mut Kit, st: &mut Stage, people: &[usize]) {
         if stage > st.told[i] && !st.run.ended(i) {
             st.told[i] = stage;
             sfx_with(&mut kit.commands, if stage == 2 { Sfx::Whistle } else { Sfx::BikeBell }, 0.6, 1.0);
-            fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.7, if stage == 2 { "¡Últimos 200 metros!" } else { "Quedan 500 metros" }, lettering(&st.split, 34.0), GOLD, 1.6);
+            // En las vistas estrechas no cabe entero.
+            let text = match (stage == 2, st.split.len() > 4) { (true, false) => "¡Últimos 200 metros!", (false, false) => "Quedan 500 metros", (true, true) => "¡Solo 200 m!", _ => "Quedan 500 m" };
+            fx::pop_on(kit, st.racers[i].bike, slot(&st.split, i), 2.7, text, lettering(&st.split, 34.0), GOLD, 1.6);
         }
     }
 }

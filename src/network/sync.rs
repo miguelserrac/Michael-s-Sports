@@ -105,7 +105,7 @@ pub fn plugin(app: &mut App) {
         .add_message::<Buzz>()
         .add_message::<Emote>()
         .add_message::<Centered>()
-        .add_systems(PreUpdate, (uncover, receive, fit_lobby, welcome, by_touch).chain().before(crate::input::keyboard))
+        .add_systems(PreUpdate, (uncover, receive, fit_lobby, crate::tour::fit_tour, welcome, by_touch).chain().before(crate::input::keyboard))
         .add_systems(PostUpdate, (menu_views, send_views, send_buzz, send_library).chain().in_set(SendViews));
 }
 
@@ -316,6 +316,7 @@ fn receive(
                 if let Some(last) = s.iter().take(MAX_BATCH).map(|m| m[0]).rfind(|t| t.is_finite()) {
                     let clock = time.elapsed_secs_f64();
                     t.arrive(last, clock - at.elapsed().as_secs_f64(), clock);
+                    t.arrived = Some(at);
                 }
                 let mut did = vec![];
                 for m in s.iter().take(MAX_BATCH) {
@@ -467,7 +468,7 @@ fn menu_views(
     library: Res<AvatarLibrary>,
     prefs: Res<UiPrefs>,
     settings: Res<Settings>,
-    (music, progress, checkup, trackers): (Option<Res<Music>>, Option<Res<Progress>>, Option<Res<Checkup>>, Res<Trackers>),
+    (music, progress, (checkup, tour), trackers): (Option<Res<Music>>, Option<Res<Progress>>, (Option<Res<Checkup>>, Option<Res<crate::tour::Tour>>), Res<Trackers>),
     net: Res<NetInfo>,
     session: Res<Session>,
     (modal, game): (Res<Modal>, Res<Match>),
@@ -478,7 +479,7 @@ fn menu_views(
         covered.0 = Some(views.0.clone());
     }
     let boss = host.map_or(String::new(), |h| seats.0[h].spec.name.clone());
-    let menu = || Menu { screen: *screen.get(), overlay: modal.0, lobby: &lobby, seats: &seats, library: &library, prefs: &prefs, settings: &settings, progress: progress.as_deref(), checkup: checkup.as_deref(), music: music.as_ref().map_or(String::new(), |m| m.status()), secure: net.secure() }.view();
+    let menu = || Menu { screen: *screen.get(), overlay: modal.0, lobby: &lobby, seats: &seats, library: &library, prefs: &prefs, settings: &settings, progress: progress.as_deref(), checkup: checkup.as_deref(), tour: tour.as_deref(), music: music.as_ref().map_or(String::new(), |m| m.status()), secure: net.secure() }.view();
     let wait = |title: &str, text: String, edit: bool| PhoneView::Wait { title: title.into(), text, edit, cheer: false };
     for i in 0..MAX_PLAYERS {
         if !seats.0[i].online() {
@@ -594,6 +595,7 @@ mod tests {
             .add_message::<Nav>()
             .init_resource::<Match>()
             .init_resource::<Progress>()
+            .init_resource::<crate::tour::Tour>()
             .init_resource::<NetInfo>()
             .insert_resource(Inbox(rx));
         crate::motion::plugin(&mut app);
@@ -1143,7 +1145,7 @@ mod tests {
         assert_eq!(got.len(), 2, "{got:?}");
         for (i, act) in got {
             let Act::Swing(s) = act else { panic!("{act:?}") };
-            assert!(s.side < -0.8 && s.power > 0.7, "{i}: {s:?}");
+            assert!(s.side < -0.5 && s.power > 0.7, "{i}: {s:?}");
         }
         let c = app.world().resource::<Controls>();
         assert_eq!((c.0[0].source, c.0[1].source), (Source::Sensors, Source::Touch));

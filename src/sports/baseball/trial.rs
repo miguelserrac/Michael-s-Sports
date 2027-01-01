@@ -9,7 +9,7 @@ use super::game::{Ballpark, Who};
 use crate::avatar::{Action, AvatarAnim};
 use crate::catalog::ActivityId;
 use crate::motion::{Act, Move, Swing};
-use crate::play::{Match, Phase, gauss};
+use crate::play::{Match, Phase, gauss, replay::Replay};
 use crate::sports::trial::{Album, number, open};
 
 #[test]
@@ -19,6 +19,7 @@ fn people_play_ball() {
     let mut s = open(ActivityId::Baseball, number("PLAYERS").unwrap_or(2).max(people), people);
     let mut album = Album::new();
     let mut last = "";
+    let mut again = 0;
     // Lo cerca que pasa el bate de la bola en cada golpe.
     let (mut tip, mut miss, mut swung): (Option<Vec3>, f32, String) = (None, 9.0, String::new());
     let mut last_ball = Vec3::ZERO;
@@ -30,6 +31,12 @@ fn people_play_ball() {
         if world.resource::<Match>().phase == Phase::Results {
             break;
         }
+        if world.resource::<Replay>().active() {
+            again += 1;
+            if [15, 70, 120].contains(&again) { album.offer(&mut s, "repeticion"); }
+            continue;
+        }
+        again = 0;
         let Some(park) = world.get_resource::<Ballpark>() else { continue };
         let (now, swing) = park.glance();
         let (batter, pitcher, contact) = (park.batter, park.pitcher, park.contact());

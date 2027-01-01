@@ -18,6 +18,7 @@
 //! `Sample::from_phone` lo pasa a los ejes de la escena: (x, z, −y).
 
 pub mod detect;
+pub mod lag;
 pub mod touch;
 
 use bevy::prelude::*;
@@ -166,7 +167,7 @@ impl Side {
 pub struct Swing {
     /// Fuerza: 0 nada, 1 un gesto pleno; puede pasarse hasta 1,3.
     pub power: f32,
-    /// Hacia dónde va, de −1 (izquierda) a 1 (derecha).
+    /// Hacia dónde va, de −1 (izquierda) a 1 (derecha). En el tenis, adónde manda la bola.
     pub side: f32,
     /// De −1 (abajo) a 1 (arriba). En un lanzamiento, altura respecto a uno normal: 0 en los bolos.
     pub lift: f32,
@@ -347,6 +348,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Controls>()
         .init_resource::<Listening>()
         .init_resource::<Trackers>()
+        .init_resource::<lag::Lag>()
         .add_systems(First, hold_clock);
 }
 
