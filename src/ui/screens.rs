@@ -474,9 +474,9 @@ fn summary(p: &mut Ui, d: &mut Data, x: f32, y: f32, w: f32) {
                 robot(p, 25.0, hex(0x8f93a8));
             } else if d.touch.0[i] {
                 // Con la mano encima: juega con el dedo.
-                p.spawn(Node { width: px(29.0), height: px(44.0), flex_shrink: 0.0, ..default() }).with_children(|p| {
-                    p.spawn(at(2.0, 4.0, 17.0, 32.0)).with_children(|p| phone(p, 17.0, i, true));
-                    touch_badge(p, 5.0, 20.0, 24.0, hand.clone());
+                p.spawn(Node { width: px(33.0), height: px(46.0), flex_shrink: 0.0, ..default() }).with_children(|p| {
+                    p.spawn(at(0.0, 5.0, 17.0, 32.0)).with_children(|p| phone(p, 17.0, i, true));
+                    touch_badge(p, 7.0, 18.0, 27.0, hand.clone());
                 });
             } else {
                 phone(p, 17.0, i, true);
