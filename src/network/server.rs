@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ConnectInfo;
 use axum::extract::{Path as Segments, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
@@ -34,6 +35,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior, interval_at, sleep, timeout};
 
 use super::{Lan, Link};
+use super::limits::{Doorman, guest};
 use super::outbox::{End, Mail, Outbox, outbox};
 use super::protocol::{ClientMsg, Ping};
 use super::tls;
@@ -82,7 +84,8 @@ const PACE: Pace = Pace { ping: Duration::from_secs(5), silence: Duration::from_
 
 #[derive(Debug)]
 pub enum NetEvent {
-    Open { conn: u64, out: Outbox, link: Link },
+    /// `from`: desde qué dirección; `None` si es este mismo PC.
+    Open { conn: u64, out: Outbox, link: Link, from: Option<IpAddr> },
     /// `at`: cuándo ha llegado al PC, que no es cuando el juego lo lee.
     Msg { conn: u64, msg: ClientMsg, at: Instant },
     /// El móvil ha medido lo que tarda en ir y volver un latido, en segundos.
@@ -94,6 +97,8 @@ struct Shared {
     tx: Sender<NetEvent>,
     next_id: AtomicU64,
     active: AtomicUsize,
+    /// Y las de cada IP.
+    doorman: Mutex<Doorman>,
     pace: Pace,
     /// Quienes hablan por `POST`, por su clave secreta.
     posting: Mutex<HashMap<String, Arc<Line>>>,
@@ -102,6 +107,10 @@ struct Shared {
 impl Shared {
     fn posting(&self) -> MutexGuard<'_, HashMap<String, Arc<Line>>> {
         self.posting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn doorman(&self) -> MutexGuard<'_, Doorman> {
+        self.doorman.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -131,12 +140,12 @@ struct Line {
 }
 
 impl Line {
-    fn new(shared: &Shared, link: Link) -> Result<(Self, Mail, mpsc::Receiver<String>), Exit> {
+    fn new(shared: &Shared, link: Link, from: Option<IpAddr>) -> Result<(Self, Mail, mpsc::Receiver<String>), Exit> {
         let conn = shared.next_id.fetch_add(1, Ordering::Relaxed);
         let (out, mail) = outbox();
         let (echo, echoes) = mpsc::channel(8);
         bevy::log::info!("conn_id={conn} abierto por {link}");
-        shared.tx.send(NetEvent::Open { conn, out, link }).map_err(|_| Exit::Quit)?;
+        shared.tx.send(NetEvent::Open { conn, out, link, from }).map_err(|_| Exit::Quit)?;
         let now = Instant::now();
         let line = Self { conn, tx: shared.tx.clone(), start: now, heard: AtomicU64::new(0), echo, budget: Mutex::new((MAX_BURST, now)), last: Mutex::new(0), gone: AtomicBool::new(false) };
         Ok((line, mail, echoes))
@@ -208,18 +217,38 @@ fn heartbeat(pace: Pace) -> Interval {
 }
 
 /// Plaza ocupada por una conexión. Se libera al soltarla, acabe como acabe.
-struct Slot(Arc<Shared>);
+struct Slot {
+    shared: Arc<Shared>,
+    /// La IP a la que se le ha apuntado.
+    from: Option<IpAddr>,
+}
 
 impl Slot {
-    fn take(shared: &Arc<Shared>) -> Option<Self> {
-        let slot = Self(shared.clone());
-        (shared.active.fetch_add(1, Ordering::Relaxed) < MAX_CONNECTIONS).then_some(slot)
+    fn take(shared: &Arc<Shared>, from: Option<IpAddr>) -> Option<Self> {
+        let mut slot = Self { shared: shared.clone(), from: None };
+        if shared.active.fetch_add(1, Ordering::Relaxed) >= MAX_CONNECTIONS {
+            bevy::log::warn!("Conexión rechazada: ya hay {MAX_CONNECTIONS} abiertas");
+            return None;
+        }
+        if let Some(ip) = from {
+            if let Err(first) = shared.doorman().enter(ip, Instant::now()) {
+                if first {
+                    bevy::log::warn!("Conexión rechazada: {ip} abre demasiadas");
+                }
+                return None;
+            }
+            slot.from = from;
+        }
+        Some(slot)
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.active.fetch_sub(1, Ordering::Relaxed);
+        self.shared.active.fetch_sub(1, Ordering::Relaxed);
+        if let Some(ip) = self.from {
+            self.shared.doorman().leave(ip);
+        }
     }
 }
 
@@ -267,12 +296,13 @@ fn start_with(port: u16, secure: u16, lan: &Lan, keep: Option<&Path>, tx: Sender
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     std::thread::Builder::new().name("mandos".into()).spawn(move || {
         runtime.block_on(async move {
-            let shared = Arc::new(Shared { tx, next_id: AtomicU64::new(1), active: AtomicUsize::new(0), pace, posting: Mutex::default() });
+            let shared = Arc::new(Shared { tx, next_id: AtomicU64::new(1), active: AtomicUsize::new(0), doorman: Mutex::default(), pace, posting: Mutex::default() });
             if let Some((l, lock)) = locked {
                 match TcpListener::from_std(l).and_then(|l| tls::Listener::new(l, lock)) {
                     Ok(l) => {
-                        let app = router(Door { shared: shared.clone(), secure: true });
-                        tokio::spawn(async move { axum::serve(l, app).await });
+                        let app = router(Door { shared: shared.clone(), secure: true }).into_make_service_with_connect_info::<SocketAddr>();
+                        // `axum` solo dice desde dónde llaman si se le da así.
+                        tokio::spawn(async move { axum::serve(l.tap_io(|_| {}), app).await });
                     }
                     Err(e) => bevy::log::error!("Servidor de sensores: {e}"),
                 }
@@ -281,7 +311,7 @@ fn start_with(port: u16, secure: u16, lan: &Lan, keep: Option<&Path>, tx: Sender
                 Ok(l) => l.tap_io(|s| tune(s)),
                 Err(e) => return bevy::log::error!("Servidor de mandos: {e}"),
             };
-            if let Err(e) = axum::serve(listener, router(Door { shared, secure: false })).await {
+            if let Err(e) = axum::serve(listener, router(Door { shared, secure: false }).into_make_service_with_connect_info::<SocketAddr>()).await {
                 bevy::log::error!("El servidor de mandos se ha detenido: {e}");
             }
         });
@@ -346,26 +376,24 @@ fn ours(headers: &HeaderMap) -> bool {
 }
 
 /// Plaza para una conexión nueva, o por qué no.
-fn admit(shared: &Arc<Shared>, headers: &HeaderMap) -> Result<Slot, Response> {
+fn admit(shared: &Arc<Shared>, from: SocketAddr, headers: &HeaderMap) -> Result<Slot, Response> {
     if !ours(headers) {
         return Err(StatusCode::FORBIDDEN.into_response());
     }
-    Slot::take(shared).ok_or_else(|| {
-        bevy::log::warn!("Conexión rechazada: ya hay {MAX_CONNECTIONS} abiertas");
-        StatusCode::SERVICE_UNAVAILABLE.into_response()
-    })
+    Slot::take(shared, guest(from.ip())).ok_or_else(|| StatusCode::SERVICE_UNAVAILABLE.into_response())
 }
 
-async fn upgrade(State(Door { shared, secure }): State<Door>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
-    let slot = match admit(&shared, &headers) {
+async fn upgrade(State(Door { shared, secure }): State<Door>, ConnectInfo(from): ConnectInfo<SocketAddr>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    let slot = match admit(&shared, from, &headers) {
         Ok(s) => s,
         Err(e) => return e,
     };
     ws.max_message_size(MAX_MESSAGE)
         .on_failed_upgrade(|e| bevy::log::warn!("WebSocket fallido antes de abrirse: {e}"))
         .on_upgrade(move |socket| async move {
-            let _slot = slot;
-            let Ok((line, mail, echoes)) = Line::new(&shared, Link { stream: false, secure }) else { return };
+            // La plaza entera: dura lo que la conexión.
+            let slot = slot;
+            let Ok((line, mail, echoes)) = Line::new(&shared, Link { stream: false, secure }, slot.from) else { return };
             let why = serve_phone(socket, &line, mail, echoes, shared.pace).await;
             line.bye(&why);
         })
@@ -426,12 +454,12 @@ impl Drop for Feed {
     }
 }
 
-async fn listen(State(Door { shared, secure }): State<Door>, headers: HeaderMap) -> Response {
-    let slot = match admit(&shared, &headers) {
+async fn listen(State(Door { shared, secure }): State<Door>, ConnectInfo(from): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    let slot = match admit(&shared, from, &headers) {
         Ok(s) => s,
         Err(e) => return e,
     };
-    let Ok((line, mail, echoes)) = Line::new(&shared, Link { stream: true, secure }) else { return StatusCode::SERVICE_UNAVAILABLE.into_response() };
+    let Ok((line, mail, echoes)) = Line::new(&shared, Link { stream: true, secure }, slot.from) else { return StatusCode::SERVICE_UNAVAILABLE.into_response() };
     let (line, key) = (Arc::new(line), format!("{:032x}", rand::random::<u128>()));
     shared.posting().insert(key.clone(), line.clone());
     let beat = heartbeat(shared.pace);
@@ -669,7 +697,7 @@ mod tests {
         let (tx, rx) = crossbeam_channel::unbounded();
         let mut s = websocket(start(0, 0, &HOME, None, tx).unwrap().http);
         let wait = Duration::from_secs(5);
-        let NetEvent::Open { conn, out, link } = rx.recv_timeout(wait).unwrap() else { panic!() };
+        let NetEvent::Open { conn, out, link, from: None } = rx.recv_timeout(wait).unwrap() else { panic!() };
         assert_eq!(link, Link { stream: false, secure: false });
         s.write_all(&frame("esto no es json")).unwrap();
         s.write_all(&frame(r#"{"t":"hop"}"#)).unwrap();
@@ -925,7 +953,7 @@ mod tests {
             let (tx, rx) = crossbeam_channel::unbounded();
             let ports = start(0, 0, &HOME, None, tx).unwrap();
             let mut p = Poster::new(if tls { ports.https.unwrap() } else { ports.http }, tls);
-            let NetEvent::Open { conn, out, link } = rx.recv_timeout(WAIT).unwrap() else { panic!() };
+            let NetEvent::Open { conn, out, link, from: None } = rx.recv_timeout(WAIT).unwrap() else { panic!() };
             assert_eq!(link, Link { stream: true, secure: tls });
             assert_eq!(p.post(&[r#"{"t":"grip","on":true}"#, "esto no es json", r#"{"type":"ping","t":7,"rtt":30}"#, r#"{"t":"hop"}"#]), 204);
             let got: Vec<_> = (0..3).map(|_| rx.recv_timeout(WAIT).unwrap()).collect();
