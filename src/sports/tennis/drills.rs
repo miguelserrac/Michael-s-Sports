@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 use bevy::prelude::*;
 
 use super::crowd::Gaze;
-use super::doubles::{action, behind, facing, hoop, retreat};
+use super::doubles::{Grasp, action, behind, facing, hoop, retreat};
 use super::machine::{END, Ev, LIVES, MOUTH, Machine, times};
 use super::physics::RADIUS;
 use super::scene::{self, MARKS, Prop, Streak};
@@ -47,6 +47,7 @@ pub struct Gym {
     /// Efecto de la zona al acertar.
     flash: f32,
     end: Option<f32>,
+    hand: Grasp,
 }
 
 /// Lo que se mueve y no sale en los partidos.
@@ -97,7 +98,7 @@ pub fn setup(mut kit: Kit, session: Res<Session>, game: Res<crate::play::Match>,
     kit.adopt(root, &kids);
     rig.fly(vec![(MOUTH + Vec3::new(3.4, 1.4, -2.6), Vec3::new(-0.6, 0.9, 4.0), 0.72), (Vec3::new(6.6, 3.4, 6.0), Vec3::new(0.0, 1.0, 1.0), 0.7), behind(END, Vec3::Y, false)], 5.0);
     (gaze.0, mood.0) = (Vec3::Y, 0.0);
-    kit.commands.insert_resource(Gym { drill: d, m, marks: [(Vec3::ZERO, -99.0); MARKS], next_mark: 0, focus: Vec3::Y, kick: -9.0, flash: 0.0, end: None });
+    kit.commands.insert_resource(Gym { drill: d, m, marks: [(Vec3::ZERO, -99.0); MARKS], next_mark: 0, focus: Vec3::Y, kick: -9.0, flash: 0.0, end: None, hand: default() });
 }
 
 fn waiting(i: usize) -> Anim {
@@ -163,11 +164,19 @@ type People<'w, 's> = Query<'w, 's, (&'static Actor, &'static mut Transform, &'s
 pub fn play(mut kit: Kit, mut court: Court, mut gym: ResMut<Gym>, mut rig: ResMut<CameraRig>, mut people: People, mut props: Query<(&Prop, &mut Transform), Without<Bit>>, mut bits: Query<(&Bit, &mut Transform)>, mut streaks: Query<(&Streak, &mut gear::Trail)>, mut gaze: ResMut<Gaze>, mut mood: ResMut<Mood>, mut loops: ResMut<Loops>) {
     let gym = &mut *gym;
     let (me, dt) = (court.runner(), court.dt());
+    let hand = court.hand(me);
+    gym.m.arm = hand.is_some();
+    if let Some(right) = gym.hand.follow(hand, dt) {
+        gym.m.prefer(right);
+    }
     court.tally(&mut kit, gym.m.mark as f32);
     for (i, act) in court.moves() {
         if let (Act::Swing(s), true) = (act, i == me) {
             let source = court.control(i).source;
-            gym.m.swing(&s, source);
+            let coming = gym.m.due.map(|d| (d.stroke, d.when - gym.m.clock));
+            if !gym.hand.prepares(&s, coming) {
+                gym.m.swing(&s, source);
+            }
         }
     }
     if court.bot(me) {
@@ -241,7 +250,10 @@ fn tell(e: Ev, gym: &mut Gym, me: usize, kit: &mut Kit, court: &mut Court, rig: 
             fx::burst(kit, MOUTH, Color::WHITE, 4, 0.05, 0.9);
         }
         Ev::Strike(stroke, when, at) => {
-            mine(&mut |a| { a.strike(action(stroke), when - clock).meet(at); });
+            gym.hand.hit = Some((at, when));
+            if gym.hand.now.is_none() {
+                mine(&mut |a| { a.strike(action(stroke), when - clock).meet(at); });
+            }
             sfx_with(&mut kit.commands, Sfx::Whoosh, 0.35, 1.3);
         }
         Ev::Hit { u, at, power, points } => {
@@ -270,7 +282,9 @@ fn tell(e: Ev, gym: &mut Gym, me: usize, kit: &mut Kit, court: &mut Court, rig: 
             }
         }
         Ev::Air(late) => {
-            mine(&mut |a| { a.act(crate::avatar::Action::Forehand); });
+            if gym.hand.now.is_none() {
+                mine(&mut |a| { a.act(crate::avatar::Action::Forehand); });
+            }
             fx::pop_text(kit, head, if late < 0.0 { "¡Muy pronto!" } else { "¡Muy tarde!" }, 26.0, bad, 0.9);
             sfx_with(&mut kit.commands, Sfx::Whoosh, 0.7, 1.0);
         }
@@ -335,7 +349,7 @@ fn pad(gym: &Gym, court: &mut Court, me: usize) {
     let hint = match gym.drill {
         Drill::TennisReturn => format!("Vidas: {}", gym.m.lives),
         Drill::TennisTiming => "Clávalo tres veces seguidas y los puntos se doblan.".into(),
-        _ => "Pronto va a un lado; tarde, al otro.".into(),
+        _ => court.say(me, "Va hacia donde lleves el golpe.", "Pronto va a un lado; tarde, al otro.").into(),
     };
     if gym.end.is_some() {
         court.watch(me, "¡Se acabó!", "Mira la tele.");
@@ -349,6 +363,8 @@ fn move_people(gym: &Gym, me: usize, people: &mut People, dt: f32) {
     let ball = if gym.m.live { gym.m.ball.at } else { gym.focus };
     for (a, mut t, mut anim) in people {
         anim.look = Some(Target::World(ball));
+        let coming = gym.m.due.map(|d| (if gym.m.clock > d.when { gym.m.ball.at } else { d.at }, d.when - gym.m.clock));
+        anim.racket = if a.0 == me && gym.end.is_none() { gym.hand.racket(gym.m.clock, false, coming) } else { None };
         if a.0 != me || gym.end.is_some() {
             continue;
         }
@@ -360,7 +376,7 @@ fn move_people(gym: &Gym, me: usize, people: &mut People, dt: f32) {
         }
         anim.play(Anim::TennisReady);
         match (gym.m.due, gym.m.countdown()) {
-            (Some(d), Some(left)) if left < 0.7 => anim.wind(action(d.stroke), 1.0 - ((left - 0.04) / 0.6).clamp(0.0, 1.0)),
+            (Some(d), Some(left)) if left < 0.7 && anim.racket.is_none() => anim.wind(action(d.stroke), 1.0 - ((left - 0.04) / 0.6).clamp(0.0, 1.0)),
             _ => anim.unwind(),
         }
     }

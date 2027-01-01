@@ -316,6 +316,7 @@ fn receive(
                 if let Some(last) = s.iter().take(MAX_BATCH).map(|m| m[0]).rfind(|t| t.is_finite()) {
                     let clock = time.elapsed_secs_f64();
                     t.arrive(last, clock - at.elapsed().as_secs_f64(), clock);
+                    t.arrived = Some(at);
                 }
                 let mut did = vec![];
                 for m in s.iter().take(MAX_BATCH) {
@@ -1143,7 +1144,7 @@ mod tests {
         assert_eq!(got.len(), 2, "{got:?}");
         for (i, act) in got {
             let Act::Swing(s) = act else { panic!("{act:?}") };
-            assert!(s.side < -0.8 && s.power > 0.7, "{i}: {s:?}");
+            assert!(s.side < -0.5 && s.power > 0.7, "{i}: {s:?}");
         }
         let c = app.world().resource::<Controls>();
         assert_eq!((c.0[0].source, c.0[1].source), (Source::Sensors, Source::Touch));

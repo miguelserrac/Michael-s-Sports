@@ -35,12 +35,13 @@ mod trial;
 
 use bevy::prelude::*;
 
-use crate::avatar::AvatarSpec;
+use crate::avatar::{AvatarAnim, AvatarSpec};
 use crate::booth::View;
 use crate::catalog::*;
 use crate::geo::hex;
 use crate::kit::Kit;
-use crate::motion::Gesture;
+use crate::motion::{Gesture, Trackers, lag::Lag};
+use crate::play::Actor;
 use crate::state::Screen;
 use crate::training::Drill;
 
@@ -64,7 +65,7 @@ pub static SPORT: SportDef = SportDef {
             gesture: Gesture::Racket,
             lesson: [
                 Step {
-                    sensors: "Agarra el móvil como una raqueta. Tu tenista corre solo.",
+                    sensors: "El móvil es tu raqueta: la de la tele copia lo que haces. Tu tenista corre solo.",
                     touch: "Tu tenista corre solo: tú golpeas.",
                     keys: "Tu tenista corre solo: tú golpeas.",
                 },
@@ -74,7 +75,7 @@ pub static SPORT: SportDef = SportDef {
                     keys: "Pulsa tu tecla al cerrarse el aro. Al sacar, la primera vez la lanza.",
                 },
                 Step {
-                    sensors: "Pronto o tarde cambia el lado. Arriba y suave, globo; abajo, dejada.",
+                    sensors: "La bola va hacia donde lleves el golpe. Arriba y suave, globo; abajo, dejada.",
                     touch: "Pronto o tarde cambia el lado. Lento y arriba, globo; abajo, dejada.",
                     keys: "Pronto va a un lado y tarde al otro.",
                 },
@@ -108,7 +109,17 @@ fn plugin(app: &mut App) {
     }
     app.init_resource::<crowd::Gaze>()
         .add_systems(Update, crowd::follow.run_if(in_state(Screen::Match)).run_if(|m: Res<crate::play::Match>| m.id == ActivityId::Tennis))
+        .add_systems(Last, clocked.run_if(in_state(Screen::Match)))
         .add_systems(Update, doubles::digits.after(crowd::follow).run_if(in_state(Screen::Match)).run_if(crate::play::is(ActivityId::Tennis)).run_if(resource_exists::<doubles::Duel>));
+}
+
+/// Apunta lo que ha tardado la raqueta de cada uno en moverse con el último dato de su móvil.
+fn clocked(people: Query<(&Actor, &AvatarAnim)>, mut trackers: ResMut<Trackers>, mut lag: ResMut<Lag>) {
+    for (i, t) in trackers.bypass_change_detection().0.iter_mut().enumerate() {
+        if let Some(at) = t.arrived.take() && people.iter().any(|(a, anim)| a.0 == i && anim.racket.is_some()) {
+            lag.note(at);
+        }
+    }
 }
 
 /// Instalaciones fijas en la isla, en las coordenadas de su sede.

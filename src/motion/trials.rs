@@ -32,6 +32,9 @@ struct Trace {
     power: Option<Effort>,
     #[serde(default)]
     way: Option<Way>,
+    /// En el tenis, `way` es adónde se quería mandar la bola, y esto el golpe: `forehand`, `backhand` u `overhead`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stroke: Option<String>,
     /// `[segundos, "center" | "grip" | "cue", 0 | 1]`. `cue`: el «¡Ya!» que marca cuándo golpear.
     events: Vec<(f64, String, u8)>,
     /// Lo mismo que lleva el mensaje `motion`.
@@ -265,7 +268,7 @@ impl Take {
         let mut events = vec![(clock + 0.4, "center".to_string(), 1)];
         events.extend(self.grip.iter().map(|(t, on)| (clock + *t as f64, "grip".to_string(), *on as u8)));
         let device = "brazo simulado".into();
-        Trace { formato: FORMAT.into(), version: 2, gesture: self.gesture, times: 1, none: false, synthetic: true, device, hz: hz as f64, power: None, way: None, events, samples }
+        Trace { formato: FORMAT.into(), version: 2, gesture: self.gesture, times: 1, none: false, synthetic: true, device, hz: hz as f64, power: None, way: None, stroke: None, events, samples }
     }
 
     fn play(&self, hz: f32) -> Played {
@@ -321,7 +324,9 @@ fn labelled(g: Gesture, hz: f32) -> Trace {
         Gesture::Canoe | Gesture::Pedal => (Some(Way::Left), None),
         Gesture::Handlebar | Gesture::FlyBody | Gesture::FlyPlane => (Some(Way::Right), None),
     };
-    let mut t = Trace { times: times(g), way, power: cue.map(|_| if g == Gesture::Hoop { Effort::Hard } else { Effort::Normal }), ..good(g).record(hz) };
+    // En el tenis, «hacia» es adónde se quiere mandar la bola.
+    let take = if g == Gesture::Racket { shot(true, -1.0) } else { good(g) };
+    let mut t = Trace { times: times(g), way, power: cue.map(|_| if g == Gesture::Hoop { Effort::Hard } else { Effort::Normal }), ..take.record(hz) };
     t.events.extend(cue.map(|c| (5000.0 + c, "cue".to_string(), 1)));
     t.events.sort_by(|a, b| a.0.total_cmp(&b.0));
     t
@@ -492,10 +497,10 @@ fn hits_say_where_how_hard_and_when() {
                 s
             };
             let (left, right, up, down) = (hit(Vec3::Y, 1.0), hit(Vec3::NEG_Y, 1.0), hit(Vec3::X, 1.0), hit(Vec3::NEG_X, 1.0));
-            assert!(left.side < -0.8 && right.side > 0.8 && up.lift > 0.8 && down.lift < -0.8, "{left:?} {right:?} {up:?} {down:?}");
+            assert!(left.side < 0.0 && right.side > 0.0 && up.side.abs() < 0.2 && up.lift > 0.8 && down.lift < -0.8, "{left:?} {right:?} {up:?} {down:?}");
             assert!((0.85..1.25).contains(&left.power), "{left:?}");
             let soft = hit(Vec3::Y, 0.5);
-            assert!((0.35..0.7).contains(&soft.power) && soft.side < -0.8, "{soft:?}");
+            assert!((0.35..0.7).contains(&soft.power) && soft.side < 0.0, "{soft:?}");
         }
     }
 }
@@ -542,7 +547,7 @@ fn swings_from_ninety_to_a_hundred_and_eighty_degrees() {
         for g in [Gesture::Racket, Gesture::Bat] {
             for (back, on, time) in [(-0.4, 1.2, 0.24), (-1.2, 1.2, 0.32), (-1.5, 1.7, 0.4)] {
                 let p = Take::new(g, FLAT).turn(Vec3::Y, &[(0.6, 0.0), (1.2, back), (1.2 + time, on), (3.0, 0.0)]).play(hz);
-                assert!(matches!(p.swings()[..], [s] if s.side < -0.7 && s.power > 0.7), "{g:?} {hz} {on}: {:?}", p.acts);
+                assert!(matches!(p.swings()[..], [s] if (g == Gesture::Racket || s.side < -0.7) && s.power > 0.7), "{g:?} {hz} {on}: {:?}", p.acts);
             }
         }
     }
@@ -898,6 +903,115 @@ fn phone_axes_become_scene_axes() {
     assert!(turned(0.0, 0.0, h).distance(Vec3::NEG_X) < 1e-3);
 }
 
+// ---------------------------------------------------------------- la raqueta
+
+/// Un golpe de manual, cuyo punto más rápido cae en el segundo 1.25.
+fn shot(forehand: bool, aim: f32) -> Take {
+    Tennis { forehand, aim, wide: 2.1, time: 0.3, climb: 0.1, off: 0.0, hold: FLAT, roll: 0.1 }.take()
+}
+
+/// Golpes de tenis de gente distinta: por qué lado, cuánto abre el brazo, lo rápido que va, si sube o
+/// baja, cómo tiene puesto el móvil y cuánto se pasa de donde quería.
+struct Tennis {
+    forehand: bool,
+    /// Adónde quiere mandar la bola, de −1 a 1.
+    aim: f32,
+    wide: f32,
+    time: f32,
+    climb: f32,
+    off: f32,
+    hold: Quat,
+    roll: f32,
+}
+
+impl Tennis {
+    /// Un golpe recto pasa por lo más rápido con la raqueta aún algo abierta hacia su lado.
+    fn take(&self) -> Take {
+        let hand = if self.forehand { 1.0 } else { -1.0 };
+        let middle = -0.35 * hand - 0.6 * self.aim + self.off;
+        let axis = Vec3::new(self.climb, hand, 0.0).normalize();
+        let (from, to) = (middle * hand - self.wide * 0.5, middle * hand + self.wide * 0.5);
+        let (start, end) = (1.1, 1.1 + self.time);
+        Take::new(Gesture::Racket, self.hold).turn(axis, &[(0.5, 0.0), (start, from), (end, to), (end + 0.15, to), (end + 0.9, 0.0)]).wrist(&[(start, 0.0), (end, self.roll), (end + 0.9, 0.0)])
+    }
+}
+
+fn crowd(seed: u32, n: usize) -> Vec<Tennis> {
+    let mut seed = seed;
+    let mut luck = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as f32 / (1 << 23) as f32 - 1.0
+    };
+    (0..n).map(|k| Tennis {
+        forehand: k % 2 == 0,
+        aim: [-1.0, 0.0, 1.0][k / 2 % 3],
+        wide: 1.9 + 0.5 * luck(),
+        time: 0.30 + 0.07 * luck(),
+        climb: 0.3 * luck(),
+        off: 0.15 * luck(),
+        hold: FLAT * Quat::from_rotation_z(0.7 * luck()) * Quat::from_rotation_x(0.25 * luck()),
+        roll: 0.4 * luck(),
+    }).collect()
+}
+
+/// La bola va al lado al que se lleva el golpe, sea quien sea y vaya el móvil como vaya.
+#[test]
+fn a_tennis_shot_goes_where_the_arm_sends_it() {
+    let mut table = [[0; 3]; 3];
+    let (mut lost, mut slow) = (0, vec![]);
+    for (hz, seed) in [(60.0, 5), (60.0, 77), (100.0, 9), (30.0, 21)] {
+        for t in crowd(seed, 120) {
+            let p = t.take().play(hz);
+            let [s] = p.swings()[..] else { lost += 1; continue };
+            let went = if s.side < -0.3 { 0 } else if s.side > 0.3 { 2 } else { 1 };
+            table[(t.aim + 1.0) as usize][went] += 1;
+            slow.push(s.ago * 1000.0);
+        }
+    }
+    slow.sort_by(f32::total_cmp);
+    let right: i32 = (0..3).map(|i| table[i][i]).sum();
+    let all: i32 = table.iter().flatten().sum();
+    let crossed = table[0][2] + table[2][0];
+    println!("aciertos {right} de {all}; filas izquierda, recto y derecha: {table:?}; {lost} sin un único golpe; se sabe {:.0} ms después del pico (95 %: {:.0})", slow[slow.len() / 2], slow[slow.len() * 95 / 100]);
+    assert!(right as f32 > 0.85 * all as f32 && crossed == 0 && lost <= 480 / 50, "{table:?} {lost}");
+}
+
+/// La raqueta de la tele va con la mano y no detrás: lo que se adelanta compensa lo que tarda la red.
+#[test]
+fn the_racket_keeps_up_with_the_hand() {
+    for net in [0.008f32, 0.02, 0.04] {
+        let (mut with, mut without) = (vec![], vec![]);
+        for t in crowd(3, 24) {
+            let take = t.take();
+            let trace = take.record(60.0);
+            let (mut k, mut c, mut out) = (Tracker::default(), Control::default(), vec![]);
+            let mut next = 0;
+            // La tele, a 60; los datos llegan tras `net`, con su desorden.
+            for frame in 0..(take.end() * 60.0) as usize {
+                let now = (frame as f32 + 0.37) / 60.0;
+                k.tick(1.0 / 60.0);
+                while next < trace.samples.len() && next as f32 / 60.0 + net + 0.004 * (next % 3) as f32 <= now {
+                    let m = &trace.samples[next];
+                    k.arrive(m[0], m[0] + (net + 0.004 * (next % 3) as f32) as f64, 5000.0 + now as f64);
+                    k.signal.rtt = Some(2.0 * net);
+                    if let Some(s) = Sample::from_phone(m, |s| k.clock(s)) { k.feed(s, Some(Gesture::Racket), 1.0, &mut c, &mut out) }
+                    if next == 24 { k.center() }
+                    next += 1;
+                }
+                if now < 1.1 || now > 1.1 + t.time { continue }
+                let real = take.pose(now).0;
+                let zero = k.zero.unwrap();
+                let (Some((q, _)), Some(f)) = (k.now(), k.frames.back()) else { continue };
+                with.push((zero * real * Vec3::NEG_Z).angle_between(q * Vec3::NEG_Z).to_degrees());
+                without.push((zero * real * Vec3::NEG_Z).angle_between(f.blade * Vec3::NEG_Z).to_degrees());
+            }
+        }
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+        println!("red {:.0} ms: en pleno golpe, la raqueta va a {:.1} grados de la mano; sin adelantarla, a {:.1}", net * 1000.0, mean(&with), mean(&without));
+        assert!(mean(&with) < 0.4 * mean(&without), "{net}");
+    }
+}
+
 // ---------------------------------------------------------------- trazas en archivo
 
 fn folder() -> PathBuf {
@@ -914,8 +1028,13 @@ fn recorded_traces_give_their_gesture() {
         let trace: Trace = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(trace.formato == FORMAT && (1..=2).contains(&trace.version), "{name}");
         assert!(trace.samples.len() > 10, "{name}: vacía");
-        if let Err(e) = check(&trace, &play(&trace, 1.0)) {
+        let played = play(&trace, 1.0);
+        if let Err(e) = check(&trace, &played) {
             bad.push(format!("{name}: {e}"));
+        }
+        if trace.gesture == Gesture::Racket && let Some(way) = trace.way {
+            let all = played.swings();
+            println!("{name} ({}): {} de {} hacia {way:?} {:.2?}", trace.stroke.as_deref().unwrap_or("sin decir"), all.iter().filter(|s| way.fits(s.side, s.lift, 0.3)).count(), all.len(), all.iter().map(|s| s.side).collect::<Vec<_>>());
         }
         seen += 1;
     }
@@ -932,6 +1051,11 @@ fn write_synthetic_traces() {
     for g in Gesture::ALL {
         let label = serde_json::to_value(g).unwrap().as_str().unwrap().to_string();
         write(format!("sintetica-{label}.json"), labelled(g, 60.0));
+    }
+    for (stroke, forehand) in [("derecha", true), ("reves", false)] {
+        for (side, aim, way) in [("izquierda", -1.0, Way::Left), ("recto", 0.0, Way::Straight), ("derecha", 1.0, Way::Right)] {
+            write(format!("sintetica-racket-{stroke}-{side}.json"), Trace { way: Some(way), stroke: Some(if forehand { "forehand" } else { "backhand" }.into()), ..shot(forehand, aim).record(60.0) });
+        }
     }
     let idle = Take { tremor: 0.015, ..Take::new(Gesture::Racket, FLAT) }.turn(Vec3::X, &[(0.8, 0.0), (2.2, 0.5), (3.8, 0.0)]);
     write("sintetica-nada-racket.json".into(), Trace { none: true, ..idle.record(60.0) });

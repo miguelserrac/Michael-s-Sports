@@ -52,6 +52,12 @@ const DOUBT: f32 = 6.0;
 const DRIFT: (f32, f32) = (0.35, 0.1);
 /// Fuerza de la bola más floja que aún sale de la mano.
 const LIMP: f32 = 0.12;
+/// Lo más que se adelanta la raqueta a la última muestra, en segundos.
+const AHEAD: f32 = 0.06;
+/// Tenis. Adónde apunta el móvil, en radianes hacia el lado de la raqueta, en mitad de un golpe que va
+/// recto; y lo que hay que adelantar o atrasar ese barrido para mandar la bola a una esquina.
+const SQUARE: f32 = 0.35;
+const CORNER: f32 = 0.55;
 /// Si se suelta el botón con el brazo aún acelerando, se espera esto a ver hasta dónde llega.
 const LATE: f32 = 0.1;
 
@@ -204,6 +210,8 @@ pub struct Tracker {
     /// Lo que va el reloj del PC por delante, viendo solo las muestras que menos han tardado.
     offset: Option<f64>,
     arrivals: (u32, f32),
+    /// Cuándo llegó al PC lo último que aún no se ha visto moverse en la tele.
+    pub arrived: Option<std::time::Instant>,
     pub signal: Signal,
 }
 
@@ -313,6 +321,13 @@ impl Tracker {
     #[allow(dead_code)]
     pub fn blade(&self) -> Quat {
         self.frames.back().map_or(Quat::IDENTITY, |f| f.blade)
+    }
+
+    /// Cómo está el móvil en este mismo instante, y a cuántos rad/s gira: la última muestra, llevada
+    /// hacia delante lo que ha tardado en llegar. `None` si ya no llegan.
+    pub fn now(&self) -> Option<(Quat, f32)> {
+        let (f, quiet) = (self.frames.back()?, self.signal.quiet?);
+        (quiet < GAP).then(|| ((f.blade * Quat::from_scaled_axis(f.spin * (self.signal.delay + quiet).min(AHEAD))).normalize(), f.spin.length()))
     }
 
     /// Añade una muestra y deja en `out` lo que haya ocurrido con ella. `sensitivity`: 1 lo
@@ -457,7 +472,9 @@ impl Tracker {
             self.armed = true;
         }
         if let Some(p) = &mut self.peak {
-            if p.against(&now) || m < p.top * 0.82 {
+            // La raqueta se ve en la tele: su golpe tiene que salir en cuanto deja de acelerar.
+            let past = if g == Gesture::Racket && p.top > FIRM { 0.93 } else { 0.82 };
+            if p.against(&now) || m < p.top * past {
                 let p = *p;
                 self.peak = None;
                 self.settle(g, p, f.t, sensitivity, out);
@@ -531,7 +548,31 @@ impl Tracker {
         let nose = self.frames.iter().rfind(|f| f.t <= p.at).map_or(Vec3::NEG_Z, |f| f.blade * Vec3::NEG_Z);
         let free = if p.thrust { 1.0 } else { 1.0 - p.dir.dot(nose).powi(2) };
         let spin = self.wrist(p.at - 0.25, p.at + 0.05, sensitivity * free);
-        out.push(Act::Swing(Swing { power: p.top.clamp(0.0, 1.3), side: way.x, lift: way.y, spin, ago: t - p.at }));
+        let side = if self.gesture == Some(Gesture::Racket) { self.sends(&p, t) } else { way.x };
+        out.push(Act::Swing(Swing { power: p.top.clamp(0.0, 1.3), side, lift: way.y, spin, ago: t - p.at }));
+    }
+
+    /// Hacia dónde manda la bola un golpe de raqueta. De lado, según por dónde iba el barrido en lo más
+    /// rápido: quien la quiere a la izquierda lleva el golpe más a la izquierda. Por encima o por debajo
+    /// del hombro, hacia donde va la mano. Se promedia lo mismo antes que después del pico: el brazo gira tan
+    /// deprisa que dos centésimas de más a un lado ya serían otra dirección.
+    fn sends(&self, p: &Peak, now: f32) -> f32 {
+        let edge = self.pointer.map_or(Vec3::NEG_Z, |p| p.0);
+        let around = (now - p.at).clamp(0.02, 0.1);
+        let fast = self.frames.iter().filter(|f| (f.t - p.at).abs() < around + 0.002 && f.turn.dot(p.dir) > 0.0);
+        let (mut turn, mut way) = (Vec3::ZERO, Vec3::ZERO);
+        for f in fast {
+            let weight = f.turn.length_squared();
+            turn += f.turn * weight;
+            way += (f.blade * edge).with_y(0.0) * weight;
+        }
+        let turn = turn.normalize_or_zero();
+        // Girar hacia la izquierda es una derecha: la raqueta viene de su lado.
+        let hand = turn.y.signum();
+        let sweep = if way == Vec3::ZERO { 0.0 } else { (f32::atan2(way.x, -way.z) - SQUARE * hand) / CORNER };
+        let over = heading(turn) / 0.6;
+        let level = ((turn.y.abs() - 0.35) / 0.35).clamp(0.0, 1.0);
+        (over + (sweep - over) * level).clamp(-1.0, 1.0)
     }
 
     /// Velocidad angular alrededor de un instante, promediada para quitarle ruido.

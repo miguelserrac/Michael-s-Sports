@@ -139,6 +139,12 @@ impl Court<'_, '_> {
         &self.controls.0[i]
     }
 
+    /// Cómo está ahora mismo el móvil de quien juega moviéndolo, y a cuántos rad/s gira. `None`: juega con
+    /// el dedo o las teclas, lo lleva la CPU o no llegan datos.
+    pub fn hand(&self, i: usize) -> Option<(Quat, f32)> {
+        if self.bot(i) || self.controls.0[i].source != Source::Sensors { None } else { self.trackers.0[i].now() }
+    }
+
     // ------------------------------------------------------------ Turnos
 
     /// Da el turno a un jugador. A partir de aquí hay que llamar a `ready` hasta que diga que sí.

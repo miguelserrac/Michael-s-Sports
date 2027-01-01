@@ -394,7 +394,7 @@ struct Sign;
 struct Reading;
 
 /// F3: un rótulo pequeño con los fotogramas por segundo, la calidad y la resolución.
-fn sign(keys: Res<ButtonInput<KeyCode>>, picture: Res<Picture>, settings: Res<Settings>, window: Single<&Window>, screen: Res<State<Screen>>, mut pulse: ResMut<Pulse>, mut plate: Query<(Entity, &mut Node), With<Sign>>, mut text: Query<&mut Text, With<Reading>>, mut commands: Commands) {
+fn sign(keys: Res<ButtonInput<KeyCode>>, picture: Res<Picture>, settings: Res<Settings>, lag: Res<crate::motion::lag::Lag>, window: Single<&Window>, screen: Res<State<Screen>>, mut pulse: ResMut<Pulse>, mut plate: Query<(Entity, &mut Node), With<Sign>>, mut text: Query<&mut Text, With<Reading>>, mut commands: Commands) {
     let pulse = pulse.bypass_change_detection();
     if keys.just_pressed(KeyCode::F3) {
         pulse.sign = !pulse.sign;
@@ -420,6 +420,7 @@ fn sign(keys: Res<ButtonInput<KeyCode>>, picture: Res<Picture>, settings: Res<Se
     for mut t in &mut text {
         let inner = picture.inner(window.physical_size());
         let line = format!("{:.0} FPS · {}{} · {}×{}", pulse.fps, picture.quality.label(), if settings.quality == Choice::Auto { " automática" } else { "" }, inner.x, inner.y);
+        let line = line + &lag.recent.map_or(String::new(), |ms| format!(" · raqueta {ms:.0} ms"));
         if t.0 != line {
             t.0 = line;
         }
