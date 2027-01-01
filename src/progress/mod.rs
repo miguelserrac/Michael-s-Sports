@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::avatar::AvatarSpec;
 use crate::catalog::{ActivityId, Sport};
 use crate::play::Match;
 use crate::state::{Lobby, Session};
@@ -46,6 +47,8 @@ pub struct Profile {
     pub bests: BTreeMap<String, (f32, u64)>,
     /// Tests de forma hechos, del más antiguo al último.
     pub fitness: Vec<Fit>,
+    /// Tutoriales ya vistos, por `Spec::slug` o `Drill::slug`.
+    pub lessons: Vec<String>,
 }
 
 /// Resultado de un test de forma: tres notas de 0 a 100.
@@ -150,6 +153,22 @@ impl Progress {
             p.medals.values_mut().for_each(|m| *m = (*m).min(4));
             let mut seen = std::collections::HashSet::new();
             p.badges.retain(|b| seen.insert(b.clone()));
+            seen.clear();
+            p.lessons.retain(|l| seen.insert(l.clone()));
+        }
+    }
+
+    /// ¿Ha visto ya este avatar este tutorial?
+    pub fn knows(&self, id: &str, lesson: &str) -> bool {
+        self.of(id).is_some_and(|p| p.lessons.iter().any(|l| l == lesson))
+    }
+
+    /// Apunta que lo ha visto.
+    pub fn learn(&mut self, who: &AvatarSpec, lesson: &str) {
+        if !self.knows(&who.id, lesson) {
+            let me = self.profiles.entry(who.id.clone()).or_default();
+            me.name = who.name.clone();
+            me.lessons.push(lesson.into());
         }
     }
 
@@ -357,7 +376,6 @@ pub fn settle(game: &Match, session: &Session, lobby: &Lobby, progress: &mut Pro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::avatar::AvatarSpec;
     use crate::play::{Report, rank};
     use crate::state::Player;
 
@@ -440,10 +458,11 @@ mod tests {
         let me = p.profiles.entry("ana".into()).or_default();
         me.skill.insert("bolos".into(), vec![5_000.0; 200]);
         me.badges = vec!["a/1".into(), "a/1".into()];
+        me.lessons = vec!["golf".into(), "golf".into()];
         me.medals.insert("x".into(), 9);
         p.sanitize();
         let me = p.of("ana").unwrap();
-        assert_eq!((me.skill["bolos"].len(), me.skill["bolos"][0], me.badges.len(), me.medals["x"]), (HISTORY, 2000.0, 1, 4));
+        assert_eq!((me.skill["bolos"].len(), me.skill["bolos"][0], me.badges.len(), me.medals["x"], me.lessons.len()), (HISTORY, 2000.0, 1, 4, 1));
     }
 
     #[test]

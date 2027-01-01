@@ -41,6 +41,7 @@ use crate::geo::*;
 use crate::island;
 use crate::motion::{Controls, Gesture, Listening, Trackers};
 use crate::network::{Pad, PhoneView, PhoneViews, host};
+use crate::progress::Progress;
 use crate::sky::{Look, Mood};
 use crate::state::*;
 use crate::training::Drill;
@@ -111,8 +112,10 @@ pub struct Match {
     pub hail: hail::Hail,
     /// Falta la presentación (`intro`).
     pub intro: bool,
-    /// Es una revancha: el tutorial ya se ha visto.
+    /// Es una revancha: no se repite la presentación.
     pub again: bool,
+    /// Alguien ha pedido ver el tutorial, aunque ya lo conozca.
+    pub lesson: bool,
 }
 
 impl Match {
@@ -131,6 +134,11 @@ impl Match {
 
     pub fn gesture(&self) -> Gesture {
         self.drill.map_or(self.spec().gesture, |d| d.info().gesture)
+    }
+
+    /// Nombre corto de lo que se explica, para apuntar quién lo ha visto.
+    pub fn lesson_slug(&self) -> &'static str {
+        self.drill.map_or(self.spec().slug, |d| d.info().slug)
     }
 
     pub fn steps(&self) -> [&'static Step; 3] {
@@ -323,7 +331,7 @@ fn enter(
     mut rig: ResMut<CameraRig>,
     mut mood: ResMut<Mood>,
     (mut lobby, mut seats, mut session): (ResMut<Lobby>, ResMut<Seats>, ResMut<Session>),
-    mut split: ResMut<views::Views>,
+    (mut split, progress): (ResMut<views::Views>, Res<Progress>),
     old: Query<Entity, With<SceneRoot>>,
 ) {
     *split = default();
@@ -335,7 +343,11 @@ fn enter(
         game.champion = game.champion.and_then(|_| session.crown(game.id.sport()));
     }
     // Una revancha empieza de cero, sin repetir el tutorial.
-    let phase = if game.again { Phase::Center } else { Phase::Tutorial };
+    // El tutorial solo sale si hay alguien que no lo conoce, o si se pide. En un relevo, nunca: ya salió.
+    let known = tutorial::known(&game, &session, &seats, &progress);
+    let phase = if !game.lesson && (known || !game.relay.done.is_empty()) { Phase::Center } else { Phase::Tutorial };
+    // «¡Listo!» empieza de cero: el de la sala no vale para el tutorial.
+    seats.0.iter_mut().filter(|s| s.ready).for_each(|s| s.ready = false);
     *game = Match { phase, intro: !game.again, champion: game.champion, drill: game.drill, relay: std::mem::take(&mut game.relay), ..Match::new(game.id, game.option) };
     *hud = default();
     commands.insert_resource(court::Turns::default());
@@ -426,7 +438,7 @@ fn phones(game: Res<Match>, session: Res<Session>, seats: Res<Seats>, trackers: 
             continue;
         }
         match game.phase {
-            Phase::Tutorial => views.0[i] = Some(tutorial::phone(&game, i, host == Some(i))),
+            Phase::Tutorial => views.0[i] = Some(tutorial::phone(&game, &seats.0[i], tutorial::waited(&session, &seats).len() > 1, host == Some(i))),
             Phase::Center => {
                 views.0[i] = Some(if must_center(i, &game, &session, &seats, &trackers) {
                     PhoneView::Center { title: "Centra tu mando".into(), text: "Apunta a la tele y toca el botón.".into() }

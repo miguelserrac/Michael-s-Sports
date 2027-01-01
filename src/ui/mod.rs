@@ -631,6 +631,7 @@ fn flow(mut events: MessageReader<Activate>, mut f: Flow) {
             }
             a @ (UiAction::Again | UiAction::Lesson) if screen.in_game() => {
                 f.game.again = a == UiAction::Again;
+                f.game.lesson = a == UiAction::Lesson;
                 f.game.relay.restart();
                 f.go(Screen::Match);
             }

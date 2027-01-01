@@ -113,6 +113,8 @@ impl Studio {
     }
 
     pub fn act(&mut self, a: UiAction) {
+        // Aquí el tutorial sale siempre: se fotografía en cada actividad.
+        self.app.world_mut().resource_mut::<crate::progress::Progress>().profiles.values_mut().for_each(|p| p.lessons.clear());
         self.app.world_mut().write_message(Activate(a));
         self.run(0.2);
     }
@@ -244,6 +246,7 @@ fn shots() {
     finales(&mut s);
     signs(&mut s);
     hails(&mut s);
+    lessons(&mut s);
     if std::env::var("PART").is_err() {
         activities(&mut s);
     }
@@ -401,6 +404,25 @@ fn hails(s: &mut Studio) {
         game.teams = teams;
         game.finish(places.into_iter().map(|place| Report { place, ..default() }).collect());
         s.run(1.6);
+        s.snap(name);
+        s.act(UiAction::ExitToMenu);
+        s.run(0.3);
+    }
+}
+
+/// El tutorial con varios móviles: quién ha dicho ya que está listo.
+fn lessons(s: &mut Studio) {
+    for (name, n) in [("sign-ready", 4), ("sign-ready-8", 8)] {
+        if !s.wants(name) {
+            continue;
+        }
+        (0..n as u64).for_each(|k| { s.app.world_mut().resource_mut::<Seats>().join(k + 1, &format!("t{k}")); });
+        s.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::HundredPins);
+        s.app.world_mut().resource_mut::<Lobby>().players = n;
+        s.act(UiAction::Start);
+        s.run(2.0);
+        (0..n).filter(|i| i % 3 != 1).for_each(|i| s.app.world_mut().resource_mut::<Seats>().0[i].ready = true);
+        s.run(1.5);
         s.snap(name);
         s.act(UiAction::ExitToMenu);
         s.run(0.3);

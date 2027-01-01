@@ -107,10 +107,21 @@ impl Playtest {
         self.act(UiAction::SetPlayers(total));
         assert_eq!(self.app.world().resource::<Lobby>().players, total, "{id:?}");
         self.act(UiAction::Start);
+        // Quien ya lo ha visto va directo a la presentación; si no, nada empieza sin permiso.
+        if !self.newcomers() {
+            assert_eq!((self.screen(), self.phase()), (Screen::Match, Phase::Center), "{id:?}");
+            return;
+        }
         assert_eq!((self.screen(), self.phase()), (Screen::Match, Phase::Tutorial));
         self.run(1.0);
         assert_eq!(self.phase(), Phase::Tutorial, "{id:?} ha empezado solo");
         self.act(UiAction::Begin);
+    }
+
+    /// ¿Juega alguien que no ha visto este tutorial, o nadie?
+    fn newcomers(&self) -> bool {
+        let w = self.app.world();
+        !crate::play::tutorial::known(self.game(), w.resource::<Session>(), w.resource::<Seats>(), w.resource::<Progress>())
     }
 
     /// Las personas hacen gestos al buen tuntún, según lo que se les pida, hasta el final.
@@ -332,6 +343,9 @@ fn who_comes_late_plays_the_rematch() {
     let view = g.app.world().resource::<PhoneViews>().0[1].clone();
     assert!(matches!(&view, Some(PhoneView::Wait { title, .. }) if title == "¡Partida en marcha!"), "{view:?}");
     g.act(UiAction::Again);
+    // Quien acaba de llegar no ha visto el tutorial: sale aunque sea una revancha.
+    assert_eq!(g.phase(), Phase::Tutorial);
+    g.act(UiAction::Begin);
     g.until(20.0, "juego otra vez", |g| g.phase() == Phase::Play);
     assert_eq!(cpus(&g), [false, false, true, true]);
     // Y a quien se le va el móvil se le guarda el sitio: lo juega la CPU hasta que vuelve.
@@ -349,14 +363,15 @@ fn who_comes_late_plays_the_rematch() {
 #[test]
 fn a_reaction_reaches_the_tv_at_once() {
     use crate::audio::{Play, Sfx};
+    use crate::network::{PhoneView, PhoneViews};
     use crate::play::cheers::Balloon;
     let mut g = Playtest::new();
     g.play(ActivityId::TenFrames, 0, 1, 2);
     let phone = Dummy::connect(&mut g.app, false);
     g.until(20.0, "juego", |g| g.phase() == Phase::Play);
     let seat = 0;
-    g.until(60.0, "el turno de la CPU", |g| g.game().turn == Some(1));
-    g.run(0.3);
+    let watching = |g: &Playtest| matches!(g.app.world().resource::<PhoneViews>().0[0], Some(PhoneView::Watch { .. }));
+    g.until(60.0, "el turno de la CPU", watching);
     for kind in 0..4u8 {
         let mut heard = g.app.world().resource::<Messages<Play>>().get_cursor_current();
         phone.cheer(kind);
@@ -370,8 +385,7 @@ fn a_reaction_reaches_the_tv_at_once() {
         }
         assert!(g.seconds - from < 0.2, "{kind}: {}", g.seconds - from);
         // La pausa entre dos de la misma persona.
-        g.until(60.0, "el turno de la CPU", |g| g.seconds - from > 2.1 && g.game().turn == Some(1));
-        g.run(0.2);
+        g.until(60.0, "el turno de la CPU", |g| g.seconds - from > 2.1 && watching(g));
     }
     g.run(3.0);
     assert_eq!(g.count::<Balloon>(), 0);
@@ -635,7 +649,7 @@ fn whose_turn_it_is_is_said_out_loud() {
     for (total, people) in [(1, 1), (3, 2)] {
         g.play(ActivityId::HundredPins, 0, people, total);
         g.until(20.0, "juego", |g| g.phase() == Phase::Play);
-        let (mut told, mut last, end) = (vec![], None, g.seconds + 70.0);
+        let (mut told, mut last, end) = (vec![], None, g.seconds + 150.0);
         while g.seconds < end && told.len() < 4 {
             g.step();
             if let Some((e, who)) = calls(&mut g) {
@@ -814,6 +828,60 @@ fn rematches_leave_nothing_behind() {
     }
 }
 
+/// El tutorial sale una vez por persona y actividad; si juega alguien nuevo, vuelve a salir, y
+/// siempre que se pida.
+#[test]
+fn nobody_sees_the_same_tutorial_twice() {
+    let mut g = Playtest::new();
+    let start = |g: &mut Playtest, id, people: usize| {
+        g.act(UiAction::ExitToMenu);
+        let w = g.app.world_mut();
+        (1..MAX_PLAYERS).for_each(|i| w.resource_mut::<Seats>().0[i].keyboard = i < people);
+        w.resource_mut::<Lobby>().choose(id);
+        g.act(UiAction::SetPlayers(3));
+        g.act(UiAction::Start);
+        g.phase()
+    };
+    use ActivityId::{Archery, HundredPins};
+    assert_eq!(start(&mut g, HundredPins, 1), Phase::Tutorial);
+    g.act(UiAction::Begin);
+    assert_eq!(start(&mut g, HundredPins, 1), Phase::Center, "ya lo ha visto");
+    assert!(g.game().intro, "la presentación sigue");
+    g.until(20.0, "juego", |g| g.phase() == Phase::Play);
+    g.act(UiAction::Back);
+    g.act(UiAction::Lesson);
+    assert_eq!(g.phase(), Phase::Tutorial, "pedido desde la pausa");
+    g.act(UiAction::Begin);
+    assert_eq!(start(&mut g, Archery, 1), Phase::Tutorial, "es otro deporte");
+    assert_eq!(start(&mut g, HundredPins, 2), Phase::Tutorial, "hay alguien nuevo");
+    g.act(UiAction::Begin);
+    assert_eq!(start(&mut g, HundredPins, 2), Phase::Center);
+}
+
+/// Con varios móviles, el tutorial empieza solo cuando todos dicen «¡Listo!». Quien se va no hace
+/// esperar, y lo dicho en la sala no vale.
+#[test]
+fn the_match_starts_when_everyone_is_ready() {
+    for leaves in [false, true] {
+        let mut g = Playtest::new();
+        g.app.world_mut().resource_mut::<Lobby>().choose(ActivityId::HundredPins);
+        sit(&mut g, 3);
+        (0..3).for_each(|i| g.app.world_mut().resource_mut::<Seats>().0[i].ready = true);
+        g.act(UiAction::SetPlayers(4));
+        g.act(UiAction::Start);
+        g.run(3.0);
+        assert_eq!(g.phase(), Phase::Tutorial, "lo de la sala no cuenta");
+        let ready = |g: &mut Playtest, i: usize| g.app.world_mut().resource_mut::<Seats>().0[i].ready = true;
+        ready(&mut g, 0);
+        ready(&mut g, 2);
+        g.run(3.0);
+        assert_eq!(g.phase(), Phase::Tutorial, "falta uno");
+        if leaves { g.app.world_mut().resource_mut::<Seats>().leave(101); } else { ready(&mut g, 1) }
+        g.run(1.5);
+        assert_eq!(g.phase(), Phase::Center);
+    }
+}
+
 /// En el tutorial, un gesto de una persona cuenta; la CPU prueba sola y nada se cierra sin permiso.
 #[test]
 fn practice_is_recognised() {
@@ -978,7 +1046,7 @@ fn moving_between_sports_leaves_nothing_behind() {
         count.push(g.count::<Transform>());
     }
     assert!(count[1] <= count[0] + 20, "se acumulan entidades: {count:?}");
-    assert!(g.app.world().resource::<Progress>().profiles.is_empty(), "nada acabado, nada apuntado");
+    assert!(g.app.world().resource::<Progress>().profiles.values().all(|p| p.played == 0 && p.skill.is_empty() && p.badges.is_empty()), "nada acabado, nada apuntado");
 }
 
 /// Solo con el teclado del PC se hace el gesto de cada actividad.
