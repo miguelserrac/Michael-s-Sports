@@ -97,6 +97,11 @@ const WATER: [(usize, f32, f32, [f32; 2]); 6] = [
     (17, 72.0, 1.0, [6.0, 15.0]),
 ];
 
+/// Metros a la calle más cercana.
+pub(super) fn clearance(p: Vec2) -> f32 {
+    lies().iter().flat_map(|l| l.axis.windows(2).map(|w| relief::segment(p, w[0], w[1]).0).collect::<Vec<_>>()).fold(f32::MAX, f32::min)
+}
+
 /// ¿Ha de quedar sin matas? El pasillo por el que se mira y se tira desde cada salida.
 pub(super) fn view(p: Vec2) -> bool {
     lies().iter().any(|l| {

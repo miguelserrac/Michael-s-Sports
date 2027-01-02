@@ -366,6 +366,48 @@ impl Geo {
         self
     }
 
+    /// Añade una rejilla de `nu` por `nv` con sus normales y colores ya decididos, y la textura
+    /// `grain(u, v)` si va a medida. Para hojas: una sola cara, que `mats.leaf` enseña por las dos.
+    fn sheet(&mut self, t: Tex, [nu, nv]: [usize; 2], f: impl Fn(f32, f32) -> Vec3, normal: impl Fn(Vec3) -> Vec3, color: impl Fn(usize, f32) -> Color, fitted: bool) -> &mut Self {
+        self.settle();
+        let base = self.pos.len() as u32;
+        for j in 0..=nv {
+            for i in 0..=nu {
+                let (u, v) = (i as f32 / nu as f32, j as f32 / nv as f32);
+                let p = f(u, v);
+                self.pos.push(p);
+                self.nor.push(normal(p));
+                self.col.push(rgba(color(i, v)));
+                self.grain.push(if fitted { Vec3::new(u, v, 0.0) } else { p * t.finish().scale });
+                self.layer.push(t.layer());
+            }
+        }
+        let cols = nu as u32 + 1;
+        for j in 0..nv as u32 {
+            for i in 0..nu as u32 {
+                let k = base + j * cols + i;
+                self.idx.extend([k, k + 1, k + cols + 1, k, k + cols + 1, k + cols]);
+            }
+        }
+        self
+    }
+
+    /// Cuadrado con una textura recortada entera: esquinas desde abajo a la izquierda, y color de
+    /// abajo y de arriba.
+    pub fn cut(&mut self, t: Tex, at: [Vec3; 4], n: Vec3, c: [Color; 2]) -> &mut Self {
+        self.sheet(t, [1, 1], |u, v| at[if v < 0.5 { 0 } else { 3 }].lerp(at[if v < 0.5 { 1 } else { 2 }], u), |_| n, |_, v| c[usize::from(v > 0.5)], true)
+    }
+
+    /// Tira doblada a lo largo por el nervio, con una textura recortada de punta a punta.
+    pub fn ribbon(&mut self, t: Tex, steps: usize, f: impl Fn(f32, f32) -> Vec3, normal: impl Fn(Vec3) -> Vec3, color: impl Fn(f32) -> Color) -> &mut Self {
+        self.sheet(t, [2, steps], f, normal, |_, v| color(v), true)
+    }
+
+    /// Hoja maciza, con la textura de siempre. El color sabe en qué columna está.
+    pub fn leaf(&mut self, t: Tex, nu: usize, nv: usize, f: impl Fn(f32, f32) -> Vec3, normal: impl Fn(Vec3) -> Vec3, color: impl Fn(usize, f32) -> Color) -> &mut Self {
+        self.sheet(t, [nu, nv], f, normal, color, false)
+    }
+
     /// Brizna o tallo: cinco lados y sin tapas, para lo menudo que se repite cientos de veces.
     pub fn stem(&mut self, pts: &[Vec3], r: impl Fn(f32) -> f32, color: Color) -> &mut Self {
         let n = pts.len() - 1;
@@ -544,6 +586,16 @@ impl Geo {
             .extend(other.nor.iter().map(|n| (at.rotation * (*n * inv)).normalize_or(Vec3::Y)));
         self.col.extend(&other.col);
         self.idx.extend(other.idx.iter().map(|i| i + base));
+        self
+    }
+
+    /// Lo mismo, tiñendo lo añadido.
+    pub fn append_tinted(&mut self, other: &Geo, at: Transform, tint: Vec3) -> &mut Self {
+        let from = self.pos.len();
+        self.append(other, at);
+        for c in &mut self.col[from..] {
+            (0..3).for_each(|k| c[k] *= tint[k]);
+        }
         self
     }
 

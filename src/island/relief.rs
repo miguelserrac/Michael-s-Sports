@@ -432,6 +432,14 @@ fn build() -> Land {
         (a.join().expect("sin fallos"), b.join().expect("sin fallos"))
     });
     let paths = town::paths();
+    // Los caminos se marcan antes, cada uno en su franja: mirarlos todos en cada punto costaría mucho.
+    let mut ways = vec![0.0f32; SOIL * SOIL];
+    for (a, b, w, kind) in &paths {
+        stamp(SOIL, gap, a.min(*b) - w - 2.0, a.max(*b) + w + 2.0, |id, p| {
+            let d = segment(p, *a, *b).0 + 0.4 * noise(p, 26.0, 9);
+            if d < w + 1.5 { ways[id] = ways[id].max(smooth(w + 0.9, w - 0.6, d) * kind) }
+        });
+    }
     let courts = &pads()[..courts().len()];
     let mut soil = vec![[0u8; 4]; SOIL * SOIL];
     rows(&mut soil, SOIL, |i, j| {
@@ -459,12 +467,7 @@ fn build() -> Land {
             let half = river.half[close.i[id] as usize];
             sand = sand.max(smooth(half + 5.5, half + 2.0, close.d[id] + 1.5 * mid) * 0.8);
         }
-        for (a, b, w, kind) in &paths {
-            let d = segment(p, *a, *b).0 + 0.4 * mid;
-            if d < w + 1.5 {
-                trod = trod.max(smooth(w + 0.9, w - 0.6, d) * kind);
-            }
-        }
+        trod = trod.max(ways[id]);
         // Las explanadas: adoquín en las cinco primeras, césped cuidado en las demás.
         for (k, pad) in courts.iter().enumerate() {
             let d = pad.outside(p);

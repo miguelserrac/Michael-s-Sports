@@ -33,6 +33,9 @@ pub struct Mats {
     pub sky: Handle<Surface>,
     /// Redes de portería, tenis o canasta: `Tex::Net`, por las dos caras y con los huecos abiertos.
     pub net: Handle<Surface>,
+    /// Hojas recortadas, de dos caras: copas, matas y hierba. No dan sombra buena: dásela con otra
+    /// malla y ponles `NotShadowCaster`.
+    pub leaf: Handle<Surface>,
     /// Solo da sombra, sin verse: para que lo muy detallado proyecte la de una malla sencilla.
     pub shade: Handle<Surface>,
     /// Esmalte satinado para bolas, peanas y relojes.
@@ -50,8 +53,8 @@ impl Mats {
     }
 
     /// Los materiales que cambian con la hora y con la sede.
-    pub fn outdoors(&self) -> [&Handle<Surface>; 8] {
-        [&self.toy, &self.mirror, &self.terrain, &self.sea, &self.river, &self.lava, &self.sky, &self.net]
+    pub fn outdoors(&self) -> [&Handle<Surface>; 9] {
+        [&self.toy, &self.mirror, &self.terrain, &self.sea, &self.river, &self.lava, &self.sky, &self.net, &self.leaf]
     }
 }
 
@@ -178,11 +181,12 @@ pub fn install_assets(app: &mut App) {
     let river = f.add(maker.surface(Kind::River, StandardMaterial { cull_mode: None, ..default() }));
     let sky = f.add(maker.surface(Kind::Sky, StandardMaterial { unlit: true, fog_enabled: false, cull_mode: None, ..default() }));
     let net = f.add(maker.surface(Kind::Net, StandardMaterial { cull_mode: None, double_sided: true, ..default() }));
+    let leaf = f.add(maker.surface(Kind::Leaf, StandardMaterial { cull_mode: None, alpha_mode: AlphaMode::AlphaToCoverage, ..default() }));
     let shade = f.add(maker.surface(Kind::Shade, StandardMaterial { cull_mode: None, ..default() }));
     let mirror = f.add(maker.prop(true, None));
     let mut m = world.resource_mut::<Assets<StandardMaterial>>();
     let mats = Mats {
-        toy, mirror, terrain, sea, river, lava, sky, net, shade,
+        toy, mirror, terrain, sea, river, lava, sky, net, leaf, shade,
         satin: m.add(StandardMaterial { perceptual_roughness: 0.6, reflectance: 0.25, ..default() }),
         glow: m.add(StandardMaterial { unlit: true, fog_enabled: false, ..default() }),
         gold: m.add(StandardMaterial { perceptual_roughness: 0.42, metallic: 0.45, reflectance: 0.6, ..default() }),

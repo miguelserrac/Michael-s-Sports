@@ -1,7 +1,7 @@
 // Superficies del juego: extiende el material PBR de Bevy con las texturas por capas,
 // relieve, el suelo de la isla, agua, cielo, bruma y luz ambiente hemisférica.
 //
-// Cada tipo de superficie (`Kind`) compila solo su parte: `PROP`, `NETTING`, `TERRAIN`, `WET` (mar
+// Cada tipo de superficie (`Kind`) compila solo su parte: `PROP`, `NETTING`, `FOLIAGE`, `TERRAIN`, `WET` (mar
 // y río), `RIVER`, `MOLTEN` o `SKY`. Lo que más cuesta es leer texturas, así que lo que no se va a
 // notar no se lee: el detalle fino de lo lejano, las proyecciones que no pesan, el fondo del mar
 // donde ya no se ve.
@@ -52,6 +52,7 @@ const GRASS: i32 = 1;
 const ROCK: i32 = 2;
 const SAND: i32 = 3;
 const LEAF: i32 = 6;
+const CLOTH: i32 = 8;
 const HAIR: i32 = 9;
 const BASALT: i32 = 10;
 const LAVA: i32 = 11;
@@ -65,6 +66,14 @@ const PAVING: i32 = 34;
 const NET: i32 = 37;
 const WINDOW: i32 = 41;
 const DUSK: i32 = 42;
+// Desde esta, las capas van recortadas: lo que no es hoja no se pinta.
+const SPRIG: i32 = 43;
+// `MeshTag` de una planta (`island/flora.rs`): esta señal, si se esconde del todo al alejarse, lo que
+// se dobla con el viento y su tono.
+const PLANT: u32 = 0x80000000u;
+const HIDES: u32 = 0x40000000u;
+// Y la de los árboles de lejos: de cerca se meten dentro de los de verdad.
+const PLOT: u32 = 0x20000000u;
 
 // Semilado de la isla, metros entre alturas y alturas por lado (`island/relief.rs`).
 const HALF: f32 = 800.0;
@@ -115,6 +124,14 @@ fn chop(q: vec2<f32>, depth: f32) -> f32 {
 
 // ---------------------------------------------------------------- Vértices
 
+// ¿Es hoja? Tiembla con la brisa y lleva el tono de su planta.
+fn is_leaf(layer: i32) -> bool {
+#ifdef FOLIAGE
+    if layer == CLOTH { return true; }
+#endif
+    return layer == LEAF || layer >= SPRIG;
+}
+
 @vertex
 fn vertex(v: Vertex) -> VertexOutput {
     var out: VertexOutput;
@@ -138,9 +155,49 @@ fn vertex(v: Vertex) -> VertexOutput {
 #endif
 #endif
 
+#ifdef VISIBILITY_RANGE_DITHER
+    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(v.instance_index, mesh_world[3]);
+#endif
+#ifdef PROP
+    let tag = mesh_functions::get_tag(v.instance_index);
+    let plant = (tag & PLANT) != 0u;
+#ifdef VISIBILITY_RANGE_DITHER
+    // Las plantas no se van a puntitos: encogen. Los árboles, lo justo para caber en su versión de
+    // lejos; lo menudo, hasta meterse en el suelo.
+    if plant {
+        let gone = f32(abs(out.visibility_range_dither)) / 16.0;
+        local *= 1.0 - gone * select(0.10, 1.0, (tag & HIDES) != 0u);
+        out.visibility_range_dither = 0;
+    }
+#endif
+#endif
+
     out.world_position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(local, 1.0));
 #ifdef PROP
 #ifdef VERTEX_UVS_B
+    if plant {
+        // El viento llega por rachas que cruzan la isla: dobla la planta entera, más cuanto más
+        // arriba, y además cada ramillete tiembla por su cuenta.
+        let root = mesh_world[3].xyz;
+        let leafy = is_leaf(i32(round(v.uv_b.y)));
+        let flex = f32((tag >> 16u) & 255u) / 255.0;
+        let t = globals.time;
+        let high = max(out.world_position.y - root.y, 0.0);
+        let front = root.x * 0.031 + root.z * 0.019;
+        let gust = 0.55 + 0.45 * sin(t * 0.55 - front) * sin(t * 0.23 - front * 0.6 + 1.0);
+        let lean = flex * gust * pow(high * 0.1, 1.5);
+        let rock = sin(t * 1.25 - front * 3.0 + root.x * 0.9);
+        var push = vec3(0.86, 0.0, 0.50) * lean * (0.65 + 0.35 * rock);
+        if leafy {
+            let w = out.world_position.xyz;
+            let flap = sin(t * 2.7 + w.x * 1.9 + w.y * 1.3) + 0.6 * sin(t * 4.3 + w.z * 2.6 + w.x * 0.7);
+            push += vec3(0.5, 0.35, 0.6) * flap * (0.012 + 0.030 * gust * flex) * min(high, 1.0);
+        }
+        out.world_position = vec4(out.world_position.xyz + push, out.world_position.w);
+    } else if (tag & PLOT) != 0u {
+        let d = distance(out.world_position.xyz, view.world_position);
+        out.world_position = vec4(out.world_position.xyz - out.world_normal * 0.55 * smoothstep(74.0, 56.0, d), out.world_position.w);
+    } else
     // La brisa mueve las hojas, más cuanto más altas.
     if i32(round(v.uv_b.y)) == LEAF {
         let root = mesh_world[3].xyz;
@@ -178,12 +235,19 @@ fn vertex(v: Vertex) -> VertexOutput {
 #endif
 #ifdef VERTEX_COLORS
     out.color = v.color;
+#ifdef PROP
+#ifdef VERTEX_UVS_B
+    // Cada planta tiene su tono, aunque comparta malla con otras: la misma cuenta que `flora::tone`.
+    if plant && is_leaf(i32(round(v.uv_b.y))) {
+        let warm = f32(tag & 255u) / 127.5 - 1.0;
+        let light = f32((tag >> 8u) & 255u) / 127.5 - 1.0;
+        out.color = vec4(out.color.rgb * (1.0 + 0.26 * light) * vec3(1.0 + 0.24 * warm, 1.0 + 0.03 * warm, 1.0 - 0.20 * warm), out.color.a);
+    }
+#endif
+#endif
 #endif
 #ifdef VERTEX_OUTPUT_INSTANCE_INDEX
     out.instance_index = v.instance_index;
-#endif
-#ifdef VISIBILITY_RANGE_DITHER
-    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(v.instance_index, mesh_world[3]);
 #endif
 #endif
     return out;
@@ -390,6 +454,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     w /= w.x + w.y + w.z + 1e-6;
     let id = max(layer, 0);
     var c = vec4(0.0);
+#ifdef FOLIAGE
+    if layer >= SPRIG {
+        c = tap(id, in.uv);
+        albedo.a = clamp((c.a - 0.5) / max(fwidth(c.a), 0.08) + 0.5, 0.0, 1.0);
+        // Más de media lámina está vacía: ahí no se calcula nada más.
+        if albedo.a < 0.02 { discard; }
+        c.a = 0.5;
+    } else
+#endif
     if layer >= 0 {
         if w.x > 0.0 { c += tap(id, q.zy) * w.x; }
         if w.y > 0.0 { c += tap(id, q.xz) * w.y; }
@@ -434,12 +507,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let g1 = tap(GRASS, q * 0.40);
     let g2 = tap(GRASS, q.yx * 0.071 + 0.37);
 
+    // Hacia las ruinas todo está más seco; en la selva, más hondo.
+    let dry = smoothstep(225.0, 290.0, q.y + 60.0 * (mid - 0.5)) * smoothstep(-95.0, -165.0, q.x + 60.0 * (big - 0.5));
     // Pradera soleada con manchas de otro verde, calvas secas y suelo hondo bajo los árboles.
     let lush = clamp(big * 0.9 + mid * 0.5 - 0.25 - 0.5 * shade, 0.0, 1.0);
     var tone = mix(vec3(0.46, 0.66, 0.44), vec3(0.92, 0.88, 0.62), lush);
     tone = mix(tone, vec3(1.30, 1.00, 0.64), smoothstep(0.60, 0.80, fine * 0.5 + mid * 0.5) * 0.40 * (1.0 - shade));
     var grass = vec4(mix(g1.rgb, g2.rgb, mix(0.75, 0.4, near)) * tone, g1.a);
     grass = vec4(mix(grass.rgb, grass.rgb * vec3(0.52, 0.62, 0.55) + vec3(0.020, 0.012, 0.0), shade * 0.75), grass.a);
+    grass = vec4(mix(grass.rgb, vec3(0.40, 0.31, 0.12) * (0.45 + 1.1 * g1.a), dry * (0.30 + 0.45 * smoothstep(0.35, 0.65, mid))), grass.a);
+    // Bajo los árboles, tierra y hojas caídas; y en lo abierto, algún claro donde asoma el suelo.
+    let crumb = 0.55 + 0.9 * g1.a + 0.35 * (fine - 0.5);
+    let bare = smoothstep(0.30, 0.62, shade + (fine - 0.5) * 1.1 + (g1.a - 0.5) * 0.5 * near) * 0.78;
+    let bald = smoothstep(0.60, 0.72, mid * 0.62 + fine * 0.38 + (g1.a - 0.5) * 0.16 * near) * 0.62 * (1.0 - bare);
+    grass = vec4(mix(grass.rgb, mix(vec3(0.115, 0.085, 0.040), vec3(0.205, 0.120, 0.050), fine) * crumb, bare), grass.a);
+    grass = vec4(mix(grass.rgb, vec3(0.300, 0.215, 0.110) * crumb, bald), grass.a);
 
     // Siega: calles a franjas y greens en damero fino. El borde lo mordisquea la hierba.
     let cut = ground.g + (g1.a - 0.5) * 0.10 * near;
@@ -668,6 +750,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let spark = surface.air.glow.rgb * h * loose * mirror * mix(1.1, 0.4, night);
         bounce += spark / (1.0 + 0.8 * max(spark.r, max(spark.g, spark.b)));
     }
+#endif
+#ifdef FOLIAGE
+    // A contraluz, las hojas se encienden.
+    bounce += albedo.rgb * surface.air.glow.rgb * vec3(0.85, 1.0, 0.45) * pow(max(dot(ray / far, sun()), 0.0), 4.0) * 0.30 * (1.0 - 0.8 * night);
 #endif
     pbr.material.emissive = vec4(pbr.material.emissive.rgb + glow + bounce, 0.0);
 

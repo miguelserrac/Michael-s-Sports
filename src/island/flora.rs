@@ -1,51 +1,57 @@
-//! Vegetación y rocas: se siembran con reglas (altura, pendiente, tipo de suelo) y se dibujan
-//! repetidas. De cerca, cada planta es una copia de su modelo; de lejos, los árboles de cada
-//! parcela son una sola malla de pocos polígonos.
+//! Vegetación y rocas: se siembran con reglas (zona, altura, pendiente, tipo de suelo) y se dibujan
+//! repetidas. Cada árbol es una copia de una de las formas de su especie (`trees`), girada,
+//! estirada, inclinada y teñida a su manera; de lejos, los de cada parcela son una sola malla. La
+//! hierba y lo menudo no están aquí: los reparte `meadow` alrededor de quien mira.
 
 use std::collections::HashMap;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 use std::sync::LazyLock;
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
 use super::quality::Extra;
 use super::relief::{self, HALF, height, noise, normal, soil};
+use super::shrubs::{self, Shrub};
 use super::town;
+use super::trees::{self, Tree};
+use super::zones::{Zone, salt, zone};
 use super::{river, road};
 use crate::geo::*;
 use crate::kit::Kit;
 use crate::props;
-use crate::textures::Tex;
 
 /// Lado de las parcelas de árboles lejanos, y hasta dónde se ve cada árbol suelto.
 const PLOT: f32 = 60.0;
-const NEAR: f32 = 105.0;
-/// Las matas de hierba y las flores solo se ven de cerca.
-const SMALL: f32 = 62.0;
+const NEAR: f32 = 84.0;
+/// Desde aquí, las parcelas van con la mitad de caras.
+const AWAY: f32 = 330.0;
+/// Hasta dónde da sombra un árbol: uno alto, lo que llegan las del sol (`Look::reach`); uno bajo, menos.
+const DARK: (f32, f32) = (200.0, 95.0);
+/// Hasta dónde se ven los arbustos.
+const SHRUBS: f32 = 108.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Kind {
-    Palm,
-    Tree,
-    Pine,
-    Bush,
-    Flowers,
-    Tuft,
+enum What {
+    Tree(Tree),
+    Shrub(Shrub),
     Rock,
 }
 
 struct Plant {
-    kind: Kind,
-    /// Variante del modelo.
-    look: usize,
+    what: What,
+    /// Cuál de las formas de su especie.
+    form: usize,
     at: Transform,
     roll: f32,
+    /// Más cálido o más frío, y más claro o más oscuro: de −1 a 1.
+    tone: Vec2,
 }
 
 /// Azar fijo por punto de la isla.
-fn dice(p: Vec2, seed: u32) -> f32 {
+pub(super) fn dice(p: Vec2, seed: u32) -> f32 {
     let q = p.as_ivec2();
     let mut h = (q.x as u32).wrapping_mul(0x9E37_79B1) ^ (q.y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
@@ -54,7 +60,7 @@ fn dice(p: Vec2, seed: u32) -> f32 {
 }
 
 /// Sitio libre para algo de radio `r`: ni camino, ni calle de golf, ni pista, ni agua.
-fn free(p: Vec2, r: f32) -> bool {
+pub(super) fn free(p: Vec2, r: f32) -> bool {
     let clean = [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y].iter().all(|d| {
         let s = soil(p.x + d.x * r, p.y + d.y * r);
         s.mown < 0.12 && s.trod < 0.12
@@ -63,7 +69,7 @@ fn free(p: Vec2, r: f32) -> bool {
 }
 
 /// Distancia al borde de la carretera y del río.
-fn verge(p: Vec2) -> f32 {
+pub(super) fn verge(p: Vec2) -> f32 {
     let v = Vec3::new(p.x, 0.0, p.y);
     let (road, river) = (road(), river());
     let gap = |c: &super::Curve| { let s = c.nearest(v).0; let k = c.at(s); k.pos.xz().distance(p) - k.half };
@@ -84,81 +90,201 @@ pub struct Trunk {
 pub fn trunks() -> &'static [Trunk] {
     static TRUNKS: LazyLock<Vec<Trunk>> = LazyLock::new(|| {
         sow().iter().filter_map(|p| {
-            let (thick, high, wide) = match p.kind {
-                Kind::Tree => (0.10, 1.16, 0.56),
-                Kind::Pine => (0.09, 0.80, 0.36),
-                Kind::Palm => (0.06, 1.85, 0.45),
-                _ => return None,
-            };
-            let (foot, size) = (p.at.translation, p.at.scale.x);
-            Some(Trunk { foot, thick: thick * size, crown: foot + Vec3::Y * high * size, radius: wide * size })
+            let What::Tree(t) = p.what else { return None };
+            let (thick, high, wide) = t.body();
+            let (foot, size) = (p.at.translation, p.at.scale);
+            Some(Trunk { foot, thick: thick * size.x, crown: foot + p.at.rotation * (Vec3::Y * high * size.y), radius: wide * size.x })
         }).collect()
     });
     &TRUNKS
 }
 
-fn sow() -> Vec<Plant> {
-    let mut all: Vec<Plant> = vec![];
-    let mut put = |kind: Kind, p: Vec2, looks: usize, size: f32, sink: f32| {
-        let y = height(p.x, p.y);
-        let yaw = dice(p, 90) * TAU;
-        let look = (dice(p, 91) * looks as f32) as usize % looks;
-        let at = Transform::from_xyz(p.x, y - sink * size, p.y).with_rotation(Quat::from_rotation_y(yaw)).with_scale(Vec3::splat(size));
-        all.push(Plant { kind, look, at, roll: dice(p, 92) });
-    };
-    let grid = |cell: f32, seed: u32, mut f: Box<dyn FnMut(Vec2) + '_>| {
-        let n = (HALF * 2.0 / cell) as i32;
-        for j in 0..n {
-            for i in 0..n {
-                let c = Vec2::new(i as f32, j as f32) * cell - HALF;
-                f(c + Vec2::new(dice(c, seed), dice(c, seed + 1)) * cell);
+/// Señales y tono de una planta para el sombreador (`surface.wgsl`): si se esconde del todo al
+/// alejarse, y lo que la dobla el viento, de 0 a 1.
+pub(super) fn tag(hides: bool, flex: f32, tone: Vec2) -> MeshTag {
+    let byte = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u32;
+    MeshTag(1 << 31 | u32::from(hides) << 30 | ((flex.clamp(0.0, 1.0) * 255.0) as u32) << 16 | byte(tone.y) << 8 | byte(tone.x))
+}
+
+/// El tono de una planta, en su color: la misma cuenta que el sombreador, para las mallas de lejos.
+fn toned(tone: Vec2) -> Vec3 {
+    Vec3::new(1.0 + 0.24 * tone.x, 1.0 + 0.03 * tone.x, 1.0 - 0.20 * tone.x) * (1.0 + 0.26 * tone.y)
+}
+
+/// Elige según unos pesos.
+fn pick<T: Copy>(list: &[(T, f32)], roll: f32) -> T {
+    let mut left = roll * list.iter().map(|l| l.1).sum::<f32>();
+    for (t, w) in list {
+        left -= w;
+        if left <= 0.0 { return *t }
+    }
+    list[list.len() - 1].0
+}
+
+/// Qué árboles crecen en cada zona.
+fn species(z: Zone, p: Vec2, y: f32) -> &'static [(Tree, f32)] {
+    use Tree::*;
+    match z {
+        Zone::Jungle if y < 46.0 => &[(Laurel, 4.0), (Fern, 2.2), (Banana, 1.5), (Bamboo, 1.1), (Jacaranda, 0.25)],
+        Zone::Jungle => &[(Laurel, 3.0), (HighPine, 2.0), (Fern, 1.0)],
+        Zone::Pines => &[(HighPine, 5.0), (StonePine, 2.6), (Laurel, 0.5), (Snag, 0.12)],
+        Zone::Volcano => &[(Drago, 1.6), (HighPine, 1.6), (Snag, 1.0), (FanPalm, 0.3)],
+        Zone::Ruins => &[(Olive, 3.2), (Cypress, 2.4), (StonePine, 1.1)],
+        Zone::Terraces => &[(Laurel, 2.2), (StonePine, 1.3), (Jacaranda, 0.8), (Olive, 1.2), (Cypress, 0.5), (Flame, 0.3)],
+        Zone::Town => &[(Orange, 2.0), (Jacaranda, 1.4), (Flame, 0.8), (Cypress, 0.7), (Banana, 0.6), (FanPalm, 0.5)],
+        Zone::Park if noise(p, 120.0, 311) > 0.0 => &[(Flame, 2.0), (Laurel, 1.6), (Jacaranda, 1.0), (StonePine, 0.6)],
+        Zone::Park => &[(StonePine, 2.2), (Laurel, 1.6), (Jacaranda, 1.2), (Flame, 0.5)],
+        Zone::Beach | Zone::Mangrove => &[(Coconut, 3.0), (FanPalm, 1.5)],
+        Zone::Woods if p.y > 250.0 => &[(StonePine, 2.6), (Olive, 1.4), (Laurel, 1.2), (Cypress, 0.4)],
+        Zone::Woods => &[(Laurel, 3.4), (Flame, 0.5), (Jacaranda, 0.6), (StonePine, 1.0), (HighPine, 0.5)],
+    }
+}
+
+/// Qué arbustos.
+fn thicket(z: Zone) -> &'static [(Shrub, f32)] {
+    use Shrub::*;
+    match z {
+        Zone::Jungle => &[(Fern, 3.0), (Broad, 2.6), (Round, 1.0), (Log, 0.6), (Bloom, 0.4)],
+        Zone::Pines => &[(Round, 1.4), (Fern, 1.4), (Scrub, 1.2), (Log, 0.7)],
+        Zone::Volcano => &[(Prickly, 1.6), (Scrub, 2.4), (Agave, 1.4)],
+        Zone::Ruins => &[(Lavender, 2.4), (Scrub, 1.3), (Agave, 0.7), (Bloom, 0.6), (Round, 0.5)],
+        Zone::Terraces => &[(Round, 1.6), (Lavender, 1.5), (Bloom, 1.2)],
+        Zone::Town => &[(Bloom, 3.0), (Lavender, 1.2), (Agave, 0.5), (Round, 1.0)],
+        Zone::Park => &[(Round, 1.8), (Bloom, 1.3), (Lavender, 0.4)],
+        Zone::Beach => &[(Agave, 1.0), (Prickly, 0.7), (Scrub, 1.6), (Bloom, 0.3)],
+        Zone::Mangrove => &[(Reeds, 3.0), (Fern, 0.6)],
+        Zone::Woods => &[(Round, 2.0), (Fern, 1.0), (Bloom, 0.6), (Log, 0.3)],
+    }
+}
+
+/// Lo que se está plantando, con una rejilla para no poner dos formas iguales juntas.
+#[derive(Default)]
+struct Garden {
+    all: Vec<Plant>,
+    near: HashMap<IVec2, Vec<usize>>,
+}
+
+const PATCH: f32 = 16.0;
+
+impl Garden {
+    fn neighbours(&self, p: Vec2) -> impl Iterator<Item = &Plant> {
+        let c = (p / PATCH).floor().as_ivec2();
+        (-1..=1).flat_map(move |x| (-1..=1).map(move |y| c + IVec2::new(x, y))).filter_map(|k| self.near.get(&k)).flatten().map(|i| &self.all[*i])
+    }
+
+    /// ¿Hay un árbol a menos de `d` metros?
+    fn crowded(&self, p: Vec2, d: f32) -> bool {
+        self.neighbours(p).any(|o| matches!(o.what, What::Tree(_)) && o.at.translation.xz().distance(p) < if o.what == What::Tree(Tree::Ceiba) { d + 3.2 } else { d })
+    }
+
+    fn put(&mut self, what: What, p: Vec2, size: f32, sink: f32) {
+        let forms = match what { What::Tree(t) => t.forms(), What::Shrub(s) => s.forms(), What::Rock => 5 };
+        // La forma que menos se repita por aquí cerca.
+        let first = (dice(p, 91) * forms as f32) as usize % forms;
+        let form = (0..forms).map(|k| (first + k) % forms).min_by_key(|f| self.neighbours(p).filter(|o| o.what == what && o.form == *f).map(|o| (900.0 / (o.at.translation.xz().distance(p) + 1.0)) as u32).sum::<u32>()).unwrap_or(0);
+        let yaw = Quat::from_rotation_y(dice(p, 90) * TAU);
+        let n = normal(p.x, p.y);
+        let (turn, scale) = match what {
+            // Cada uno, con su inclinación y algo más alto o más ancho que otro de su forma.
+            What::Tree(t) => {
+                let tilt = if matches!(t, Tree::Cypress | Tree::Ceiba) { 0.015 } else { 0.07 };
+                let lean = Quat::from_rotation_x((dice(p, 93) - 0.5) * 2.0 * tilt) * Quat::from_rotation_z((dice(p, 94) - 0.5) * 2.0 * tilt);
+                let tall = 0.90 + 0.22 * dice(p, 95);
+                (lean * yaw, Vec3::new(size, size * tall, size * (0.94 + 0.12 * dice(p, 96))))
             }
+            // Lo bajo sigue la cuesta.
+            What::Shrub(_) => (Quat::from_rotation_arc(Vec3::Y, Vec3::Y.lerp(n, 0.8).normalize()) * yaw, Vec3::new(size, size * (0.85 + 0.3 * dice(p, 95)), size)),
+            What::Rock => (Quat::from_rotation_arc(Vec3::Y, Vec3::Y.lerp(n, 0.5).normalize()) * yaw, Vec3::new(size, size * (0.7 + 0.6 * dice(p, 95)), size * (0.8 + 0.4 * dice(p, 96)))),
+        };
+        let at = Transform { translation: Vec3::new(p.x, height(p.x, p.y) - sink * size, p.y), rotation: turn, scale };
+        // Manchas de bosque más claras y más oscuras, y además cada uno a lo suyo.
+        let tone = Vec2::new(noise(p, 70.0, 321) * 1.1 + (dice(p, 97) - 0.5) * 1.3, noise(p, 48.0, 322) * 0.8 + (dice(p, 98) - 0.5) * 1.2).clamp(Vec2::NEG_ONE, Vec2::ONE);
+        self.near.entry((p / PATCH).floor().as_ivec2()).or_default().push(self.all.len());
+        self.all.push(Plant { what, form, at, roll: dice(p, 92), tone });
+    }
+}
+
+/// Recorre la isla en casillas de `cell` metros, con un punto al azar en cada una.
+fn grid(cell: f32, seed: u32, mut f: impl FnMut(Vec2)) {
+    let n = (HALF * 2.0 / cell) as i32;
+    for j in 0..n {
+        for i in 0..n {
+            let c = Vec2::new(i as f32, j as f32) * cell - HALF;
+            f(c + Vec2::new(dice(c, seed), dice(c, seed + 1)) * cell);
         }
-    };
-    // Delante de cada salida no crece nada que tape la vista.
-    let view = |p: Vec2| super::links::view(p);
-    // Bosque: pinos en lo alto y al norte, frondosos abajo.
-    grid(8.0, 1, Box::new(|p| {
+    }
+}
+
+fn sow() -> Vec<Plant> {
+    let mut g = Garden::default();
+    // Las gigantas de la selva, lo primero: piden sitio, y el resto crece alrededor.
+    grid(30.0, 181, |p| {
+        if zone(p) != Zone::Jungle || !(4.0..70.0).contains(&height(p.x, p.y)) || normal(p.x, p.y).y < 0.86 { return }
+        if dice(p, 185) < 0.62 && verge(p) > 10.0 && free(p, 7.0) { g.put(What::Tree(Tree::Ceiba), p, 0.82 + 0.3 * dice(p, 186), 0.1) }
+    });
+    // Bosque: cada zona, con sus especies. Los sitios de las terrazas no se cambian a la ligera: son
+    // los obstáculos del golf y del disco.
+    grid(8.0, 1, |p| {
         let y = height(p.x, p.y);
-        if !(4.0..125.0).contains(&y) { return }
+        if !(4.0..132.0).contains(&y) { return }
         let wood = town::forest(p, y);
-        let lone = if p.x < -320.0 && p.y > -170.0 && p.y < 270.0 { 0.10 } else if p.x > 230.0 && p.y > -190.0 { 0.035 } else { 0.014 };
+        let lone = if p.x < -320.0 && p.y > -170.0 && p.y < 270.0 { 0.10 } else if p.x > 230.0 && p.y > -190.0 { 0.06 } else { 0.05 };
         if dice(p, 5) > wood * 0.86 + lone || normal(p.x, p.y).y < 0.80 || soil(p.x, p.y).sand > 0.2 { return }
         if verge(p) < 4.5 || !free(p, 2.2) { return }
-        let high = relief::smooth(34.0, 78.0, y + 24.0 * noise(p, 90.0, 77) + if p.y < -300.0 { 16.0 } else { 0.0 });
-        if dice(p, 6) < high { put(Kind::Pine, p, 2, 5.4 + 2.6 * dice(p, 7), 0.02) } else { put(Kind::Tree, p, 4, 4.4 + 1.9 * dice(p, 7), 0.02) }
-    }));
-    // Palmeras: detrás de la arena y en las islas.
-    grid(9.0, 11, Box::new(|p| {
+        let z = zone(p);
+        let kind = pick(species(z, p, y), dice(p, 6));
+        if g.crowded(p, 3.4) { return }
+        g.put(What::Tree(kind), p, (0.80 + 0.42 * dice(p, 7)) * (1.0 - 0.2 * salt(p)), 0.02);
+    });
+    // Segundo piso de la selva: helechos arborescentes, plataneras y bambú a la sombra de los grandes.
+    grid(6.6, 151, |p| {
+        if zone(p) != Zone::Jungle || !(4.0..62.0).contains(&height(p.x, p.y)) || normal(p.x, p.y).y < 0.78 { return }
+        let odds = 0.16 + 0.34 * relief::smooth(-0.15, 0.35, noise(p, 38.0, 153));
+        if dice(p, 155) > odds || verge(p) < 4.0 || !free(p, 1.8) || g.crowded(p, 2.7) { return }
+        let kind = pick(&[(Tree::Fern, 2.6), (Tree::Banana, 2.0), (Tree::Bamboo, 1.2), (Tree::Laurel, 1.6)], dice(p, 156));
+        g.put(What::Tree(kind), p, 0.74 + 0.38 * dice(p, 157), 0.03);
+    });
+    // Cocoteros y palmeras bajas: detrás de la arena y en las islas.
+    grid(9.0, 11, |p| {
         let y = height(p.x, p.y);
         if !(1.3..7.5).contains(&y) { return }
         let sand = soil(p.x, p.y).sand;
         let line = relief::smooth(1.3, 2.6, y) * relief::smooth(7.5, 4.6, y);
         let grove = 0.10 + 0.55 * relief::smooth(0.05, 0.4, noise(p, 48.0, 31));
         if dice(p, 15) > line * grove * if sand > 0.3 { 0.7 } else { 0.9 } || normal(p.x, p.y).y < 0.88 { return }
-        if verge(p) < 3.5 || !free(p, 1.0) { return }
-        put(Kind::Palm, p, 3, 4.2 + 1.5 * dice(p, 16), 0.03);
-    }));
+        if verge(p) < 3.5 || !free(p, 1.0) || g.crowded(p, 2.6) { return }
+        let kind = if dice(p, 17) < 0.72 { Tree::Coconut } else { Tree::FanPalm };
+        g.put(What::Tree(kind), p, 0.78 + 0.34 * dice(p, 16), 0.03);
+    });
+    // Manglar: en las dos orillas de la desembocadura, con las raíces en el agua y el cauce libre.
+    grid(4.6, 141, |p| {
+        if zone(p) != Zone::Mangrove { return }
+        let (bank, over) = super::zones::bank(p, height(p.x, p.y));
+        if !(-0.9..2.6).contains(&over) || !(1.6..11.0).contains(&bank) || verge(p) < if bank < 9.0 { 1.1 } else { 4.5 } || super::road().nearest(Vec3::new(p.x, 0.0, p.y)).1.abs() < 9.0 || soil(p.x, p.y).trod > 0.12 || !free(p, 1.0) || g.crowded(p, 3.0) { return }
+        if dice(p, 145) < 0.62 { g.put(What::Tree(Tree::Mangrove), p, 0.72 + 0.3 * dice(p, 146), 0.0) } else { g.put(What::Shrub(Shrub::Reeds), p, 0.8 + 0.4 * dice(p, 146), 0.0) }
+    });
+    // Un sauce o dos en la orilla de cada estanque del golf, lejos de las calles.
+    for (c, half) in super::links::basins() {
+        let round = (0..16).map(|k| c + Vec2::from_angle(k as f32 * 0.393 + c.x) * (half + 3.4)).filter(|p| verge(*p) > 5.0 && free(*p, 2.6) && !super::links::view(*p) && !g.crowded(*p, 5.0));
+        if let Some(p) = round.max_by(|a, b| super::links::clearance(*a).total_cmp(&super::links::clearance(*b))) {
+            g.put(What::Tree(Tree::Willow), p, 0.85 + 0.25 * dice(p, 7), 0.02);
+        }
+    }
     // Arbustos: linderos del bosque y praderas.
-    grid(10.0, 21, Box::new(|p| {
+    grid(6.4, 21, |p| {
         let y = height(p.x, p.y);
-        if y < 3.4 || y > 118.0 { return }
-        let n = normal(p.x, p.y).y;
-        let odds = 0.10 + 0.34 * relief::smooth(0.0, 0.5, noise(p, 30.0, 41));
-        if dice(p, 25) > odds || n < 0.72 || soil(p.x, p.y).sand > 0.35 || verge(p) < 2.4 || !free(p, 1.0) { return }
-        if view(p) { return }
-        put(Kind::Bush, p, 4, 2.6 + 2.2 * dice(p, 26), 0.04);
-    }));
-    // Flores y hierba alta, a corros.
-    grid(6.0, 51, Box::new(|p| {
-        let y = height(p.x, p.y);
-        if y < 3.2 || y > 95.0 { return }
-        let patch = noise(p, 26.0, 61);
-        if dice(p, 55) > 0.10 + 0.6 * relief::smooth(0.05, 0.4, patch) || normal(p.x, p.y).y < 0.84 || soil(p.x, p.y).sand > 0.25 || verge(p) < 1.4 || !free(p, 0.6) { return }
-        if dice(p, 56) < 0.42 { put(Kind::Flowers, p, 5, 2.6 + 1.2 * dice(p, 57), 0.0) } else { put(Kind::Tuft, p, 3, 1.5 + 0.8 * dice(p, 57), 0.02) }
-    }));
+        if !(1.6..126.0).contains(&y) { return }
+        let z = zone(p);
+        let base = match z { Zone::Jungle => 0.34, Zone::Ruins | Zone::Volcano => 0.15, Zone::Beach => 0.05, Zone::Town => 0.14, _ => 0.07 };
+        let odds = base + 0.28 * relief::smooth(0.0, 0.5, noise(p, 30.0, 41));
+        let odds = if z == Zone::Beach && soil(p.x, p.y).sand > 0.6 { odds * 0.25 } else { odds };
+        if dice(p, 25) > odds || normal(p.x, p.y).y < 0.74 || verge(p) < 2.4 || !free(p, 1.0) { return }
+        if super::links::view(p) || g.crowded(p, 1.1) { return }
+        let kind = pick(thicket(z), dice(p, 27));
+        g.put(What::Shrub(kind), p, 0.75 + 0.6 * dice(p, 26), 0.03);
+    });
     // Rocas: al pie de lo empinado, en la orilla brava y sueltas por el volcán.
-    grid(11.0, 71, Box::new(|p| {
+    grid(11.0, 71, |p| {
         let y = height(p.x, p.y);
         if y < -2.6 { return }
         let n = normal(p.x, p.y).y;
@@ -166,240 +292,126 @@ fn sow() -> Vec<Plant> {
         let brave = if y < 1.2 && p.distance(relief::BAY) > 260.0 { 0.16 } else { 0.0 };
         let ash = relief::smooth(90.0, 120.0, y) * 0.35;
         if dice(p, 75) > (0.02 + 0.34 * steep + brave + ash) || verge(p) < 3.2 || !free(p, 1.6) { return }
-        if view(p) { return }
+        if super::links::view(p) { return }
         let big = dice(p, 76).powi(3);
-        put(Kind::Rock, p, 4, 1.6 + 5.4 * big, 0.12);
-    }));
+        g.put(What::Rock, p, 1.6 + 5.4 * big, 0.12);
+    });
     // Palmeras del paseo, en hilera entre las farolas.
     for i in 0..26 {
         let a = -0.90 + 1.80 * i as f32 / 26.0 + 0.02;
         let p = town::shore(a, 9.5).0;
         if height(p.x, p.y) > 2.6 && verge(p) > 3.0 && soil(p.x, p.y).trod > 0.4 && town::open_square(p) && super::sights::clear(p, 1.5) {
-            put(Kind::Palm, p, 3, 4.6 + 0.6 * dice(p, 16), 0.0);
+            g.put(What::Tree(Tree::Coconut), p, 0.84 + 0.10 * dice(p, 16), 0.0);
         }
     }
-    all
+    g.all
 }
 
-fn model(kind: Kind, look: usize) -> Geo {
-    let f = look as f32;
-    let mut g = match kind {
-        Kind::Palm => palm([0.12, 0.42, 0.7][look % 3], f),
-        Kind::Tree => tree([hex(0x5fb03f), hex(0x7cc04a), hex(0x4a9a48), hex(0x93c552)][look % 4], 1.3 + f * 2.1),
-        Kind::Pine => pine([hex(0x3f8f55), hex(0x2f7f58)][look % 2], f * 1.7),
-        Kind::Bush => bush([hex(0x5aa845), hex(0x7dbb45), hex(0x3f9450), hex(0xe48ab8)][look % 4], f * 1.9 + 0.4),
-        Kind::Flowers => flowers([hex(0xffffff), hex(0xff6fa0), hex(0xffc43a), hex(0x9f7bea), hex(0xff6a4a)][look % 5], f * 1.3),
-        Kind::Tuft => tuft(look),
-        Kind::Rock => props::rock([hex(0xe8dcc8), hex(0xcfc4b4), hex(0xb9a99a), hex(0xdccbb0)][look % 4], 1.0 + f * 1.7),
-    };
-    g.finer(match kind { Kind::Palm | Kind::Tree => 4.0, Kind::Pine => 5.0, Kind::Bush | Kind::Rock => 3.0, _ => 1.5 });
+fn stone(form: usize) -> Geo {
+    let f = form as f32;
+    let mut g = props::rock([hex(0xe8dcc8), hex(0xcfc4b4), hex(0xb9a99a), hex(0xdccbb0), hex(0xc4b8a0)][form % 5], 1.0 + f * 1.7);
+    g.finer(3.0);
     g
 }
 
-/// Palmera de tronco anillado y hojas arqueadas, de unas 2 unidades de alto.
-fn palm(lean: f32, seed: f32) -> Geo {
-    let mut g = Geo::new();
-    let pts: Vec<Vec3> = (0..=9).map(|i| { let t = i as f32 / 9.0; Vec3::new(lean * t * t, t * 1.9 - 0.12, 0.07 * (t * 3.0 + seed).sin()) }).collect();
-    let rows = pts.len() * 2 - 2;
-    g.tex(Tex::Bark).surface(8, rows, true, |u, v| {
-        let k = (v * rows as f32).round() as usize;
-        let p = pts[k / 2].lerp(pts[(k / 2 + 1).min(9)], if k % 2 == 1 { 0.5 } else { 0.0 });
-        let r = (0.072 - 0.034 * v + 0.05 * (1.0 - v).powi(9)) * if k.is_multiple_of(2) { 1.12 } else { 0.94 };
-        let a = u * TAU;
-        p + Vec3::new(a.cos() * r, 0.0, -a.sin() * r)
-    }, |p, _| mix(hex(0xb98a5c), hex(0xd9b184), (p.y / 1.9).clamp(0.0, 1.0)));
-    let top = pts[9];
-    g.tex(Tex::Leaf);
-    const LEAVES: usize = 13;
-    for i in 0..LEAVES {
-        let f = i as f32;
-        let a = f / LEAVES as f32 * TAU + 0.25 * (f * 2.7 + seed).sin();
-        let (d, side) = (Vec3::new(a.cos(), 0.0, a.sin()), Vec3::new(-a.sin(), 0.0, a.cos()));
-        let tier = (i % 3) as f32;
-        let (len, lift, droop) = (1.02 - 0.10 * tier, 0.30 + 0.34 * tier, 0.95 - 0.12 * tier);
-        let green = mix(hex(0x4f9d3a), hex(0x9ccc4a), 0.5 + 0.5 * (f * 1.9 + seed).sin());
-        let spine = |t: f32| top + d * (len * (t - 0.16 * t * t)) + Vec3::Y * (lift * t * (1.6 - t) - droop * t * t * 0.62);
-        for up in [1.0, -1.0] {
-            g.surface(2, 7, false, |u, v| {
-                // Dos faldones que caen a los lados del nervio.
-                let w = 0.215 * (v * PI).sin().max(0.0).powf(0.55) * (1.0 - 0.30 * v);
-                let x = (u - 0.5) * 2.0;
-                spine(v) + side * (up * x * w) - Vec3::Y * (x.abs() * w * 0.75)
-            }, |p, _| mix(darken(green, 0.28), green, ((p - top).length() / 0.55).min(1.0)));
-        }
+/// Lo que se dobla cada cual con el viento.
+fn flex(what: What) -> f32 {
+    use Tree::*;
+    match what {
+        What::Tree(Coconut | Bamboo | Willow) => 0.95,
+        What::Tree(Banana | Fern | Jacaranda) => 0.65,
+        What::Tree(Ceiba | Snag | Drago) => 0.12,
+        What::Tree(Cypress) => 0.35,
+        What::Tree(_) => 0.40,
+        What::Shrub(Shrub::Reeds) => 1.0,
+        What::Shrub(Shrub::Agave | Shrub::Prickly | Shrub::Log) | What::Rock => 0.0,
+        What::Shrub(_) => 0.6,
     }
-    g.tex(Tex::Bark);
-    for i in 0..4 {
-        let a = i as f32 * 1.6;
-        g.ellipsoid_res(top + Vec3::new(a.cos() * 0.08, -0.07, a.sin() * 0.08), Vec3::splat(0.06), hex(0x9a6a3c), 8, 6);
-    }
-    g
 }
 
-/// Mata de hierba de hojas planas.
-fn tuft(look: usize) -> Geo {
-    let mut g = Geo::new();
-    let c = [hex(0x8cc84a), hex(0x6db545), hex(0xc4cf62)][look % 3];
-    g.tex(Tex::Leaf);
-    for k in 0..11 {
-        let a = k as f32 * 2.4 + look as f32;
-        let d = Vec3::new(a.cos(), 0.0, a.sin());
-        let side = Vec3::new(-a.sin(), 0.0, a.cos()) * 0.028;
-        let h = 0.30 + 0.22 * (a * 3.1).sin().abs();
-        for s in [1.0, -1.0] {
-            g.surface(1, 3, false, |u, v| d * (0.03 + 0.05 * (k % 3) as f32 + 0.30 * h * v * v) + side * (s * (u * 2.0 - 1.0) * (1.0 - v * 0.95)) + Vec3::Y * (h * v - 0.03), |p, _| mix(darken(c, 0.35), c, (p.y / h * 1.4).clamp(0.0, 1.0)));
-        }
-    }
-    g.relight(|p, n| (n * 0.3 + Vec3::Y + p * 0.4).normalize());
-    g
-}
-
-/// Masa de copa con bultos, más clara por arriba; `n` son sus caras por vuelta.
-fn puff(g: &mut Geo, n: usize, c: Vec3, r: Vec3, tint: Color, seed: f32) {
-    g.tex(Tex::Leaf).surface(n, n * 2 / 3 + 1, true, |u, v| {
-        let d = sphere_dir(u, v);
-        c + d * r * (1.0 + 0.14 * (d.x * 5.0 + d.z * 4.0 + seed).sin())
-    }, |_, n| mix(darken(tint, 0.34), lighten(tint, 0.14), (0.5 + 0.55 * n.y).clamp(0.0, 1.0)));
-}
-
-/// Árbol frondoso de 1,7 de alto: tronco abierto en ramas y copa de varias masas.
-fn tree(c: Color, seed: f32) -> Geo {
-    let mut g = Geo::new();
-    let bark = hex(0x9a7350);
-    let limb = |g: &mut Geo, a: Vec3, b: Vec3, ra: f32, rb: f32| {
-        let q = Quat::from_rotation_arc(Vec3::Y, (b - a).normalize());
-        g.tex(Tex::Bark).surface(6, 2, true, |u, v| {
-            let t = u * TAU;
-            a.lerp(b, v) + q * Vec3::new(t.cos(), 0.0, -t.sin()) * (ra + (rb - ra) * v.sqrt())
-        }, |_, _| bark);
-    };
-    let fork = Vec3::new(0.05 * seed.sin(), 0.62, 0.05 * seed.cos());
-    limb(&mut g, Vec3::NEG_Y * 0.12, fork, 0.13, 0.075);
-    for i in 0..4 {
-        let f = i as f32;
-        let a = f * 1.57 + seed;
-        let out = Vec3::new(a.cos() * 0.34, 0.98 + 0.13 * (seed * 3.0 + f * 1.9).sin(), a.sin() * 0.34);
-        limb(&mut g, fork - Vec3::Y * 0.05, out, 0.055, 0.03);
-        puff(&mut g, 9, out + Vec3::Y * 0.06, Vec3::new(0.34, 0.27, 0.34), mix(c, hex(0xc6dc52), 0.16 * (i % 2) as f32), seed + f);
-    }
-    puff(&mut g, 11, Vec3::new(0.05 * (seed * 4.0).sin(), 1.32, 0.0), Vec3::new(0.43, 0.36, 0.43), lighten(c, 0.05), seed + 7.0);
-    g
-}
-
-/// Abeto de cuatro faldas.
-fn pine(c: Color, seed: f32) -> Geo {
-    let mut g = Geo::new();
-    g.tex(Tex::Bark).surface(7, 1, true, |u, v| { let a = u * TAU; Vec3::new(a.cos(), 0.0, -a.sin()) * (0.10 - 0.03 * v) + Vec3::Y * (0.6 * v - 0.12) }, |_, _| hex(0x80603f));
-    g.tex(Tex::Leaf);
-    for i in 0..4 {
-        let k = i as f32;
-        let (y, r, h) = (0.36 + k * 0.33, 0.5 - k * 0.105, 0.56 - k * 0.04);
-        g.surface(16, 3, true, |u, v| {
-            let a = -u * TAU;
-            let (rr, yy) = [(r * 0.25, 0.10), (r, 0.0), (r * 0.42, h * 0.52), (0.0, h)][(v * 3.0).round() as usize];
-            let wave = 1.0 + 0.10 * (u * 16.0 * PI).cos() * rr / r;
-            Vec3::new(a.cos() * rr * wave, y + yy - 0.05 * (u * 16.0 * PI).cos() * rr / r + 0.02 * (a * 2.0 + seed + k).sin(), a.sin() * rr * wave)
-        }, |p, n| mix(darken(c, 0.32), lighten(c, 0.12), ((p.y - y) / h * 0.7 + n.y * 0.4).clamp(0.0, 1.0)));
-    }
-    g
-}
-
-fn bush(c: Color, seed: f32) -> Geo {
-    let mut g = Geo::new();
-    for i in 0..4 {
-        let a = i as f32 * 1.7 + seed;
-        let r = 0.18 + 0.05 * (seed + i as f32).sin();
-        puff(&mut g, 8, Vec3::new(a.cos() * 0.17, r * 0.75, a.sin() * 0.17), Vec3::new(r, r * 0.9, r), if i == 3 && c.to_srgba().red > 0.8 { hex(0x5aa845) } else { c }, seed + i as f32);
-    }
-    g
-}
-
-/// Corro de margaritas de cinco pétalos sobre hojas.
-fn flowers(c: Color, seed: f32) -> Geo {
-    let mut g = Geo::new();
-    g.append(&tuft(seed as usize), Transform::from_scale(Vec3::new(0.55, 0.32, 0.55)));
-    for i in 0..9 {
-        let a = i as f32 * 2.4 + seed;
-        let r = 0.075 * (i as f32).sqrt();
-        let top = Vec3::new(a.cos() * r * 1.4, 0.13 + 0.07 * (a * 1.3).sin().abs(), a.sin() * r * 1.4);
-        let lean = Quat::from_rotation_arc(Vec3::Y, (Vec3::Y * 1.6 + Vec3::new(a.cos(), 0.0, a.sin())).normalize());
-        let rim: Vec<Vec3> = (0..10).map(|k| { let b = -k as f32 / 10.0 * TAU; top + lean * Vec3::new(b.cos(), 0.0, b.sin()) * if k % 2 == 0 { 0.062 } else { 0.034 } }).collect();
-        g.tex(Tex::Plain).fan(top, &rim, |_| lean * Vec3::Y, c);
-        let rim: Vec<Vec3> = (0..5).map(|k| { let b = -k as f32 / 5.0 * TAU; top + lean * Vec3::new(b.cos() * 0.02, 0.008, b.sin() * 0.02) }).collect();
-        g.fan(top + lean * Vec3::Y * 0.016, &rim, |_| lean * Vec3::Y, hex(0xffc62e));
-    }
-    g
-}
-
-/// Los árboles de una parcela, simplificados.
-fn far_model(kind: Kind, look: usize) -> Geo {
-    let f = look as f32;
-    let mut g = Geo::new();
-    match kind {
-        Kind::Palm => {
-            let lean = [0.12, 0.42, 0.7][look % 3];
-            let top = Vec3::new(lean, 1.78, 0.0);
-            g.tex(Tex::Bark).surface(4, 2, true, |u, v| {
-                let a = u * TAU;
-                Vec3::new(lean * v * v + a.cos() * 0.06, 1.78 * v, -a.sin() * 0.06)
-            }, |_, _| hex(0xc79a68));
-            g.tex(Tex::Leaf);
-            for i in 0..7 {
-                let a = i as f32 / 7.0 * TAU;
-                let (d, s) = (Vec3::new(a.cos(), 0.0, a.sin()), Vec3::new(-a.sin(), 0.0, a.cos()));
-                for up in [1.0, -1.0] {
-                    g.surface(1, 2, false, |u, v| top + d * v * 0.86 + s * (up * (u - 0.5) * 0.42 * (1.0 - (v * 2.0 - 0.8).powi(2)).max(0.1)) + Vec3::Y * (0.5 * v - 0.86 * v * v), |_, _| [hex(0x62ab40), hex(0x86c048)][i % 2]);
-                }
-            }
-        }
-        Kind::Pine => {
-            let c = [hex(0x3f8f55), hex(0x2f7f58)][look % 2];
-            g.tex(Tex::Leaf);
-            for (y, r, h) in [(0.34, 0.48, 0.72), (0.86, 0.34, 0.80)] {
-                g.surface(7, 1, true, |u, v| { let a = -u * TAU; Vec3::new(a.cos() * r * (1.0 - v), y + h * v, a.sin() * r * (1.0 - v)) }, |p, _| mix(darken(c, 0.25), lighten(c, 0.08), ((p.y - y) / h).clamp(0.0, 1.0)));
-            }
-        }
-        _ => {
-            let c = [hex(0x5fb03f), hex(0x7cc04a), hex(0x4a9a48), hex(0x93c552)][look % 4];
-            g.tex(Tex::Bark).surface(4, 1, true, |u, v| { let a = u * TAU; Vec3::new(a.cos() * 0.09, v * 0.9 - 0.1, -a.sin() * 0.09) }, |_, _| hex(0x9a7350));
-            puff(&mut g, 6, Vec3::new(0.0, 1.06, 0.0), Vec3::new(0.62, 0.36, 0.60), c, f);
-            puff(&mut g, 5, Vec3::new(0.05, 1.34, 0.0), Vec3::new(0.42, 0.33, 0.42), c, f + 2.0);
-        }
-    }
-    g.finer(4.0);
-    g
-}
+/// Las mallas de una forma: la maciza, la de las hojas y, en los árboles, la que da la sombra. En lo
+/// bajo la da la maciza.
+type Meshes = [Option<Handle<Mesh>>; 3];
 
 pub(super) fn spawn(kit: &mut Kit, kids: &mut Vec<Entity>) {
-    let toy = kit.mats.toy.clone();
-    let mut plots: HashMap<IVec2, Geo> = HashMap::new();
-    let mut far: HashMap<(usize, usize), Geo> = HashMap::new();
+    let mats = [kit.mats.toy.clone(), kit.mats.leaf.clone(), kit.mats.shade.clone()];
+    let mut plots: HashMap<IVec2, [Geo; 2]> = HashMap::new();
+    let mut made: HashMap<(u8, u8, usize), (Meshes, [Geo; 2])> = HashMap::new();
     let center = |k: IVec2| { let p = (k.as_vec2() + 0.5) * PLOT; Vec3::new(p.x, height(p.x, p.y).max(0.0), p.y) };
     for p in sow() {
-        let Plant { kind, look, at, roll } = p;
-        let mesh = kit.cached_kind(["palmera isleña", "árbol isleño", "pino isleño", "arbusto isleño", "flores isleñas", "hierba isleña", "roca isleña"][kind as usize], look, || model(kind, look));
-        let reach = match kind { Kind::Palm | Kind::Tree | Kind::Pine => NEAR, Kind::Bush => 230.0, Kind::Rock => 110.0 + 130.0 * at.scale.x, _ => SMALL };
-        let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: reach * 0.9..reach, use_aabb: false };
-        let e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(toy.clone()), at, range)).id();
-        kids.push(e);
-        match kind {
-            Kind::Palm | Kind::Tree | Kind::Pine => {
-                let cell = (at.translation.xz() / PLOT).floor().as_ivec2();
-                let g = far.entry((kind as usize, look)).or_insert_with(|| far_model(kind, look));
-                plots.entry(cell).or_default().append(g, at.with_translation(at.translation - center(cell)));
+        let Plant { what, form, at, roll, tone } = p;
+        let key = match what { What::Tree(t) => (0, t as u8, form), What::Shrub(s) => (1, s as u8, form), What::Rock => (2, 0, form) };
+        let (meshes, away) = made.entry(key).or_insert_with(|| {
+            let m = match what {
+                What::Tree(t) => trees::model(t, form),
+                What::Shrub(s) => shrubs::shrub(s, form),
+                What::Rock => trees::Model { wood: stone(form), ..default() },
+            };
+            let mut add = |g: Geo| (!g.points().is_empty()).then(|| kit.meshes.add(g.build()));
+            ([add(m.wood), add(m.leaf), add(m.shade)], [m.far, m.dot])
+        });
+        let reach = match what { What::Tree(_) => NEAR, What::Shrub(_) => SHRUBS, What::Rock => 110.0 + 130.0 * at.scale.x };
+        let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: reach * 0.86..reach, use_aabb: false };
+        let sign = tag(!matches!(what, What::Tree(_)), flex(what), if what == What::Rock { Vec2::ZERO } else { tone });
+        let dark = if matches!(what, What::Tree(t) if t.body().1 * at.scale.y > 4.5) { DARK.0 } else { DARK.1 };
+        for (k, mesh) in meshes.iter().enumerate() {
+            let Some(mesh) = mesh else { continue };
+            let mut e = kit.commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mats[k].clone()), at));
+            if k == 2 {
+                e.insert(VisibilityRange { start_margin: 0.0..0.0, end_margin: dark..dark, use_aabb: false });
+            } else {
+                e.insert((range.clone(), sign.clone()));
+                // Las hojas recortadas darían una sombra de cartón.
+                if k == 1 || meshes[2].is_some() { e.insert(NotShadowCaster); }
             }
-            Kind::Flowers | Kind::Tuft => { kit.commands.entity(e).insert((Extra(roll), NotShadowCaster)); }
-            Kind::Bush => { kit.commands.entity(e).insert(Extra(roll * 0.9)); }
-            Kind::Rock => {}
+            if let What::Shrub(_) = what { e.insert(Extra(roll * 0.9)); }
+            kids.push(e.id());
+        }
+        if let What::Tree(_) = what {
+            let cell = (at.translation.xz() / PLOT).floor().as_ivec2();
+            let plot = plots.entry(cell).or_default();
+            for (g, one) in plot.iter_mut().zip(away) { g.append_tinted(one, at.with_translation(at.translation - center(cell)), toned(tone)); }
         }
     }
-    for (cell, g) in plots {
-        let e = kit.toy(g, Transform::from_translation(center(cell)));
-        // Entra antes de que se vaya el último árbol suelto de la parcela.
-        let from = NEAR * 0.9 - PLOT * 0.71;
-        kit.commands.entity(e).insert(VisibilityRange { start_margin: from - 6.0..from, end_margin: 1e5..1e5, use_aabb: false });
-        kids.push(e);
+    // Entra, escondida dentro de ellos, antes de que encoja el primer árbol suelto de la parcela.
+    let enter = NEAR * 0.86 - PLOT * 0.71;
+    for (cell, pair) in plots {
+        for (g, from, to) in pair.into_iter().zip([(enter, AWAY), (AWAY, 1e5)]).map(|(g, r)| (g, r.0, r.1)) {
+            let e = kit.toy(g, Transform::from_translation(center(cell)));
+            kit.commands.entity(e).insert((NotShadowCaster, MeshTag(1 << 29), VisibilityRange { start_margin: from..from, end_margin: to..to, use_aabb: false }));
+            kids.push(e);
+        }
     }
+}
+
+/// Todas las formas de una especie en fila, para mirarlas: árboles, arbustos y matas.
+#[cfg(test)]
+pub fn row(kit: &mut Kit, k: usize) -> Option<(Vec<Entity>, String, f32)> {
+    let (n, trees, bushes) = (k, Tree::ALL.len(), Shrub::ALL.len());
+    let (name, forms, gap) = if n < trees {
+        let t = Tree::ALL[n];
+        (format!("{t:?}"), t.forms(), t.body().2 * 2.0 + 2.2)
+    } else if n < trees + bushes {
+        let s = Shrub::ALL[n - trees];
+        (format!("{s:?}"), s.forms(), 2.8)
+    } else {
+        let p = *shrubs::Patch::ALL.get(n - trees - bushes)?;
+        (format!("mata-{p:?}"), p.forms(), 4.0)
+    };
+    let mats = [kit.mats.toy.clone(), kit.mats.leaf.clone(), kit.mats.shade.clone()];
+    let mut kids = vec![];
+    for f in 0..forms {
+        let (m, flex) = if n < trees { (trees::model(Tree::ALL[n], f), 0.4) } else if n < trees + bushes { (shrubs::shrub(Shrub::ALL[n - trees], f), 0.5) } else { (trees::Model { leaf: shrubs::patch(shrubs::Patch::ALL[n - trees - bushes], f), ..default() }, 0.5) };
+        let x = (f as f32 - (forms - 1) as f32 / 2.0) * gap;
+        for (g, mat, z) in [(m.wood, 0, 0.0), (m.leaf, 1, 0.0), (m.far, 0, -gap * 1.4), (m.dot, 0, -gap * 2.8), (m.shade, 2, 0.0)] {
+            if g.points().is_empty() { continue }
+            let mesh = kit.meshes.add(g.build());
+            let mut e = kit.commands.spawn((Mesh3d(mesh), MeshMaterial3d(mats[mat].clone()), Transform::from_xyz(x, 0.0, z), tag(false, flex, Vec2::ZERO)));
+            if mat == 1 || mat == 0 && n < trees { e.insert(NotShadowCaster); }
+            kids.push(e.id());
+        }
+    }
+    Some((kids, name, gap * forms as f32))
 }
 
 #[cfg(test)]
@@ -409,15 +421,57 @@ mod tests {
     #[test]
     fn nothing_grows_on_roads_courts_or_water() {
         let all = sow();
-        let count = |k: Kind| all.iter().filter(|p| p.kind == k).count();
-        let n = [Kind::Palm, Kind::Tree, Kind::Pine, Kind::Bush, Kind::Flowers, Kind::Tuft, Kind::Rock].map(count);
-        assert!(n.iter().all(|n| *n > 60), "{n:?}");
-        assert!(all.len() < 10_000, "{n:?}");
-        for p in all.iter().filter(|p| p.kind != Kind::Rock) {
-            let q = p.at.translation;
-            assert!(q.y > 0.6, "{:?} en el agua: {q}", p.kind);
-            assert!(verge(q.xz()) > 1.0, "{:?} en la calzada: {q}", p.kind);
+        let mut count: HashMap<String, usize> = HashMap::new();
+        for p in &all { *count.entry(format!("{:?}", p.what)).or_default() += 1 }
+        println!("{} plantas: {count:?}", all.len());
+        for t in Tree::ALL {
+            let least = match t { Tree::Willow => 3, Tree::Ceiba => 8, _ => 12 };
+            assert!(count.get(&format!("{:?}", What::Tree(t))).is_some_and(|n| *n >= least), "{t:?}: {count:?}");
         }
-        println!("{n:?}");
+        assert!(all.len() < 12_000, "{}", all.len());
+        for p in all.iter().filter(|p| p.what != What::Rock) {
+            let q = p.at.translation;
+            let wet = matches!(p.what, What::Tree(Tree::Mangrove) | What::Shrub(Shrub::Reeds));
+            assert!(q.y > if wet { -1.2 } else { 0.6 }, "{:?} en el agua: {q}", p.what);
+            assert!(verge(q.xz()) > 1.0, "{:?} en la calzada: {q}", p.what);
+        }
+    }
+
+    /// Dos árboles vecinos nunca son copias: o son de otra forma, o van girados, o miden distinto.
+    #[test]
+    fn neighbours_are_never_copies() {
+        let all: Vec<Plant> = sow().into_iter().filter(|p| matches!(p.what, What::Tree(_))).collect();
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[..i] {
+                let d = a.at.translation.xz().distance(b.at.translation.xz());
+                if d > 12.0 || a.what != b.what || a.form != b.form { continue }
+                let same = a.at.rotation.angle_between(b.at.rotation) < 0.30 && (a.at.scale - b.at.scale).abs().max_element() < 0.05 && a.tone.distance(b.tone) < 0.25;
+                assert!(!same, "{:?} {} y su copia a {d} m, en {}", a.what, a.form, a.at.translation);
+            }
+        }
+    }
+
+    /// Cada zona se reconoce por lo que crece en ella.
+    #[test]
+    fn every_zone_has_its_own_trees() {
+        let all = sow();
+        let share = |z: Zone, t: &[Tree]| {
+            let here: Vec<Tree> = all.iter().filter_map(|p| match p.what { What::Tree(k) if zone(p.at.translation.xz()) == z => Some(k), _ => None }).collect();
+            assert!(here.len() > 15, "{z:?}: {} árboles", here.len());
+            here.iter().filter(|k| t.contains(k)).count() as f32 / here.len() as f32
+        };
+        use Tree::*;
+        for (z, t, least) in [
+            (Zone::Jungle, &[Laurel, Fern, Banana, Bamboo, Ceiba][..], 0.8),
+            (Zone::Pines, &[HighPine, StonePine], 0.8),
+            (Zone::Ruins, &[Olive, Cypress], 0.6),
+            (Zone::Beach, &[Coconut, FanPalm], 0.8),
+            (Zone::Mangrove, &[Mangrove], 0.6),
+            (Zone::Volcano, &[Drago, HighPine, Snag], 0.8),
+            (Zone::Town, &[Orange, Jacaranda, Flame, Cypress, Banana, FanPalm, Coconut], 0.9),
+        ] {
+            let s = share(z, t);
+            assert!(s > least, "{z:?}: {s}");
+        }
     }
 }

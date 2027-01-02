@@ -40,19 +40,25 @@ mod curve;
 mod far;
 mod flora;
 mod life;
+mod meadow;
 mod pieces;
 pub mod links;
 pub mod quality;
 mod relief;
 mod scene;
+mod shrubs;
 pub mod sights;
 mod town;
+mod trees;
 pub mod views;
+pub mod zones;
 
 use std::sync::LazyLock;
 
 use bevy::prelude::*;
 
+#[cfg(test)]
+pub use flora::row;
 pub use flora::trunks;
 pub use life::{Shown, sailboats};
 pub use pieces::hot_air_balloon;
@@ -266,6 +272,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, (far::regroup, far::lighten).chain().after(TransformSystems::Propagate).before(bevy::camera::visibility::VisibilitySystems::CalculateBounds).run_if(drawn));
     quality::plugin(app);
     life::plugin(app);
+    meadow::plugin(app);
 }
 
 fn spawn(mut kit: Kit, renderer: Option<Res<bevy::render::renderer::RenderDevice>>) {

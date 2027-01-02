@@ -58,6 +58,7 @@ Las cabeceras pueden ser mínimas (assert, limits, stdint, stdlib, string…), p
 | `play/` | El marco común (ver abajo): `mod` (fases), `court` (`Court`), `views` (pantalla dividida: `Cameras`), `hud`, `tutorial`, `intro` (presentación), `results`, `replay`, `crowd`, `fx`, `movers`, `ball` (pelota visible de lejos), `cue` (pistas y carteles por delante de todo), `call` («¡Te toca!»), `hail` (quién gana), `cheers` (reacciones del móvil) |
 | `motion/` | Gestos: `mod` (tipos y ejes), `detect` (funciones puras de muestras a `Act`; `Tracker::now` es el móvil en este instante), `touch` (lo mismo desde el dedo y el teclado), `lag` (lo que tarda la raqueta en moverse) |
 | `island/` | Isla Brisa: un solo mundo en metros; `venue(deporte)` da la sede y `settle` coloca la isla para que esa sede quede en el origen, mirando a −Z |
+| `island/trees`, `shrubs`, `meadow`, `flora`, `zones` | La vegetación: formas de cada especie, matas, la alfombra de alrededor de la cámara, dónde crece cada cosa y las zonas |
 | `pulse.rs` | Calidad automática: mide los fotogramas y decide `Picture` (calidad, resolución del 3D y vistas), que leen cielo, cámaras y público; registro y rótulo de `F3` |
 | `progress/` | Habilidad, insignias, récords: `skill` y `badges` son fórmulas puras |
 | `training/` | Los 15 retos con medalla (`Drill`) |
@@ -113,6 +114,7 @@ Las trazas van en `tests/traces/*.json` y se vuelven tests solas (`motion/trials
 - Toda `Camera3d` lleva su `Tonemapping` explícito.
 - Lo elegido en Opciones es `Settings::quality` (`Choice`); lo que se dibuja, `pulse::Picture`. Con el 3D reducido o la pantalla dividida, cada vista va a su imagen y la interfaz se pinta encima a resolución completa (`play/views.rs`).
 - `island/far.rs` simplifica solo las mallas pesadas cuando se ven de lejos: las de cada `venue` y las de la partida, jugadores y equipo incluidos (con tres o cuatro vistas, antes). Lo brillante (`mats.gold`) no pasa por ahí: hazlo ligero al crearlo.
+- **Plantas**: el `MeshTag` lleva el viento y el tono (`flora::tag`); la cuenta del tono está repetida en `flora::toned` y en el sombreador. Lo recortado (`Tex::Sprig` y las siguientes) va en `mats.leaf`, sin sombra propia.
 - `surface.wgsl` compila una versión por `Kind`: lo de un tipo va en su `#ifdef`, y las lecturas de textura, solo donde se vean. Para medir: `ONLY=isla-coste` (ver `shots.rs::cost`).
 - **Nada de mallas ni materiales nuevos en cada golpe**: `kit.cached`, `kit.cached_kind` o `kit.material`. Una sola luz con sombras: el sol.
 - **Sombras baratas**: lo que se repite mucho o tiene mucho detalle lleva `NotShadowCaster` y, aparte, una malla sencilla con el material `mats.shade`, que solo da sombra. `island/far.rs` se lo pone solo a los jugadores y a lo que tiene muchos polígonos. Que la sombra se vea hay que mirarlo en una captura.

@@ -5,7 +5,7 @@
 //! suavizados, lo que necesita un dibujo concreto: casillas y caras.
 
 use std::f32::consts::TAU;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -85,6 +85,14 @@ pub enum Tex {
     Window,
     /// Farola, farolillo o faro: apagado de día y con la luz del vértice de noche.
     Dusk,
+    /// Ramillete de hojas ovaladas, con los huecos recortados. Para `Geo::cut` y `mats.leaf`.
+    Sprig,
+    /// Lo mismo, de agujas: pinos, bambú y matorral.
+    Needles,
+    /// Hoja de palma o de helecho de punta a punta, para `Geo::ribbon`.
+    Frond,
+    /// Manojo de briznas que nacen del borde de abajo, para `Geo::cut`.
+    Blades,
     /// Sin capa: el color sale de la textura propia del material (caras, casillas).
     Own,
 }
@@ -103,7 +111,7 @@ pub struct Finish {
 }
 
 impl Tex {
-    pub const LAYERS: [Tex; 43] = [
+    pub const LAYERS: [Tex; 47] = [
         Tex::Plain, Tex::Grass, Tex::Rock, Tex::Sand, Tex::Wood, Tex::Bark, Tex::Leaf,
         Tex::Skin, Tex::Cloth, Tex::Hair, Tex::Basalt, Tex::Lava, Tex::Masonry, Tex::Water,
         Tex::Snow, Tex::Ice, Tex::Brick, Tex::Metal, Tex::Stripes, Tex::Tiles, Tex::Cobble, Tex::Parquet, Tex::Gingham,
@@ -111,6 +119,7 @@ impl Tex {
         // El sombreador conoce algunas por su número: las nuevas, siempre al final.
         Tex::Varnish, Tex::Court, Tex::Clay, Tex::Canvas, Tex::Lawn, Tex::Green, Tex::Bunker, Tex::Asphalt, Tex::Paving,
         Tex::Linen, Tex::Leather, Tex::Net, Tex::WetWood, Tex::Roof, Tex::Thatch, Tex::Window, Tex::Dusk,
+        Tex::Sprig, Tex::Needles, Tex::Frond, Tex::Blades,
     ];
 
     pub fn layer(self) -> f32 {
@@ -163,6 +172,7 @@ impl Tex {
             Tex::Thatch => f(0.96, 0.08, 1.0, 0.0, 0.8),
             Tex::Window => f(0.74, 0.20, 0.0, 1.5, 0.5),
             Tex::Dusk => f(0.86, 0.12, 0.0, 1.9, 0.5),
+            Tex::Sprig | Tex::Needles | Tex::Frond | Tex::Blades => f(0.90, 0.10, 0.0, 0.0, 1.0),
         }
     }
 }
@@ -315,6 +325,49 @@ fn texel(t: Tex, uv: Vec2) -> (Vec3, f32) {
             let small = step(0.0, 0.3, d - c) * (1.0 - 0.6 * c);
             let v = 0.52 + 0.42 * leaf + 0.18 * small + 0.2 * (id - 0.5) + 0.08 * id2;
             (Vec3::new(v * (0.96 + 0.1 * id), v, v * 0.88), 0.65 * leaf + 0.35 * small)
+        }
+        Tex::Sprig => {
+            static LEAVES: LazyLock<Vec<Sprout>> = LazyLock::new(|| sprouts(74, 0.42, [0.125, 0.045], 0.46, 411));
+            spray(uv, &LEAVES)
+        }
+        Tex::Needles => {
+            static LEAVES: LazyLock<Vec<Sprout>> = LazyLock::new(|| sprouts(230, 0.40, [0.13, 0.06], 0.115, 421));
+            spray(uv, &LEAVES)
+        }
+        Tex::Frond => {
+            // Hojuelas a los dos lados del nervio, apuntando hacia la punta.
+            let x = (uv.x - 0.5).abs() * 2.0;
+            let wide = (uv.y * 1.02 + 0.03).min(1.0).powf(0.35) * (1.04 - uv.y).max(0.0).powf(0.45) * 1.02;
+            let row = uv.y * 24.0 - x * 2.6 + if uv.x < 0.5 { 0.5 } else { 0.0 };
+            let (k, f) = (row.floor(), (row.fract() - 0.5).abs() * 2.0);
+            let long = wide * (0.86 + 0.14 * hash(k as i32, 3, 431));
+            let blade = 0.80 * (1.0 - (x / long.max(0.01)).powi(4)).max(0.0).sqrt();
+            let rib = step(0.050, 0.030, x) * step(1.0, 0.97, uv.y);
+            let solid = (step(blade + 0.07, blade - 0.07, f) * step(long, long - 0.03, x)).max(rib);
+            let v = 0.62 + 0.30 * (1.0 - f) + 0.12 * hash(k as i32, 5, 433) - 0.14 * step(0.5, 0.0, x);
+            (Vec3::new(v * 1.02, v, v * 0.82) * (1.0 + 0.25 * rib), solid)
+        }
+        Tex::Blades => {
+            let (mut tone, mut solid) = (0.5, 0.0f32);
+            for k in 0..34 {
+                let r = |s: u32| hash(k, 1, s);
+                let foot = 0.05 + 0.90 * ((k * 13 % 34) as f32 + 0.5) / 34.0;
+                // Más bajas hacia los lados, para que no se vea el corte.
+                let high = (0.50 + 0.46 * r(441)) * (0.10 + 0.90 * (foot * std::f32::consts::PI).sin().powf(0.8));
+                // Cada una sale de su altura: con todas en la misma raya se vería el filo de la lámina.
+                let up = (uv.y - 0.13 * r(449)) / high;
+                if !(0.0..1.0).contains(&up) { continue }
+                // Cada una se vence hacia un lado, sin salirse.
+                let x = foot + (r(443) - 0.5) * 0.30 * up * up * (foot * std::f32::consts::PI).sin();
+                let half = (0.012 + 0.007 * r(445)) * (1.0 - up.powi(3)) * (0.35 + 0.65 * step(0.0, 0.35, up));
+                let edge = half - (uv.x - x).abs();
+                if edge <= -0.003 { continue }
+                let inside = step(-0.003, 0.003, edge);
+                let c = (0.66 + 0.24 * uv.y.powf(0.7) + 0.18 * r(447)) * if uv.x < x { 0.93 } else { 1.05 };
+                tone += (c - tone) * inside;
+                solid = solid.max(inside);
+            }
+            (Vec3::new(tone, tone, tone * 0.82), solid)
         }
         Tex::Skin => {
             let n = fbm(uv, 8, 4, 71);
@@ -599,6 +652,50 @@ fn texel(t: Tex, uv: Vec2) -> (Vec3, f32) {
     }
 }
 
+/// Ramillete de `n` hojas abiertas desde el centro, unas sobre otras y con los bordes vacíos.
+/// `leaf(k, r)` da dónde nace la hoja, lo larga que es y lo ancha que es para su largo.
+fn spray(uv: Vec2, leaves: &[Sprout]) -> (Vec3, f32) {
+    let p = uv - 0.5;
+    let (mut color, mut solid) = (0.5, 0.0f32);
+    for l in leaves {
+        let q = (p - l.foot).rotate(l.turn) / l.len;
+        if !(0.0..1.0).contains(&q.x) || q.y.abs() > l.wide { continue }
+        let half = l.wide * 0.5 * (q.x * std::f32::consts::PI).sin().powf(0.7) * (1.15 - 0.5 * q.x);
+        let edge = half - q.y.abs();
+        if edge <= -0.01 { continue }
+        let inside = step(-0.01, 0.012, edge);
+        // Cada hoja, con su tono, su nervio claro y una mitad más oscura.
+        let tone = l.tone + 0.07 * q.y.signum() * step(0.0, 0.03, q.y.abs()) + 0.10 * step(0.022, 0.0, q.y.abs()) - 0.20 * step(0.35, 0.0, q.x);
+        color += (tone - color) * inside;
+        solid = solid.max(inside);
+    }
+    (Vec3::new(color * (0.97 + 0.08 * color), color, color * 0.80), solid)
+}
+
+/// Una hoja del ramillete: de dónde sale, el giro que la tumba, su largo, su ancho y su tono.
+struct Sprout {
+    foot: Vec2,
+    turn: Vec2,
+    len: f32,
+    wide: f32,
+    tone: f32,
+}
+
+/// Las de fuera, primero: las del centro les quedan encima.
+fn sprouts(n: i32, from: f32, len: [f32; 2], wide: f32, seed: u32) -> Vec<Sprout> {
+    (0..n).map(|k| {
+        let r = k as f32 / n as f32;
+        let a = k as f32 * 2.399_963 + 0.7 * hash(k, 1, 401);
+        Sprout {
+            foot: Vec2::from_angle(a) * from * (1.0 - r).sqrt() * (0.55 + 0.45 * hash(k, 3, 405)),
+            turn: Vec2::from_angle(-a - 0.9 * (hash(k, 2, 403) - 0.5)),
+            len: len[0] + len[1] * hash(k, 7, seed),
+            wide,
+            tone: 0.66 + 0.30 * r + 0.22 * (hash(k, 4, 407) - 0.5),
+        }
+    }).collect()
+}
+
 const SIDE: usize = 512;
 
 /// Añade detrás de `level0` sus versiones reducidas, para que de lejos no parpadee.
@@ -620,6 +717,25 @@ fn with_mips(level0: Vec<u8>, side: usize) -> Vec<u8> {
         (prev, n) = (next, half);
     }
     out
+}
+
+/// Lo recortado adelgaza en las versiones pequeñas, y los árboles se quedarían calvos de lejos:
+/// aquí se les sube lo macizo hasta que tapen lo mismo que de cerca.
+fn keep_cover(px: &mut [u8], side: usize) {
+    let cover = |px: &[u8], k: f32| px.as_chunks::<4>().0.iter().filter(|p| f32::from(p[3]) * k >= 127.5).count() as f32 / (px.len() / 4) as f32;
+    let (mut from, mut n) = (side * side * 4, side / 2);
+    let want = cover(&px[..from], 1.0);
+    while n > 1 {
+        let level = &mut px[from..from + n * n * 4];
+        let (mut lo, mut hi) = (0.5f32, 6.0f32);
+        for _ in 0..9 {
+            let mid = (lo + hi) / 2.0;
+            if cover(level, mid) < want { lo = mid } else { hi = mid }
+        }
+        level.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = (f32::from(p[3]) * hi).min(255.0) as u8);
+        from += n * n * 4;
+        n /= 2;
+    }
 }
 
 /// En el agua, el verde y el azul llevan lo que se inclinan los rizos en cada eje (0,5 es llano):
@@ -688,7 +804,9 @@ pub fn atlas() -> Image {
                             px.extend(c.extend(h).to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
                         }
                         if t == Tex::Water { lean(&mut px); }
-                        with_mips(px, SIDE)
+                        let mut px = with_mips(px, SIDE);
+                        if matches!(t, Tex::Sprig | Tex::Needles | Tex::Frond | Tex::Blades) { keep_cover(&mut px, SIDE); }
+                        px
                     })
                 })
                 .collect();

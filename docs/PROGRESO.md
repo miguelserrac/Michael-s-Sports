@@ -7,8 +7,8 @@ Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas
 | Fase | Qué | Estado |
 | --- | --- | --- |
 | 0. Punto de partida | Capturas fijas y medidas de la isla de la 0.2.0 | Hecha |
-| 1. Vegetación | Especies, zonas, sotobosque y viento | En marcha |
-| 2. Terreno, pueblo y vida | | Pendiente |
+| 1. Vegetación | 18 especies de árbol con siluetas propias, 10 zonas, sotobosque, hierba y viento | Hecha |
+| 2. Terreno, pueblo y vida | | En marcha |
 | 3. Las sedes dentro de la isla | | Pendiente |
 | 4. Moverse por la isla | | Pendiente |
 | 5. El coche | | Pendiente |
@@ -59,6 +59,16 @@ Medido aquí, con Vulkan **por software**, a 1280×720 y calidad media: sirve pa
 - Arranque (programa de pruebas, hasta la primera imagen): 6,3 s y 950 MB. En la máquina Windows de Actions, unos 3,4 s hasta crear la ventana.
 - Memoria tras recorrer las vistas: entre 1,9 y 2,3 GB, con la tarjeta gráfica simulada dentro.
 - `MichaelsPlus.exe`: 68.531.712 bytes (65,4 MiB); el zip, 24.575.856.
+
+### Vegetación (fase 1)
+
+- **Árboles** (`island/trees.rs`): 18 especies con 2 a 5 formas cada una. Cada árbol son dos mallas, la maciza (tronco y corazón oscuro) y la de hojas recortadas, más una tercera muy sencilla que solo da sombra. Dos vecinos nunca comparten forma, tamaño y tono: lo comprueba una prueba.
+- **De lejos**: los árboles de cada parcela de 60 m son una sola malla. Ya no hay puntitos: la versión de lejos entra escondida dentro del árbol de verdad, que encoge un poco al irse (`MeshTag`, en `flora.rs` y `surface.wgsl`).
+- **Zonas** (`island/zones.rs`): selva, pinar, playa, manglar, pueblo, ruinas, terrazas, prado, volcán y bosque claro, cada una con sus árboles, sus arbustos y su hierba.
+- **Alfombra** (`island/meadow.rs`): hierba, flores, helechos, setas, hojas y piedras alrededor de cada cámara que esté a ras de suelo. No se guarda: sale siempre igual en el mismo sitio.
+- El golf y el disco siguen usando los árboles como obstáculos, con sus calles despejadas.
+- Coste, las dos versiones medidas una detrás de otra: golf −4 %, boxeo +5 %, tenis +2 %, disco −17 %, piragua +9 %; arranque +3 %.
+- Para mirarla: `ONLY=especie` (cada especie en fila) y `ONLY=ojo OJOS="x,alto,z,mx,malto,mz,campo …"` (cualquier encuadre; `TIME` y `CALIDAD` eligen hora y calidad).
 
 ## v0.2.0, por fases
 

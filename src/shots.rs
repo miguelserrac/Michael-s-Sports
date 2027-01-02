@@ -250,6 +250,8 @@ fn shots() {
         // Después de los menús, porque estas apagan su fondo.
         island(&mut s);
         still(&mut s);
+        garden(&mut s);
+        peep(&mut s);
         sights(&mut s);
         cost(&mut s);
         views(&mut s);
@@ -543,6 +545,45 @@ fn still(s: &mut Studio) {
             s.run(0.3);
             s.snap(&file);
         }
+    }
+}
+
+/// `ojo-0`, `ojo-1`…: los encuadres que se pidan en `OJOS`, separados por espacios. Cada uno es
+/// `x,alto,z,mx,malto,mz,campo`: dónde está la cámara, adónde mira (alturas sobre el suelo) y su campo. `TIME` da la hora y `CALIDAD`, la calidad.
+fn peep(s: &mut Studio) {
+    let Ok(list) = std::env::var("OJOS") else { return };
+    if let Some(q) = var_number("CALIDAD") { s.app.world_mut().resource_mut::<crate::music::Settings>().quality = [crate::music::Choice::Low, crate::music::Choice::Medium, crate::music::Choice::High][q % 3]; }
+    s.run(0.1);
+    bare(s);
+    let time = var_number("TIME").unwrap_or(0);
+    for (k, one) in list.split_whitespace().enumerate() {
+        let name = format!("ojo-{k:02}");
+        let v: Vec<f32> = one.split(',').filter_map(|n| n.parse().ok()).collect();
+        if v.len() < 7 || !s.wants(&name) { continue }
+        let on = |x: f32, y: f32, z: f32| Vec3::new(x, crate::island::height(x, z).max(0.0) + y, z);
+        let world = s.app.world_mut();
+        world.resource_mut::<crate::sky::Mood>().cut(Daytime::ALL[time].look());
+        crate::island::settle(world, None);
+        world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(on(v[0], v[1], v[2]), on(v[3], v[4], v[5]), v[6]);
+        s.run(0.3);
+        s.snap(&name);
+    }
+}
+
+/// `especie-00`…: cada planta de la isla, con todas sus formas y, detrás, sus versiones de lejos.
+fn garden(s: &mut Studio) {
+    if s.only.is_none() { return }
+    for k in 0..64 {
+        let name = format!("especie-{k:02}");
+        if !s.wants(&name) { continue }
+        s.diorama(&name, move |kit| {
+            let Some((mut kids, _, wide)) = crate::island::row(kit, k) else { return (vec![], (Vec3::Z, Vec3::ZERO, 0.8, Color::WHITE)) };
+            let mut g = Geo::new();
+            g.tex(Tex::Grass).cylinder(Vec3::NEG_Y * 0.3, wide + 20.0, 0.3, 0.05, Color::srgb(0.75, 0.9, 0.6));
+            kids.push(kit.toy(g, Transform::IDENTITY));
+            let d = wide.max(5.0);
+            (kids, (Vec3::new(d * 0.15, d * 0.28, d * 0.85), Vec3::Y * d * 0.20, 0.8, Color::srgb(0.75, 0.86, 0.95)))
+        });
     }
 }
 
