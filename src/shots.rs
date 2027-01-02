@@ -45,6 +45,7 @@ pub struct Studio {
 
 impl Studio {
     pub fn new() -> Self {
+        let start = std::time::Instant::now();
         let mut app = App::new();
         app.add_plugins(
             DefaultPlugins
@@ -88,6 +89,7 @@ impl Studio {
         if part().is_some() || only.as_ref().is_some_and(|o| !o.split(',').any(|o| cards.iter().any(|c| o.contains(c) || c.contains(o)))) {
             crate::booth::skip_cards(app.world_mut());
         }
+        println!("arranque: {:.1} s, {} MB", start.elapsed().as_secs_f32(), memory());
         Self { app, target, screen, folder, only, size }
     }
 
@@ -247,6 +249,7 @@ fn shots() {
     if part(GROUPS[2]) {
         // Después de los menús, porque estas apagan su fondo.
         island(&mut s);
+        still(&mut s);
         sights(&mut s);
         cost(&mut s);
         views(&mut s);
@@ -468,6 +471,87 @@ fn island(s: &mut Studio) {
     }
 }
 
+/// Encuadres que no cambian, para comparar la isla antes y después de cada tanda: desde el aire y a
+/// la altura de una persona. Ojo y punto de mira en metros de la isla; a pie, las alturas son sobre
+/// el suelo que haya.
+const FIXED: &[(&str, bool, [f32; 3], [f32; 3], f32)] = &[
+    ("aire-sur", false, [180.0, 260.0, 980.0], [0.0, 20.0, 60.0], 0.72),
+    ("aire-cenital", false, [0.0, 1500.0, 20.0], [0.0, 0.0, 0.0], 0.95),
+    ("aire-norte", false, [-620.0, 230.0, -760.0], [0.0, 30.0, -60.0], 0.75),
+    ("aire-pueblo", false, [-40.0, 46.0, 60.0], [-190.0, 6.0, -90.0], 0.8),
+    ("aire-este", false, [250.0, 80.0, 250.0], [440.0, 5.0, 60.0], 0.85),
+    ("aire-oeste", false, [-290.0, 95.0, 210.0], [-480.0, 24.0, 20.0], 0.85),
+    ("pie-plaza", true, [-8.0, 1.65, -66.0], [-45.0, 2.5, -74.0], 0.9),
+    ("pie-pueblo", true, [-128.0, 1.65, -78.0], [-180.0, 3.0, -70.0], 0.9),
+    ("pie-playa", true, [262.0, 1.65, 214.0], [252.0, 2.0, 100.0], 0.9),
+    ("pie-selva", true, [34.0, 1.65, -232.0], [-10.0, 10.0, -290.0], 0.95),
+    ("pie-rio", true, [124.0, 1.65, -126.0], [104.0, 0.5, -180.0], 0.9),
+    ("pie-pinar", true, [-250.0, 1.65, -330.0], [-300.0, 3.0, -380.0], 0.9),
+    ("pie-volcan", true, [60.0, 1.65, -420.0], [-60.0, 20.0, -440.0], 0.9),
+    ("pie-terrazas", true, [-400.0, 1.65, 120.0], [-470.0, 2.0, 40.0], 0.9),
+    ("pie-ruinas", true, [-204.0, 1.65, 352.0], [-268.0, 4.0, 380.0], 0.9),
+    ("pie-prado", true, [300.0, 1.65, 110.0], [420.0, 3.0, 60.0], 0.9),
+    ("pie-faro", true, [640.0, 1.65, 270.0], [672.0, 12.0, 212.0], 0.9),
+    ("pie-acantilado", true, [-640.0, 1.65, -90.0], [-600.0, 3.0, -190.0], 0.9),
+    ("pie-bosque", true, [200.0, 1.65, -330.0], [250.0, 3.0, -400.0], 0.9),
+];
+
+/// Encuadre fijo por su nombre: los de `FIXED` y dos por deporte, `aire-<deporte>` y
+/// `pie-<deporte>`, este como quien llega a la sede andando.
+fn fixed(name: &str) -> Option<(Vec3, Vec3, f32)> {
+    use crate::catalog::Sport;
+    use crate::island::{height, venue};
+    if let Some((_, walk, eye, look, fov)) = FIXED.iter().find(|f| f.0 == name) {
+        let on = |p: &[f32; 3]| if *walk { Vec3::new(p[0], height(p[0], p[2]).max(0.0) + p[1], p[2]) } else { Vec3::from(*p) };
+        return Some((on(eye), on(look), *fov));
+    }
+    let (kind, slug) = name.split_once('-')?;
+    let sport = Sport::ALL.into_iter().find(|s| sport_slug(*s) == slug)?;
+    let v = venue(sport);
+    let half = v.flat.max(Vec2::splat(9.0));
+    let at = |x: f32, y: f32, z: f32| v.transform().transform_point(Vec3::new(x, y, z));
+    let back = half.y - v.ahead;
+    if kind == "aire" {
+        return Some((at(half.x * 1.1 + 26.0, half.y * 0.7 + 26.0, back + 34.0), at(0.0, 0.0, -v.ahead), 0.85));
+    }
+    // A la piragua se llega por la senda del río.
+    let eye = if sport == Sport::Canoe { Vec3::new(60.0, 0.0, -228.0) } else { at(half.x * 0.6 + 7.0, 0.0, back + 17.0) };
+    // Las sedes del agua y del aire se miran desde su propia altura.
+    let floor = if v.footing == crate::island::Footing::Land || sport == Sport::Canoe { height(eye.x, eye.z) } else { v.at.y + 0.5 };
+    Some((eye.with_y(floor + 1.65), at(0.0, 2.0, -v.ahead), 0.95))
+}
+
+fn sport_slug(s: crate::catalog::Sport) -> String {
+    format!("{s:?}").to_lowercase()
+}
+
+/// `fija-<encuadre>-<0, 1 o 2>`: de día, al atardecer y de noche; `TIME` deja solo una hora.
+fn still(s: &mut Studio) {
+    if s.only.as_ref().is_none_or(|o| !o.contains("fija")) { return }
+    bare(s);
+    let only = var_number("TIME");
+    let venues = crate::catalog::Sport::ALL.into_iter().flat_map(|s| ["aire", "pie"].map(|k| format!("{k}-{}", sport_slug(s))));
+    for name in FIXED.iter().map(|f| f.0.to_string()).chain(venues).collect::<Vec<_>>() {
+        for time in (0..3).filter(|t| only.is_none_or(|o| o == *t)) {
+            let file = format!("fija-{name}-{time}");
+            if !s.wants(&file) { continue }
+            let (eye, look, fov) = fixed(&name).unwrap();
+            let world = s.app.world_mut();
+            world.resource_mut::<crate::sky::Mood>().cut(Daytime::ALL[time].look());
+            crate::island::settle(world, None);
+            world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(eye, look, fov);
+            s.run(0.3);
+            s.snap(&file);
+        }
+    }
+}
+
+/// Megas de memoria que ocupa ahora el proceso.
+fn memory() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    status.lines().find_map(|l| l.strip_prefix("VmRSS:")?.trim().strip_suffix(" kB")?.trim().parse::<u64>().ok()).unwrap_or(0) / 1024
+}
+
 /// Triángulos de cada malla.
 static TRIANGLES: std::sync::Mutex<Vec<(AssetId<Mesh>, u32)>> = std::sync::Mutex::new(Vec::new());
 
@@ -475,7 +559,7 @@ static TRIANGLES: std::sync::Mutex<Vec<(AssetId<Mesh>, u32)>> = std::sync::Mutex
 /// (aquí se dibuja por software, y así estorba menos lo que haga el resto de la máquina), píxeles
 /// sombreados, triángulos y lotes (malla y material distintos: las copias van juntas).
 ///
-/// `VISTAS=sur,rio`, `CALIDAD=0|1|2`, `TAMANO=640x360` y `SIN=nada/sombras/agua,cielo`: una medida
+/// `VISTAS=sur,rio` (o un encuadre fijo: `pie-plaza`, `aire-tennis`), `CALIDAD=0|1|2`, `TAMANO=640x360` y `SIN=nada/sombras/agua,cielo`: una medida
 /// por cada grupo separado por barras, quitando lo que se diga (`mosaico`, lo que se ahorra por vista
 /// cuando hay más de cuatro). `VISTAS=play-golf@6` mide una
 /// partida en ese segundo de juego, con `PLAYERS` participantes y `PEOPLE` personas, y `vistas-4`, la pantalla dividida (lo de
@@ -508,6 +592,12 @@ fn cost(s: &mut Studio) {
             s.run(second.parse().unwrap_or(4.0));
         } else if let Some(n) = name.strip_prefix("vistas-") {
             split(s, n.parse().unwrap_or(4));
+        } else if let Some((eye, look, fov)) = fixed(name) {
+            bare(s);
+            let world = s.app.world_mut();
+            world.resource_mut::<crate::sky::Mood>().cut(crate::sky::Look::ISLE);
+            island::settle(world, None);
+            world.resource_mut::<crate::ui::scenery::CameraRig>().cut_to(eye, look, fov);
         } else {
             let Some(v) = VIEWS.iter().find(|v| v.name == name) else { continue };
             bare(s);
@@ -527,6 +617,7 @@ fn cost(s: &mut Studio) {
             }
             undo(s);
         }
+        println!("  memoria: {} MB", memory());
         s.snap(&format!("coste-{name}"));
         if name.starts_with("play-") || name.starts_with("vistas-") {
             s.act(UiAction::ExitToMenu);

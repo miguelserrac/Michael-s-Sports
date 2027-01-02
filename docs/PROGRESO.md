@@ -2,6 +2,64 @@
 
 Se actualiza con cada tanda. El encargo está en `ESPECIFICACION.md`; las reglas y la arquitectura, en `../CLAUDE.md`.
 
+## v0.3.0: Isla Brisa, un mundo abierto
+
+| Fase | Qué | Estado |
+| --- | --- | --- |
+| 0. Punto de partida | Capturas fijas y medidas de la isla de la 0.2.0 | Hecha |
+| 1. Vegetación | Especies, zonas, sotobosque y viento | En marcha |
+| 2. Terreno, pueblo y vida | | Pendiente |
+| 3. Las sedes dentro de la isla | | Pendiente |
+| 4. Moverse por la isla | | Pendiente |
+| 5. El coche | | Pendiente |
+| 6. Mapa y teletransporte | | Pendiente |
+| 7. Motivos para pasear | | Pendiente |
+| 8. Auditoría | | Pendiente |
+
+### El listón (fase 0)
+
+Las vistas fijas son `fija-aire-*` y `fija-pie-*` en `shots.rs`: 19 sitios y las 15 sedes, de día, al atardecer y de noche (`TIME=0|1|2`). Así se repiten:
+
+```bash
+SHOTS=/tmp/fotos ONLY=fija TIME=0 cargo test shots -- --ignored
+SHOTS=/tmp/fotos ONLY=isla-coste PLAYERS=1 PEOPLE=1 VISTAS=pie-faro,pie-selva,play-tenis@4 cargo test shots -- --ignored --nocapture
+```
+
+Medido aquí, con Vulkan **por software**, a 1280×720 y calidad media: sirve para comparar una versión con otra, no para saber los FPS de una tele. La primera vista de cada tanda solo calienta y no cuenta.
+
+| Vista | Procesador | Triángulos en la imagen | En las sombras |
+| --- | --- | --- | --- |
+| Aire, desde arriba | 2853 ms | 1044k | 119k |
+| Aire, este | 2313 ms | 327k | 516k |
+| A pie, prado | 1652 ms | 244k | 484k |
+| A pie, cascada | 1655 ms | 214k | 526k |
+| A pie, bosque | 1902 ms | 176k | 573k |
+| A pie, pueblo | 2287 ms | 731k | 931k |
+| A pie, terrazas | 1420 ms | 391k | 708k |
+| A pie, tenis | 1913 ms | 483k | 655k |
+| Golf | 1292 ms | 205k | 401k |
+| Disco | 1522 ms | 359k | 558k |
+| Boxeo | 1430 ms | 254k | 637k |
+| Bolos | 3107 ms | 545k | 798k |
+| Tenis | 2675 ms | 510k | 672k |
+| Tiro con arco | 4337 ms | 828k | 809k |
+| Wakeboard | 2275 ms | 746k | 606k |
+| Moto de agua | 1690 ms | 538k | 734k |
+| Piragua | 2727 ms | 437k | 806k |
+| Sobrevuelo | 2643 ms | 600k | 577k |
+| Tenis de mesa | 1780 ms | 325k | 864k |
+| Béisbol | 3890 ms | 642k | 840k |
+| Esgrima | 2215 ms | 465k | 592k |
+| Baloncesto | 2323 ms | 343k | 700k |
+| **Ciclismo, una persona** (tope para explorar) | 1715 ms | 514k | 1394k |
+| Ciclismo, cuatro y ocho vistas | 3915 y 4057 ms | | |
+| Moto de agua, cuatro y ocho vistas | 3620 y 4857 ms | | |
+| Piragua, cuatro vistas | 5440 ms | | |
+
+- Arranque (programa de pruebas, hasta la primera imagen): 6,3 s y 950 MB. En la máquina Windows de Actions, unos 3,4 s hasta crear la ventana.
+- Memoria tras recorrer las vistas: entre 1,9 y 2,3 GB, con la tarjeta gráfica simulada dentro.
+- `MichaelsPlus.exe`: 68.531.712 bytes (65,4 MiB); el zip, 24.575.856.
+
 ## v0.2.0, por fases
 
 | Fase | Qué | Estado |
